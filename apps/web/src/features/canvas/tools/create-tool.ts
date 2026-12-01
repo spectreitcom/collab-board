@@ -1,0 +1,62 @@
+import type { EditableElementType } from '@board/contracts';
+import { type Point, rectFromPoints } from '@board/canvas-engine';
+
+import { addElement } from '../model/editor-commands';
+import { DEFAULT_SIZE } from '../model/element-model';
+import { IDLE, type ToolId, useToolStore, useViewportStore } from '../stores';
+import type { CanvasTool } from './types';
+
+const CLICK_TOLERANCE = 4;
+
+/** Shift while drawing keeps a 1:1 ratio. */
+function drawnRect(origin: Point, current: Point, square: boolean) {
+  if (!square) return rectFromPoints(origin, current);
+  const side = Math.max(Math.abs(current.x - origin.x), Math.abs(current.y - origin.y));
+  return rectFromPoints(origin, {
+    x: origin.x + Math.sign(current.x - origin.x || 1) * side,
+    y: origin.y + Math.sign(current.y - origin.y || 1) * side,
+  });
+}
+
+/**
+ * Click places an element with its default size centred on the pointer; dragging draws it. Afterwards the select
+ * tool is active again and text-first elements open the text editor.
+ */
+export function createTool(id: ToolId, elementType: EditableElementType): CanvasTool {
+  return {
+    id,
+    cursor: 'crosshair',
+    onPointerDown(ctx) {
+      useToolStore
+        .getState()
+        .setInteraction({ mode: 'DRAWING', elementType, origin: ctx.world, current: ctx.world });
+    },
+    onPointerMove(ctx) {
+      const { interaction, setInteraction } = useToolStore.getState();
+      if (interaction.mode !== 'DRAWING') return;
+      setInteraction({ ...interaction, current: ctx.world });
+    },
+    onPointerUp(ctx) {
+      const tools = useToolStore.getState();
+      const { interaction } = tools;
+      if (interaction.mode !== 'DRAWING') return;
+      const zoom = useViewportStore.getState().viewport.zoom;
+      let rect = drawnRect(interaction.origin, ctx.world, ctx.shiftKey);
+      if (Math.max(rect.width, rect.height) * zoom < CLICK_TOLERANCE) {
+        const size = DEFAULT_SIZE[elementType];
+        rect = {
+          x: interaction.origin.x - size.width / 2,
+          y: interaction.origin.y - size.height / 2,
+          ...size,
+        };
+      }
+      const element = addElement(elementType, rect);
+      tools.setTool('select');
+      if (element && (elementType === 'STICKY_NOTE' || elementType === 'TEXT')) {
+        tools.setInteraction({ mode: 'EDITING_TEXT', elementId: element.id });
+      } else {
+        tools.setInteraction(IDLE);
+      }
+    },
+  };
+}

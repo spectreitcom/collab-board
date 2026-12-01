@@ -56,3 +56,40 @@ export function visibleWorldRect(viewport: Viewport, screen: Size): Rect {
     height: screen.height / viewport.zoom,
   };
 }
+
+/** Zooms by `factor` around the centre of the screen (zoom-in / zoom-out buttons). */
+export function zoomBy(
+  viewport: Viewport,
+  screen: Size,
+  factor: number,
+  limits: ZoomLimits = DEFAULT_ZOOM_LIMITS,
+): Viewport {
+  return zoomAt(
+    viewport,
+    { x: screen.width / 2, y: screen.height / 2 },
+    viewport.zoom * factor,
+    limits,
+  );
+}
+
+/** Viewport that centres `content` on the screen and fits it inside `padding` (screen px). */
+export function zoomToFit(
+  content: Rect,
+  screen: Size,
+  options: { padding?: number; limits?: ZoomLimits } = {},
+): Viewport {
+  const padding = options.padding ?? 48;
+  const limits = options.limits ?? DEFAULT_ZOOM_LIMITS;
+  const availableWidth = Math.max(1, screen.width - padding * 2);
+  const availableHeight = Math.max(1, screen.height - padding * 2);
+  const zoom =
+    content.width > 0 && content.height > 0
+      ? clampZoom(
+          Math.min(availableWidth / content.width, availableHeight / content.height),
+          limits,
+        )
+      : clampZoom(1, limits);
+  const centreX = content.x + content.width / 2;
+  const centreY = content.y + content.height / 2;
+  return { zoom, x: screen.width / 2 - centreX * zoom, y: screen.height / 2 - centreY * zoom };
+}

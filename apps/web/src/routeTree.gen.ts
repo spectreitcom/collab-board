@@ -22,6 +22,8 @@ import { Route as AuthenticatedBoardsBoardIdRouteImport } from './routes/_authen
 import { Route as AuthenticatedSettingsProfileRouteImport } from './routes/_authenticated/settings/profile'
 import { Route as AuthenticatedSettingsSecurityRouteImport } from './routes/_authenticated/settings/security'
 import { Route as AuthenticatedWorkspacesWorkspaceIdRouteImport } from './routes/_authenticated/workspaces/$workspaceId'
+import { Route as AuthenticatedBoardsBoardIdIndexRouteImport } from './routes/_authenticated/boards/$boardId/index'
+import { Route as AuthenticatedBoardsBoardIdSettingsRouteImport } from './routes/_authenticated/boards/$boardId/settings'
 import { Route as AuthenticatedWorkspacesWorkspaceIdIndexRouteImport } from './routes/_authenticated/workspaces/$workspaceId/index'
 import { Route as AuthenticatedWorkspacesWorkspaceIdMembersRouteImport } from './routes/_authenticated/workspaces/$workspaceId/members'
 import { Route as AuthenticatedWorkspacesWorkspaceIdSettingsRouteImport } from './routes/_authenticated/workspaces/$workspaceId/settings'
@@ -94,6 +96,18 @@ const AuthenticatedWorkspacesWorkspaceIdRoute =
     path: '/workspaces/$workspaceId',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
+const AuthenticatedBoardsBoardIdIndexRoute =
+  AuthenticatedBoardsBoardIdIndexRouteImport.update({
+    id: '/',
+    path: '/',
+    getParentRoute: () => AuthenticatedBoardsBoardIdRoute,
+  } as any)
+const AuthenticatedBoardsBoardIdSettingsRoute =
+  AuthenticatedBoardsBoardIdSettingsRouteImport.update({
+    id: '/settings',
+    path: '/settings',
+    getParentRoute: () => AuthenticatedBoardsBoardIdRoute,
+  } as any)
 const AuthenticatedWorkspacesWorkspaceIdIndexRoute =
   AuthenticatedWorkspacesWorkspaceIdIndexRouteImport.update({
     id: '/',
@@ -122,12 +136,14 @@ export interface FileRoutesByFullPath {
   '/recent': typeof AuthenticatedRecentRoute
   '/settings': typeof AuthenticatedSettingsRouteWithChildren
   '/invitations/$token': typeof InvitationsTokenRoute
-  '/boards/$boardId': typeof AuthenticatedBoardsBoardIdRoute
+  '/boards/$boardId': typeof AuthenticatedBoardsBoardIdRouteWithChildren
   '/settings/profile': typeof AuthenticatedSettingsProfileRoute
   '/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/workspaces/$workspaceId': typeof AuthenticatedWorkspacesWorkspaceIdRouteWithChildren
+  '/boards/$boardId/settings': typeof AuthenticatedBoardsBoardIdSettingsRoute
   '/workspaces/$workspaceId/members': typeof AuthenticatedWorkspacesWorkspaceIdMembersRoute
   '/workspaces/$workspaceId/settings': typeof AuthenticatedWorkspacesWorkspaceIdSettingsRoute
+  '/boards/$boardId/': typeof AuthenticatedBoardsBoardIdIndexRoute
   '/workspaces/$workspaceId/': typeof AuthenticatedWorkspacesWorkspaceIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -139,11 +155,12 @@ export interface FileRoutesByTo {
   '/recent': typeof AuthenticatedRecentRoute
   '/settings': typeof AuthenticatedSettingsRouteWithChildren
   '/invitations/$token': typeof InvitationsTokenRoute
-  '/boards/$boardId': typeof AuthenticatedBoardsBoardIdRoute
   '/settings/profile': typeof AuthenticatedSettingsProfileRoute
   '/settings/security': typeof AuthenticatedSettingsSecurityRoute
+  '/boards/$boardId/settings': typeof AuthenticatedBoardsBoardIdSettingsRoute
   '/workspaces/$workspaceId/members': typeof AuthenticatedWorkspacesWorkspaceIdMembersRoute
   '/workspaces/$workspaceId/settings': typeof AuthenticatedWorkspacesWorkspaceIdSettingsRoute
+  '/boards/$boardId': typeof AuthenticatedBoardsBoardIdIndexRoute
   '/workspaces/$workspaceId': typeof AuthenticatedWorkspacesWorkspaceIdIndexRoute
 }
 export interface FileRoutesById {
@@ -157,12 +174,14 @@ export interface FileRoutesById {
   '/_authenticated/recent': typeof AuthenticatedRecentRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRouteWithChildren
   '/invitations/$token': typeof InvitationsTokenRoute
-  '/_authenticated/boards/$boardId': typeof AuthenticatedBoardsBoardIdRoute
+  '/_authenticated/boards/$boardId': typeof AuthenticatedBoardsBoardIdRouteWithChildren
   '/_authenticated/settings/profile': typeof AuthenticatedSettingsProfileRoute
   '/_authenticated/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/_authenticated/workspaces/$workspaceId': typeof AuthenticatedWorkspacesWorkspaceIdRouteWithChildren
+  '/_authenticated/boards/$boardId/settings': typeof AuthenticatedBoardsBoardIdSettingsRoute
   '/_authenticated/workspaces/$workspaceId/members': typeof AuthenticatedWorkspacesWorkspaceIdMembersRoute
   '/_authenticated/workspaces/$workspaceId/settings': typeof AuthenticatedWorkspacesWorkspaceIdSettingsRoute
+  '/_authenticated/boards/$boardId/': typeof AuthenticatedBoardsBoardIdIndexRoute
   '/_authenticated/workspaces/$workspaceId/': typeof AuthenticatedWorkspacesWorkspaceIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -180,8 +199,10 @@ export interface FileRouteTypes {
     | '/settings/profile'
     | '/settings/security'
     | '/workspaces/$workspaceId'
+    | '/boards/$boardId/settings'
     | '/workspaces/$workspaceId/members'
     | '/workspaces/$workspaceId/settings'
+    | '/boards/$boardId/'
     | '/workspaces/$workspaceId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -193,11 +214,12 @@ export interface FileRouteTypes {
     | '/recent'
     | '/settings'
     | '/invitations/$token'
-    | '/boards/$boardId'
     | '/settings/profile'
     | '/settings/security'
+    | '/boards/$boardId/settings'
     | '/workspaces/$workspaceId/members'
     | '/workspaces/$workspaceId/settings'
+    | '/boards/$boardId'
     | '/workspaces/$workspaceId'
   id:
     | '__root__'
@@ -214,8 +236,10 @@ export interface FileRouteTypes {
     | '/_authenticated/settings/profile'
     | '/_authenticated/settings/security'
     | '/_authenticated/workspaces/$workspaceId'
+    | '/_authenticated/boards/$boardId/settings'
     | '/_authenticated/workspaces/$workspaceId/members'
     | '/_authenticated/workspaces/$workspaceId/settings'
+    | '/_authenticated/boards/$boardId/'
     | '/_authenticated/workspaces/$workspaceId/'
   fileRoutesById: FileRoutesById
 }
@@ -320,6 +344,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWorkspacesWorkspaceIdRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/_authenticated/boards/$boardId/': {
+      id: '/_authenticated/boards/$boardId/'
+      path: '/'
+      fullPath: '/boards/$boardId/'
+      preLoaderRoute: typeof AuthenticatedBoardsBoardIdIndexRouteImport
+      parentRoute: typeof AuthenticatedBoardsBoardIdRoute
+    }
+    '/_authenticated/boards/$boardId/settings': {
+      id: '/_authenticated/boards/$boardId/settings'
+      path: '/settings'
+      fullPath: '/boards/$boardId/settings'
+      preLoaderRoute: typeof AuthenticatedBoardsBoardIdSettingsRouteImport
+      parentRoute: typeof AuthenticatedBoardsBoardIdRoute
+    }
     '/_authenticated/workspaces/$workspaceId/': {
       id: '/_authenticated/workspaces/$workspaceId/'
       path: '/'
@@ -359,6 +397,23 @@ const AuthenticatedSettingsRouteWithChildren =
     AuthenticatedSettingsRouteChildren,
   )
 
+interface AuthenticatedBoardsBoardIdRouteChildren {
+  AuthenticatedBoardsBoardIdSettingsRoute: typeof AuthenticatedBoardsBoardIdSettingsRoute
+  AuthenticatedBoardsBoardIdIndexRoute: typeof AuthenticatedBoardsBoardIdIndexRoute
+}
+
+const AuthenticatedBoardsBoardIdRouteChildren: AuthenticatedBoardsBoardIdRouteChildren =
+  {
+    AuthenticatedBoardsBoardIdSettingsRoute:
+      AuthenticatedBoardsBoardIdSettingsRoute,
+    AuthenticatedBoardsBoardIdIndexRoute: AuthenticatedBoardsBoardIdIndexRoute,
+  }
+
+const AuthenticatedBoardsBoardIdRouteWithChildren =
+  AuthenticatedBoardsBoardIdRoute._addFileChildren(
+    AuthenticatedBoardsBoardIdRouteChildren,
+  )
+
 interface AuthenticatedWorkspacesWorkspaceIdRouteChildren {
   AuthenticatedWorkspacesWorkspaceIdMembersRoute: typeof AuthenticatedWorkspacesWorkspaceIdMembersRoute
   AuthenticatedWorkspacesWorkspaceIdSettingsRoute: typeof AuthenticatedWorkspacesWorkspaceIdSettingsRoute
@@ -385,7 +440,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedFavoritesRoute: typeof AuthenticatedFavoritesRoute
   AuthenticatedRecentRoute: typeof AuthenticatedRecentRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRouteWithChildren
-  AuthenticatedBoardsBoardIdRoute: typeof AuthenticatedBoardsBoardIdRoute
+  AuthenticatedBoardsBoardIdRoute: typeof AuthenticatedBoardsBoardIdRouteWithChildren
   AuthenticatedWorkspacesWorkspaceIdRoute: typeof AuthenticatedWorkspacesWorkspaceIdRouteWithChildren
 }
 
@@ -394,7 +449,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedFavoritesRoute: AuthenticatedFavoritesRoute,
   AuthenticatedRecentRoute: AuthenticatedRecentRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRouteWithChildren,
-  AuthenticatedBoardsBoardIdRoute: AuthenticatedBoardsBoardIdRoute,
+  AuthenticatedBoardsBoardIdRoute: AuthenticatedBoardsBoardIdRouteWithChildren,
   AuthenticatedWorkspacesWorkspaceIdRoute:
     AuthenticatedWorkspacesWorkspaceIdRouteWithChildren,
 }

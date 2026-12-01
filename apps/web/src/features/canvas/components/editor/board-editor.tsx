@@ -1,0 +1,148 @@
+import type { Board, UserProfile } from '@board/contracts';
+import { Link } from '@tanstack/react-router';
+import { ChevronLeft, Settings } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+
+import { FavoriteButton } from '~/features/boards/components/favorite-button';
+
+import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
+import { resetEditorStores, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
+import { TOOLS } from '../../tools';
+import { PropertiesPanel } from '../properties-panel/properties-panel';
+import { ToolBar } from '../toolbar/tool-bar';
+import { ZoomControls } from '../toolbar/zoom-controls';
+import { BoardStage } from './board-stage';
+import { ElementList } from './element-list';
+import { TextEditorOverlay } from './text-editor-overlay';
+
+/** Client-only board editor (spec sections 23–26). Loaded lazily, never rendered during SSR. */
+export function BoardEditor({ board, user }: { board: Board; user: UserProfile }) {
+  const canEdit = board.permissions.canEdit;
+
+  useEffect(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: board.id, userId: user.id, canEdit });
+    return resetEditorStores;
+    // Permission changes are applied below without discarding the local model.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [board.id, user.id]);
+
+  useEffect(() => {
+    useCanvasStore.getState().setCanEdit(canEdit);
+    if (!canEdit) useToolStore.getState().setTool('select');
+  }, [canEdit]);
+
+  useKeyboardShortcuts();
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <EditorHeader board={board} />
+      <div className="relative flex-1 overflow-hidden">
+        <CanvasViewport />
+        <TextEditorOverlay />
+        <ElementList />
+        <EmptyHint />
+        <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
+          <div className="pointer-events-auto">
+            <ToolBar />
+          </div>
+        </div>
+        <div className="absolute top-3 right-3">
+          <PropertiesPanel />
+        </div>
+        <div className="absolute right-3 bottom-3">
+          <ZoomControls />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EditorHeader({ board }: { board: Board }) {
+  const canEdit = board.permissions.canEdit;
+  return (
+    <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-background px-3">
+      <Link
+        to="/workspaces/$workspaceId"
+        params={{ workspaceId: board.workspaceId }}
+        className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+      >
+        <ChevronLeft className="size-4" aria-hidden />
+        {board.workspaceName}
+      </Link>
+      <h1 className="truncate text-sm font-semibold">{board.name}</h1>
+      {canEdit ? (
+        <span
+          className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+          title="Saving board content arrives in the next phase; changes are lost on reload."
+        >
+          Local draft — changes are not saved yet
+        </span>
+      ) : (
+        <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+          {board.status === 'ARCHIVED' ? 'Archived — read-only' : 'View only'}
+        </span>
+      )}
+      <div className="ml-auto flex items-center gap-1">
+        <FavoriteButton board={board} />
+        <Link
+          to="/boards/$boardId/settings"
+          params={{ boardId: board.id }}
+          className="flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+        >
+          <Settings className="size-4" aria-hidden />
+          Board settings
+        </Link>
+      </div>
+    </header>
+  );
+}
+
+function CanvasViewport() {
+  const ref = useRef<HTMLDivElement>(null);
+  const ready = useViewportStore((s) => s.screen.width > 0 && s.screen.height > 0);
+  const cursor = useToolStore((s) => {
+    if (s.interaction.mode === 'PANNING') return 'grabbing';
+    if (s.spacePressed) return 'grab';
+    return TOOLS[s.activeTool].cursor;
+  });
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    const update = () =>
+      useViewportStore
+        .getState()
+        .setScreen({ width: element.clientWidth, height: element.clientHeight });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      data-testid="board-canvas"
+      className="absolute inset-0 touch-none bg-slate-50 select-none dark:bg-slate-900"
+      style={{ cursor }}
+    >
+      {ready ? <BoardStage /> : null}
+    </div>
+  );
+}
+
+function EmptyHint() {
+  const empty = useCanvasStore((s) => s.order.length === 0);
+  const canEdit = useCanvasStore((s) => s.session?.canEdit ?? false);
+  if (!empty) return null;
+  return (
+    <p className="pointer-events-none absolute inset-x-0 top-1/2 text-center text-sm text-muted-foreground">
+      {canEdit
+        ? 'Pick a tool on the left, or press N and click to add a sticky note.'
+        : 'This board is empty.'}
+    </p>
+  );
+}
+
+export default BoardEditor;

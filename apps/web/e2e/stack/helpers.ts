@@ -29,3 +29,26 @@ export async function login(page: Page, email: string, password = PASSWORD) {
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
 }
+
+export async function createWorkspace(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Create workspace' }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'New workspace' });
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByRole('button', { name: 'Create workspace' }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  return page.url().split('/workspaces/')[1]!;
+}
+
+export async function createBoard(
+  page: Page,
+  name: string,
+  visibility: 'Everyone in the workspace' | 'Only me' = 'Everyone in the workspace',
+) {
+  await page.getByRole('button', { name: 'New board' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New board' });
+  await dialog.getByLabel('Name').fill(name);
+  await dialog.getByLabel('Who can see it').selectOption({ label: visibility });
+  await dialog.getByRole('button', { name: 'Create board' }).click();
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  return page.url().split('/boards/')[1]!;
+}

@@ -1,4 +1,4 @@
-export type { Point, Rect, Size, Viewport, ZoomLimits } from './types.js';
+export type { Box, HitShape, HitTarget, Point, Rect, Size, Viewport, ZoomLimits } from './types.js';
 export {
   DEFAULT_ZOOM_LIMITS,
   IDENTITY_VIEWPORT,
@@ -8,4 +8,43 @@ export {
   visibleWorldRect,
   worldToScreen,
   zoomAt,
+  zoomBy,
+  zoomToFit,
 } from './viewport.js';
+export {
+  boundingRect,
+  boxCenter,
+  boxCorners,
+  expandRect,
+  normalizeRotation,
+  rectContainsPoint,
+  rectContainsRect,
+  rectFromPoints,
+  rectsIntersect,
+  rotatePoint,
+  toLocal,
+  unionRects,
+} from './geometry.js';
+export { hitTestBox, idsInRect, topmostHit } from './hit-test.js';
+export {
+  applyScale,
+  constrainTransformBox,
+  resizeKeepingRatio,
+  rotateAroundCenter,
+  snapRotation,
+  snapToGrid,
+  translateBox,
+} from './transform.js';
+export {
+  MAX_ORDER_KEY_LENGTH,
+  compareByOrder,
+  compareOrderKeys,
+  keyAbove,
+  keysAbove,
+  rebalanceOrder,
+  reorder,
+  sortByOrder,
+  type Ordered,
+  type ReorderAction,
+} from './ordering.js';
+export { cullRegion, cullTargets, gridLines, gridSpacing } from './scene.js';

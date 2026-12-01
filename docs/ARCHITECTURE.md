@@ -28,7 +28,7 @@ web (SSR) ──HTTP (Docker network)──▶ api ──▶ PostgreSQL 18 (Pris
 | `apps/web`                            | TanStack Start frontend: SSR, routing, server state, UI                        |
 | `packages/contracts`                  | Transport contracts shared by API and web (Zod schemas, enums, error contract) |
 | `packages/api-client`                 | Typed HTTP client with error normalization                                     |
-| `packages/canvas-engine`              | Framework-independent canvas math (viewport, geometry)                         |
+| `packages/canvas-engine`              | Framework-independent canvas math (viewport, geometry, hit tests, ordering)    |
 | `packages/ui`                         | Shared React components and design tokens (shadcn/ui, Tailwind 4)              |
 | `packages/utils`                      | Small helpers                                                                  |
 | `packages/{eslint,typescript}-config` | Shared tooling configuration                                                   |
@@ -84,8 +84,12 @@ queries (`@nestjs/cqrs`, ADR-004). Reliable cross-module events use a transactio
 - API access: browser → same-origin `/api/` via `@board/api-client` (CSRF header, transparent refresh); SSR → `API_INTERNAL_URL`.
 - Session: the root route loads the user through the `fetchSession` server function (forwards cookies, refreshes expired
   access tokens and forwards rotated cookies). `_authenticated` routes redirect anonymous users to `/login?redirect=…`.
-- Planned structure (spec section 21): `features/<feature>/` for auth, workspaces, boards, canvas, collaboration, …;
-  Zustand stores for editor state (Phase 4, ADR-011).
+- Feature structure (spec section 21): `features/<feature>/` for auth, workspaces, boards and canvas (collaboration,
+  comments, … follow in later phases); routes stay thin.
+- Board editor (`features/canvas`, ADR-006, ADR-011): `/boards/$boardId` renders full-screen and loads the editor
+  lazily inside `ClientOnly` (Konva never runs during SSR); `/boards/$boardId/settings` holds board metadata. Zustand
+  stores per concern, tools with an interaction state machine, editor commands as the single write path. Phase 4 keeps
+  the content in memory only — persistence arrives in Phase 5.
 
 ## Infrastructure
 

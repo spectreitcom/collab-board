@@ -1,11 +1,16 @@
 import type { UserProfile } from '@board/contracts';
-import { Link } from '@tanstack/react-router';
+import { Link, useMatches } from '@tanstack/react-router';
 import { LayoutGrid } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { UserMenu } from '~/features/auth/components/user-menu';
+import '~/lib/route-static-data';
 
 export function AppShell({ user, children }: { user: UserProfile | null; children: ReactNode }) {
+  const fullscreen = useMatches({
+    select: (matches) => matches.some((m) => m.staticData.fullscreen),
+  });
+  if (fullscreen) return <main className="h-dvh overflow-hidden">{children}</main>;
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-b">

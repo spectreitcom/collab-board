@@ -5,20 +5,20 @@
 
 ## Bounded contexts
 
-| Context             | Classification | Responsibility                              | Module                  | Phase | Status  |
-| ------------------- | -------------- | ------------------------------------------- | ----------------------- | ----- | ------- |
-| Identity and Access | Generic        | Authentication, sessions, users             | `modules/identity`      | 2     | Done    |
-| Workspaces          | Supporting     | Teams, membership, roles                    | `modules/workspaces`    | 3     | Done    |
-| Boards              | Core           | Board lifecycle and metadata                | `modules/boards`        | 3     | Done    |
-| Canvas              | Core           | Elements, geometry, board content           | `modules/canvas`        | 5     | Planned |
-| Collaboration       | Core           | Real-time synchronization, presence         | `modules/collaboration` | 6     | Planned |
-| Sharing             | Supporting     | Board permissions, invitations, share links | `modules/sharing`       | 8     | Planned |
-| Comments            | Supporting     | Threads, replies, mentions                  | `modules/comments`      | 8     | Planned |
-| Notifications       | Supporting     | User notifications                          | `modules/notifications` | 8     | Planned |
-| Assets              | Supporting     | Uploaded files (S3)                         | `modules/assets`        | 9     | Planned |
-| Templates           | Supporting     | Reusable board templates                    | `modules/templates`     | 9     | Planned |
-| History             | Supporting     | Operation history, snapshots                | `modules/history`       | 10    | Planned |
-| Export              | Supporting     | PNG / JSON export                           | `modules/export`        | 10    | Planned |
+| Context             | Classification | Responsibility                              | Module                  | Phase | Status                   |
+| ------------------- | -------------- | ------------------------------------------- | ----------------------- | ----- | ------------------------ |
+| Identity and Access | Generic        | Authentication, sessions, users             | `modules/identity`      | 2     | Done                     |
+| Workspaces          | Supporting     | Teams, membership, roles                    | `modules/workspaces`    | 3     | Done                     |
+| Boards              | Core           | Board lifecycle and metadata                | `modules/boards`        | 3     | Done                     |
+| Canvas              | Core           | Elements, geometry, board content           | `modules/canvas`        | 5     | Contracts only (Phase 4) |
+| Collaboration       | Core           | Real-time synchronization, presence         | `modules/collaboration` | 6     | Planned                  |
+| Sharing             | Supporting     | Board permissions, invitations, share links | `modules/sharing`       | 8     | Planned                  |
+| Comments            | Supporting     | Threads, replies, mentions                  | `modules/comments`      | 8     | Planned                  |
+| Notifications       | Supporting     | User notifications                          | `modules/notifications` | 8     | Planned                  |
+| Assets              | Supporting     | Uploaded files (S3)                         | `modules/assets`        | 9     | Planned                  |
+| Templates           | Supporting     | Reusable board templates                    | `modules/templates`     | 9     | Planned                  |
+| History             | Supporting     | Operation history, snapshots                | `modules/history`       | 10    | Planned                  |
+| Export              | Supporting     | PNG / JSON export                           | `modules/export`        | 10    | Planned                  |
 
 ## Shared kernel (`apps/api/src/shared/domain`)
 
@@ -138,3 +138,15 @@ favorites, recent).
 **Consumers:** `workspaces.workspace-deleted` → all boards of the workspace become `DELETED` (idempotent).
 
 **Deferred:** duplicating canvas elements with new ids and remapped references (Phase 5, when elements exist).
+
+### Canvas — shared contracts only (Phase 4)
+
+The backend Canvas module arrives in Phase 5. Phase 4 defines the element contract in `@board/contracts`
+(`canvas/elements.ts`), used by the editor's local model and later by the API:
+
+- Common properties from spec 10.3; `rotation` in degrees `[0, 360)` around the top-left corner.
+- Discriminated union by `type` for the editable types: `STICKY_NOTE` (text, colours, font, alignment), `TEXT`, and
+  shapes `RECTANGLE` / `ELLIPSE` / `DIAMOND` / `TRIANGLE` (fill, stroke, border style and radius, text). Other types
+  from spec 10.1 join the union with their phases.
+- Rules from spec 10.13 enforced by the schema: finite coordinates within ±1,000,000, positive sizes with type-specific
+  minimums (`ELEMENT_MIN_SIZE`), opacity in `[0, 1]`, alphanumeric order keys, properties validated per type.

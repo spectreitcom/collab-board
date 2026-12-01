@@ -1,28 +1,10 @@
 import { type Browser, expect, type Page, test } from '@playwright/test';
 
-import { open, register, uniqueEmail } from './helpers';
+import { createBoard, createWorkspace, open, register, uniqueEmail } from './helpers';
 
-async function createWorkspace(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Create workspace' }).first().click();
-  const dialog = page.getByRole('dialog', { name: 'New workspace' });
-  await dialog.getByLabel('Name').fill(name);
-  await dialog.getByRole('button', { name: 'Create workspace' }).click();
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-  return page.url().split('/workspaces/')[1]!;
-}
-
-async function createBoard(
-  page: Page,
-  name: string,
-  visibility: 'Everyone in the workspace' | 'Only me' = 'Everyone in the workspace',
-) {
-  await page.getByRole('button', { name: 'New board' }).click();
-  const dialog = page.getByRole('dialog', { name: 'New board' });
-  await dialog.getByLabel('Name').fill(name);
-  await dialog.getByLabel('Who can see it').selectOption({ label: visibility });
-  await dialog.getByRole('button', { name: 'Create board' }).click();
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
-  return page.url().split('/boards/')[1]!;
+async function openSettings(page: Page) {
+  await page.getByRole('link', { name: 'Board settings' }).click();
+  await expect(page.getByRole('button', { name: 'Duplicate' })).toBeVisible();
 }
 
 async function newUser(browser: Browser, name: string) {
@@ -37,6 +19,7 @@ test('creates a workspace and boards, edits, favorites and finds them', async ({
 
   const workspaceId = await createWorkspace(page, 'Product');
   const boardId = await createBoard(page, 'Roadmap');
+  await openSettings(page);
 
   // Rename with optimistic concurrency.
   await page.getByLabel('Name', { exact: true }).fill('Roadmap 2027');
@@ -71,6 +54,7 @@ test('archives and restores a board (read-only while archived)', async ({ page }
   await register(page, uniqueEmail('archiver'), 'Archiver');
   await createWorkspace(page, 'Ops');
   await createBoard(page, 'Old plan');
+  await openSettings(page);
 
   await page.getByRole('button', { name: 'Archive' }).click();
   await expect(page.getByText('Archived (read-only)')).toBeVisible();
@@ -105,6 +89,11 @@ test('invites a member who joins and gets view-only access to workspace boards',
   const boards = member.page.getByRole('list', { name: 'Boards' });
   await expect(boards.getByRole('link')).toHaveText(['Shared board']);
   await boards.getByRole('link', { name: 'Shared board' }).click();
+  // The editor opens read-only: no creation tools.
+  await expect(member.page.getByText('View only')).toBeVisible();
+  await expect(member.page.getByRole('toolbar', { name: 'Tools' })).toBeVisible();
+  await expect(member.page.getByRole('button', { name: 'Sticky note' })).toHaveCount(0);
+  await openSettings(member.page);
   await expect(member.page.getByText(/Viewer · Visible to the workspace/)).toBeVisible();
   await expect(member.page.getByRole('button', { name: 'Archive' })).toHaveCount(0);
   await expect(member.page.getByRole('button', { name: 'Save changes' })).toHaveCount(0);
@@ -118,9 +107,10 @@ test('reports a version conflict when two tabs edit the same board', async ({ pa
   await register(page, uniqueEmail('editor'), 'Editor');
   await createWorkspace(page, 'Conflicts');
   const boardId = await createBoard(page, 'Contested');
+  await openSettings(page);
 
   const other = await context.newPage();
-  await open(other, `/boards/${boardId}`);
+  await open(other, `/boards/${boardId}/settings`);
   // Tab B has unsaved edits while tab A saves.
   await other.getByLabel('Name', { exact: true }).fill('From tab B');
 

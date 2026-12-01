@@ -23,7 +23,9 @@
     "test": "vitest run",
     "clean": "rm -rf dist .turbo"
   },
-  "dependencies": {},
+  "dependencies": {
+    "fractional-indexing": "4.0.0"
+  },
   "devDependencies": {
     "@board/eslint-config": "workspace:*",
     "@board/typescript-config": "workspace:*",

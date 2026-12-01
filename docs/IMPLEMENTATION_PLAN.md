@@ -145,13 +145,14 @@ po wypchnięciu repozytorium na GitHub (brak remote'a); workflow przeszedł `act
 
 ### Faza 4 – Rdzeń silnika canvas (sekcje 10, 23, 24) — tylko stan lokalny
 
-- [ ] `canvas-engine`: transformacje world↔screen, viewport, bounding boxy, hit-testing, resize/rotate z zachowaniem proporcji, ordering (fractional keys). TDD w Vitest.
-- [ ] Frontend: Zustand + Immer store edytora (osobne store'y: elementy, viewport, selekcja, narzędzia — sekcja 22).
-- [ ] React Konva: warstwy (grid, elementy, selekcja/transformer, overlay), nieskończony canvas, pan/zoom.
-- [ ] Elementy: sticky note, tekst, kształty podstawowe; drag, resize, rotate, delete, z-order.
-- [ ] Lewy toolbar, podstawowe skróty klawiszowe.
+- [x] `canvas-engine`: transformacje world↔screen, viewport (zoom do kursora, zoom-to-fit), bounding boxy, hit-testing, resize/rotate z zachowaniem proporcji, ordering (fractional keys + rebalance), siatka, culling. TDD w Vitest.
+- [x] Frontend: Zustand + Immer store edytora (osobne store'y: elementy, viewport, selekcja, narzędzia — sekcja 22).
+- [x] React Konva: warstwy (grid, elementy, selekcja/transformer, overlay), nieskończony canvas, pan/zoom.
+- [x] Elementy: sticky note, tekst, kształty podstawowe (prostokąt, elipsa, romb, trójkąt); drag, resize, rotate, delete, z-order.
+- [x] Lewy toolbar, podstawowe skróty klawiszowe (+ panel właściwości, kontrolki zoomu).
 
 **Akceptacja:** płynna edycja (~60 FPS przy kilkuset elementach) na stanie lokalnym; testy geometrii zielone.
+**Status (2026-12-01): ukończona** — 60 FPS przy 512 elementach na obrazach produkcyjnych (patrz `PROGRESS.md`).
 
 ### Faza 5 – Persystencja canvas (sekcje 10, 19)
 

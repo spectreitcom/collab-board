@@ -358,3 +358,86 @@ przekazywane do kolejnych zapytań tego samego requestu (`request-cookies.ts`).
 z weryfikacji Fazy 2, który zajmował port 80.
 
 **Następny krok:** Faza 4 — rdzeń silnika canvas (transformacje, viewport, hit-testing, store edytora, React Konva, podstawowe elementy).
+
+## Faza 4 – Rdzeń silnika canvas — ukończona (2026-12-01)
+
+Gałąź `feat/canvas-engine`. Stan wyłącznie lokalny (bez persystencji — Faza 5).
+
+**`@board/canvas-engine`** (czysty TS, TDD): geometria obróconych boxów (`Box`: obrót wokół lewego górnego rogu jak w
+Konva), bounding boxy, `toLocal`, hit-testing (prostokąt, elipsa, romb, trójkąt; tolerancja), zaznaczanie prostokątem,
+`applyScale` / `constrainTransformBox` / `resizeKeepingRatio` / `rotateAroundCenter` / `snapRotation` / `snapToGrid`,
+klucze porządku (`fractional-indexing` 4.0.0, decyzja D4): porównanie po code unit + id, `reorder`
+(front/back/forward/backward — nowe klucze tylko dla przesuniętych), rebalance przy kolizji lub kluczu > 32 znaki,
+`keyAbove` / `keysAbove`; viewport: `zoomBy`, `zoomToFit`; siatka adaptacyjna, culling i kafelkowany `cullRegion`.
+
+**`@board/contracts`:** schemat elementu canvas (sekcja 10.3) jako unia dyskryminowana dla `STICKY_NOTE`, `TEXT`,
+`RECTANGLE`, `ELLIPSE`, `DIAMOND`, `TRIANGLE`; reguły z 10.13 (skończone współrzędne w ±1 000 000, minimalne wymiary per
+typ, krycie 0–1, obrót [0, 360), klucze alfanumeryczne).
+
+**Frontend (`features/canvas`):**
+
+- Store'y Zustand 5 + Immer: `useCanvasStore` (elementy po id, pochodna kolejność, sesja z `canEdit`),
+  `useViewportStore`, `useSelectionStore`, `useToolStore` (narzędzie, Spacja, maszyna stanów interakcji).
+- Narzędzia wg kontraktu `CanvasTool`: select (klik, Shift, marquee), hand, tworzenie notatki/tekstu/kształtów
+  (klik = domyślny rozmiar, przeciągnięcie = rysowanie, Shift = kwadrat). Komendy edytora jako jedyna ścieżka zapisu
+  (tylko do odczytu, blokady, limity kontraktu).
+- React Konva: warstwy siatki, elementów (culling) i zaznaczenia (`Transformer`: resize, Shift = proporcje, Alt = od
+  środka, obrót z przyciąganiem co 45°), podgląd marquee/rysowania; przeciąganie wielu elementów; zoom kółkiem do kursora,
+  pinch, pan Spacją/środkowym przyciskiem/hand tool.
+- Edycja tekstu w `textarea` nad elementem (wyrównanie w pionie jak na canvasie, pola tekstowe rosną z treścią, puste
+  pola tekstowe są usuwane); lewy toolbar, panel właściwości (kolor, krycie, pozycja/rozmiar z blokadą proporcji, obrót
+  wokół środka, kolejność warstw, blokada, duplikat, usuwanie), kontrolki zoomu (−, %, +, dopasuj).
+- Skróty (sekcja 25): V, H, N, T, R, O, Delete/Backspace, Escape, strzałki (Shift = 10 px), Ctrl/⌘ + A / D,
+  Ctrl/⌘ + [ / ] (+ Shift), Ctrl/⌘ + = / − / 0, Shift + 1; nie działają podczas pisania; Spacja nie przejmuje
+  sfokusowanych przycisków; kliknięcia w toolbar nie zabierają fokusu.
+- Ukryta lista „Board elements” dla czytników ekranu (z geometrią w `data-*` dla testów E2E).
+- Trasy: `/boards/$boardId` to pełnoekranowy edytor (ładowany leniwie w `ClientOnly`, Konva nigdy w SSR), szczegóły
+  tablicy przeniesione do `/boards/$boardId/settings`; nagłówek edytora jawnie informuje: „Local draft — changes are not
+  saved yet”. Tablice zarchiwizowane i dla widzów otwierają się tylko do odczytu.
+- Zależności (przypięte, peer deps sprawdzone): `konva` 10.12.0, `react-konva` 19.3.2, `zustand` 5.1.0, `immer` 11.2.14,
+  `fractional-indexing` 4.0.0. Konva i edytor są tylko w leniwym chunku `board-editor` (391 kB, 122 kB gzip).
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                                          | Wynik                                                                              |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6)                      | OK                                                                                 |
+| `pnpm test --force`                                                                  | OK — API 110, web 48, canvas-engine 59, contracts 28, api-client 12, ui 5, utils 6 |
+| `pnpm test:integration`                                                              | OK — 41                                                                            |
+| Playwright smoke (build produkcyjny web)                                             | OK — 5                                                                             |
+| Playwright full-stack, stack dev                                                     | OK — 19/19 (auth 7, workspaces/boards 5, edytor 7)                                 |
+| Playwright full-stack, obrazy produkcyjne (`board-ci` na porcie 8080), dwa przebiegi | OK — 19/19                                                                         |
+| Wydajność, 512 elementów (prod)                                                      | pan / zoom / drag: 60 / 60 / 60 FPS, p95 klatki 16,7–16,8 ms                       |
+| Wydajność, 512 elementów (dev)                                                       | 60 / 57 / 59 FPS                                                                   |
+| `actionlint` 1.7.7                                                                   | 0 problemów                                                                        |
+| Wizualnie (zrzuty ekranu z Playwright)                                               | siatka, elementy, Transformer, panel, nakładka edycji tekstu                       |
+
+**Znalezione i naprawione w trakcie:**
+
+- Pan 42 FPS przy 500 elementach. Profil CPU (CDP) pokazał koszt `jsxDEV`, a nie rysowania Konva: warstwy
+  przerenderowywały się z każdą zmianą viewportu. Naprawa: memoizacja warstw, pozycja panowania poza store'em,
+  kafelkowany region cullingu i przerenderowanie warstwy elementów tylko przy zmianie zbioru widocznych elementów.
+- Pole tekstowe ucinało zawinięty tekst (stała wysokość) → wysokość dopasowuje się do treści.
+- Podczas edycji notatki tekst skakał do góry (textarea bez wyrównania w pionie) → obliczany górny padding.
+- Spacja (pan) blokowała aktywację sfokusowanych przycisków; po kliknięciu narzędzia fokus zostawał na przycisku.
+- Testy E2E korzystały z hooka dostępnego tylko w dev, a CI testuje obrazy produkcyjne → asercje przez dostępną listę
+  elementów; hook usunięty.
+- `isContentEditable` nie działał dla elementów zagnieżdżonych (i w jsdom) → `closest('[contenteditable]')`.
+
+**Odstępstwa / odłożone:**
+
+- Szczegóły i ustawienia tablicy pod `/boards/$boardId/settings` (spec 21 wymienia tylko `/boards/$boardId`; spec 26
+  przewiduje „Board settings” w nagłówku edytora).
+- Z sekcji 23–25 odłożone: minimapa, przyciąganie do siatki i elementów oraz linie pomocnicze (`snapToGrid` gotowe w
+  engine, niepodpięte), grupy i ramki, warstwy connectorów/kolaboracji, narzędzia Line/Arrow/Connector/Pen/Eraser/Image/
+  Frame/Comment (skróty P, L, F, C), kopiuj/wklej (clipboard store), undo/redo (Faza 6b), pływający pasek kontekstowy.
+- Treść tablicy nie jest zapisywana — znika po przeładowaniu (jawnie oznaczone w UI; Faza 5).
+- Próg FPS w testach: 50 lokalnie, 30 w CI (`E2E_MIN_FPS`, wolniejsze współdzielone runnery); cel 60 FPS zweryfikowany
+  lokalnie na obrazach produkcyjnych.
+
+**Uwaga operacyjna:** do pomiarów na obrazach produkcyjnych uruchomiono stack `board-ci` na porcie 8080
+(`NGINX_HTTP_PORT=8080`, `WEB_URL=http://localhost:8080`), stack dev pozostał bez zmian; po testach `board-ci` zatrzymany
+(`stop`, wolumeny zachowane).
+
+**Następny krok:** Faza 5 — persystencja canvas (agregat `CanvasElement`, `BoardOperation`, `ApplyBoardOperations`,
+snapshot, autosave).

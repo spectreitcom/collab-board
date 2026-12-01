@@ -11,7 +11,7 @@ import { Select } from '@board/ui/components/select';
 import { useForm } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { Archive, ArchiveRestore, Copy, Trash2 } from 'lucide-react';
+import { Archive, ArchiveRestore, Copy, PanelsTopLeft, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { z } from 'zod';
 
@@ -58,13 +58,15 @@ export function BoardDetails({ board }: { board: Board }) {
             {board.status === 'ARCHIVED' ? ' · Archived (read-only)' : null}
           </p>
         </div>
+        <Button asChild size="sm">
+          <Link to="/boards/$boardId" params={{ boardId: board.id }}>
+            <PanelsTopLeft aria-hidden />
+            Open board
+          </Link>
+        </Button>
         <FavoriteButton board={board} />
         <BoardActions board={board} />
       </header>
-
-      <div className="grid aspect-[16/9] place-items-center rounded-xl border border-dashed bg-muted/30 text-sm text-muted-foreground">
-        The canvas editor arrives in Phase 4.
-      </div>
 
       {board.permissions.canManage && board.status === 'ACTIVE' ? (
         <BoardSettingsForm key={board.id} board={board} />

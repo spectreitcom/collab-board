@@ -1,0 +1,23 @@
+import { useCanvasStore } from './canvas-store';
+import { useSelectionStore } from './selection-store';
+import { useToolStore } from './tool-store';
+import { useViewportStore } from './viewport-store';
+
+export { type EditorSession, type ElementPatch, useCanvasStore } from './canvas-store';
+export { useSelectionStore } from './selection-store';
+export {
+  editingElementId,
+  IDLE,
+  type InteractionState,
+  type ToolId,
+  useToolStore,
+} from './tool-store';
+export { useViewportStore, ZOOM_LIMITS } from './viewport-store';
+
+/** Stores are module singletons; reset them when an editor mounts or unmounts. */
+export function resetEditorStores(): void {
+  useCanvasStore.getState().reset();
+  useSelectionStore.getState().clear();
+  useToolStore.getState().reset();
+  useViewportStore.getState().reset();
+}
