@@ -13,6 +13,10 @@ export interface TestApp {
   app: INestApplication<App>;
   postgres: StartedPostgreSqlContainer;
   redis: StartedRedisContainer;
+  /** Processes every due outbox event now; returns how many were handled. */
+  drainOutbox(): Promise<number>;
+  /** Runs a SQL query in the test database and returns tab-separated rows. */
+  sql(query: string): Promise<string[]>;
   stop(): Promise<void>;
 }
 
@@ -36,6 +40,8 @@ export async function startTestApp(env: Record<string, string> = {}): Promise<Te
     WEB_URL: 'http://localhost',
     RATE_LIMIT_PER_MINUTE: '10000',
     AUTH_RATE_LIMIT_PER_MINUTE: '10000',
+    // Tests drive the outbox explicitly through `drainOutbox()`.
+    OUTBOX_POLL_INTERVAL_MS: '0',
     ...env,
   });
 
@@ -50,6 +56,8 @@ export async function startTestApp(env: Record<string, string> = {}): Promise<Te
   const { AppModule } = require('../../src/app.module') as typeof import('../../src/app.module');
   const { configureApp } =
     require('../../src/shared/presentation/http/configure-app') as typeof import('../../src/shared/presentation/http/configure-app');
+  const { OutboxProcessor } =
+    require('../../src/shared/infrastructure/outbox/outbox-processor') as typeof import('../../src/shared/infrastructure/outbox/outbox-processor');
   /* eslint-enable @typescript-eslint/no-require-imports */
 
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -61,6 +69,22 @@ export async function startTestApp(env: Record<string, string> = {}): Promise<Te
     app,
     postgres,
     redis,
+    drainOutbox: () => app.get(OutboxProcessor).drain(),
+    async sql(query: string) {
+      const result = await postgres.exec([
+        'psql',
+        '-U',
+        postgres.getUsername(),
+        '-d',
+        postgres.getDatabase(),
+        '-tA',
+        '-F',
+        '\t',
+        '-c',
+        query,
+      ]);
+      return result.output.split('\n').filter((line) => line.length > 0);
+    },
     async stop() {
       await app.close();
       await Promise.all([postgres.stop(), redis.stop()]);

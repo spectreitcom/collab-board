@@ -1,6 +1,6 @@
 # ADR-014 – Authentication and Authorization
 
-- **Status:** Accepted — implemented in Phase 2 (resource-level authorization continues in Phase 3)
+- **Status:** Accepted — implemented in Phase 2; resource-level authorization (workspace roles, `BoardAccessPolicy`) added in Phase 3
 - **Date:** 2026-12-01
 
 ## Context

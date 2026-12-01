@@ -1,0 +1,30 @@
+// Transactional outbox shared by all bounded contexts (spec section 28, ADR-015).
+
+enum OutboxStatus {
+  PENDING
+  PROCESSED
+  FAILED
+
+  @@map("outbox_status")
+}
+
+model OutboxEvent {
+  id            String       @id @db.Uuid
+  eventType     String       @map("event_type") @db.VarChar(128)
+  aggregateType String       @map("aggregate_type") @db.VarChar(64)
+  aggregateId   String       @map("aggregate_id") @db.VarChar(64)
+  payload       Json
+  /// { correlationId, causationId, occurredAt }
+  metadata      Json
+  status        OutboxStatus @default(PENDING)
+  attempts      Int          @default(0)
+  nextRetryAt   DateTime     @map("next_retry_at") @db.Timestamptz(3)
+  createdAt     DateTime     @map("created_at") @db.Timestamptz(3)
+  processedAt   DateTime?    @map("processed_at") @db.Timestamptz(3)
+  lastError     String?      @map("last_error")
+
+  /// Due pending events (processor), failed event inspection.
+  @@index([status, nextRetryAt])
+  @@index([aggregateType, aggregateId])
+  @@map("outbox_events")
+}

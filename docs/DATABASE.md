@@ -33,10 +33,11 @@ docker compose exec api pnpm db:seed         # seed
 
 | Model                                           | Context       | Phase | Status  |
 | ----------------------------------------------- | ------------- | ----- | ------- |
-| User, Session, PasswordResetToken               | Identity      | 2     | Planned |
-| Workspace, WorkspaceMember, WorkspaceInvitation | Workspaces    | 3     | Planned |
-| Board, BoardCanvasState, BoardFavorite          | Boards        | 3     | Planned |
-| OutboxEvent                                     | Shared        | 3     | Planned |
+| User, Session                                   | Identity      | 2     | Done    |
+| PasswordResetToken                              | Identity      | 8     | Planned |
+| Workspace, WorkspaceMember, WorkspaceInvitation | Workspaces    | 3     | Done    |
+| Board, BoardCanvasState, BoardFavorite          | Boards        | 3     | Done    |
+| OutboxEvent                                     | Shared        | 3     | Done    |
 | CanvasElement, BoardOperation                   | Canvas        | 5     | Planned |
 | BoardPermission, BoardInvitation, ShareLink     | Sharing       | 8     | Planned |
 | CommentThread, Comment                          | Comments      | 8     | Planned |
@@ -54,3 +55,28 @@ docker compose exec api pnpm db:seed         # seed
 
 Refresh tokens are never stored — only SHA-256 hashes of their secrets. Concurrent registrations with the same email are
 resolved by the unique index (`P2002` → `409 EMAIL_ALREADY_TAKEN`).
+
+## Workspaces (`prisma/schema/workspaces.prisma`)
+
+| Table                   | Key columns                                                                                                                                                       | Constraints / indexes                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `workspaces`            | `id uuid`, `name varchar(80)`, `version` (optimistic concurrency of the aggregate incl. members), `created_at`, `updated_at`, `deleted_at` (soft delete)          | PK `id`                                                                                    |
+| `workspace_members`     | `workspace_id`, `user_id` (no FK to `users` — other context), `role` (enum `workspace_role`), `joined_at`                                                         | PK `(workspace_id, user_id)` (no duplicate memberships), index `user_id` ("my workspaces") |
+| `workspace_invitations` | `id uuid`, `workspace_id`, `email`, `role`, `token_hash char(64)` (SHA-256), `invited_by`, `created_at`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at` | unique `token_hash`, index `(workspace_id, email)`, FK `workspace_id` (cascade)            |
+
+## Boards (`prisma/schema/boards.prisma`)
+
+| Table                 | Key columns                                                                                                                                                                                                                                                                          | Constraints / indexes                                                          |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `boards`              | `id uuid`, `workspace_id` (no FK — deletion propagates through the outbox), `owner_id`, `name varchar(120)`, `description varchar(1000)`, `thumbnail_url`, `visibility`, `status`, `version` (metadata, independent of the canvas revision), timestamps, `archived_at`, `deleted_at` | index `(workspace_id, status, updated_at)` (workspace lists), index `owner_id` |
+| `board_canvas_states` | `board_id` (PK, FK cascade), `revision bigint` (0 at creation; incremented by canvas operations from Phase 5), `updated_at`                                                                                                                                                          | created in the same transaction as the board                                   |
+| `board_favorites`     | `user_id`, `board_id`, `created_at`                                                                                                                                                                                                                                                  | PK `(user_id, board_id)`, FK `board_id` (cascade)                              |
+
+## Outbox (`prisma/schema/outbox.prisma`, ADR-015)
+
+| Table           | Key columns                                                                                                                                                                                                                                                     | Constraints / indexes                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `outbox_events` | `id uuid`, `event_type`, `aggregate_type`, `aggregate_id`, `payload jsonb`, `metadata jsonb` (`correlationId`, `causationId`, `occurredAt`), `status` (`PENDING`/`PROCESSED`/`FAILED`), `attempts`, `next_retry_at`, `created_at`, `processed_at`, `last_error` | index `(status, next_retry_at)` (processor, failed event inspection), index `(aggregate_type, aggregate_id)` |
+
+Inspect failed events: `SELECT id, event_type, attempts, last_error FROM outbox_events WHERE status = 'FAILED';`
+Re-queue one: `UPDATE outbox_events SET status = 'PENDING', next_retry_at = now() WHERE id = '…';`

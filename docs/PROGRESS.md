@@ -300,3 +300,56 @@ menu użytkownika; sesja przez server function `fetchSession` (przekazuje ciaste
 - Nieznane trasy API zwracają 404 także anonimowym (guardy działają tylko na dopasowanych trasach) — bez wycieku informacji.
 
 **Następny krok:** Faza 3 — Workspaces i Boards (członkostwo i role, tablice, ulubione, polityki uprawnień, transactional outbox, dashboard).
+
+## Faza 3 – Workspaces i Boards — zaimplementowana (2026-12-01), bez przebiegu E2E full-stack
+
+**Backend:**
+
+- `modules/workspaces`: agregaty `Workspace` (członkowie, dokładnie jeden OWNER, `version`) i `WorkspaceInvitation`
+  (token 32 B, w bazie tylko SHA-256, ważność 7 dni, akceptuje tylko adresat); komendy Create/Rename/Delete, Invite/Revoke/
+  Accept, ChangeRole, Remove (= Leave dla siebie), TransferOwnership; zapytania o listę, szczegóły, członków i zaproszenia.
+- `modules/boards`: agregat `Board` (tylko metadane), `BoardAccessPolicy` (sekcja 12: właściciel → OWNER, owner/admin
+  workspace → OWNER, member → VIEWER, guest → brak; prywatne tylko dla właściciela; zarchiwizowane tylko do odczytu),
+  komendy Create/Update (z `expectedVersion`)/Lifecycle (archive/restore/delete)/Duplicate/Favorite, zapytania Get/List
+  (workspace, wyszukiwanie, ulubione, ostatnie); `BoardCanvasState` (rewizja 0) tworzony w tej samej transakcji.
+- Transactional outbox (ADR-015): `outbox_events`, `PrismaOutbox` (tylko w transakcji), `OutboxProcessor`
+  (`FOR UPDATE SKIP LOCKED`, handler i status w jednej transakcji, backoff 1 s → 5 min, 8 prób → `FAILED`),
+  `correlationId`/`causationId` z `RequestContext` (AsyncLocalStorage). Pierwszy konsument: usunięcie workspace → tablice `DELETED`.
+- Porty międzymodułowe (`UserDirectory`, `WorkspaceDirectory`, `SecureTokens`); `UserId` i `Email` przeniesione do kernela.
+- Migracja `20261201163902_workspaces_boards_outbox`; nowa zmienna `OUTBOX_POLL_INTERVAL_MS` (Compose, `.env.example`, `turbo.json`).
+
+**Kontrakty / klient / UI:** schematy `workspaces` i `boards` w `@board/contracts`, typowane endpointy w `@board/api-client`,
+`Dialog` (Radix, `@radix-ui/react-dialog` 1.3.1 przypięty) i `Select` w `@board/ui`.
+
+**Frontend:** dashboard (workspace'y, ostatnie i ulubione tablice), `/workspaces/$id` (tablice, członkowie i zaproszenia,
+ustawienia z usuwaniem po wpisaniu nazwy), `/boards/$id` (szczegóły, edycja, archiwizacja, duplikacja; edytor canvas jawnie
+oznaczony jako Faza 4), `/favorites`, `/recent`, `/invitations/$token` (akceptacja). Ciasteczka po odświeżeniu sesji w SSR są
+przekazywane do kolejnych zapytań tego samego requestu (`request-cookies.ts`).
+
+**Zmiany w tej sesji (po przeglądzie kodu):**
+
+- Sprawdzenie członkostwa przy `GET /workspaces/:id/boards` przeniesione z `BoardsController` do `BoardViews.list`
+  (warstwa aplikacji); wyjątek `BoardWorkspaceNotFoundException` w domenie modułu. Dopisana asercja w teście integracyjnym.
+- Dokumentacja: ADR-015 (nowy), notatki implementacyjne w ADR-002/003/004, ADR-014 i indeks ADR, `API.md` (24 endpointy),
+  `DATABASE.md` (tabele workspaces/boards/outbox, inspekcja błędnych zdarzeń), `DOMAIN_MODEL.md` (Workspaces, Boards).
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                     | Wynik                                                                             |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (11), `typecheck` (10), `build` (6) | OK                                                                                |
+| `pnpm test`                                                     | OK — API 110, web 15, api-client 12, contracts 22, ui 5, canvas-engine 8, utils 6 |
+| `pnpm test:integration` (Testcontainers)                        | OK — 41 (m.in. `workspaces-boards` i `outbox`)                                    |
+| Playwright smoke (build produkcyjny web)                        | OK — 5                                                                            |
+| Playwright full-stack (`e2e/stack`, 5 nowych scenariuszy)       | **nieuruchomione** — port 80 zajęty przez pozostawiony stack `board-ci` z Fazy 2  |
+
+**Odstępstwa / odłożone:**
+
+- Kilka komend ze spec połączonych w jedną (opisane w ADR-004): `UpdateBoard`, `ChangeBoardLifecycle`, `SetBoardFavorite`,
+  `ListBoards`; `LeaveWorkspace` = `RemoveWorkspaceMember` na sobie. Zdarzenia mają nazwy ze specyfikacji.
+- Dodatkowe endpointy spoza sekcji 20: `POST /workspaces/:id/ownership`, `DELETE /workspaces/:id/invitations/:id`,
+  `POST /invitations/:token/accept`, `GET /boards` (wyszukiwanie/ulubione/ostatnie).
+- Widoczność `SHARED_LINK` odrzucana (`UNSUPPORTED_BOARD_VISIBILITY`) do Fazy 8 (linki udostępniania).
+- Duplikacja kopiuje tylko metadane — kopiowanie elementów z nowymi ID i remapowaniem referencji w Fazie 5.
+- Inspekcja błędnych zdarzeń outboxa przez SQL (brak roli administratora platformy); retencja przetworzonych zdarzeń — Faza 11.
+- Zaproszenia bez e-maili: token pokazywany raz zapraszającemu (link do skopiowania).

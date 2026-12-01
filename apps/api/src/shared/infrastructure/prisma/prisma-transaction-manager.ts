@@ -24,6 +24,10 @@ export class PrismaTransactionManager implements TransactionManager {
     return this.storage.getStore() ?? this.prisma;
   }
 
+  get inTransaction(): boolean {
+    return this.storage.getStore() !== undefined;
+  }
+
   run<T>(work: () => Promise<T>): Promise<T> {
     if (this.storage.getStore()) return work();
     return this.prisma.$transaction((tx) => this.storage.run(tx, work));

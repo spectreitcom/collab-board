@@ -59,4 +59,8 @@ export class AppConfig {
   get authRateLimitPerMinute(): number {
     return this.config.get('AUTH_RATE_LIMIT_PER_MINUTE', { infer: true });
   }
+
+  get outboxPollIntervalMs(): number {
+    return this.config.get('OUTBOX_POLL_INTERVAL_MS', { infer: true });
+  }
 }

@@ -7,9 +7,9 @@
 
 | Context             | Classification | Responsibility                              | Module                  | Phase | Status  |
 | ------------------- | -------------- | ------------------------------------------- | ----------------------- | ----- | ------- |
-| Identity and Access | Generic        | Authentication, sessions, users             | `modules/identity`      | 2     | Planned |
-| Workspaces          | Supporting     | Teams, membership, roles                    | `modules/workspaces`    | 3     | Planned |
-| Boards              | Core           | Board lifecycle and metadata                | `modules/boards`        | 3     | Planned |
+| Identity and Access | Generic        | Authentication, sessions, users             | `modules/identity`      | 2     | Done    |
+| Workspaces          | Supporting     | Teams, membership, roles                    | `modules/workspaces`    | 3     | Done    |
+| Boards              | Core           | Board lifecycle and metadata                | `modules/boards`        | 3     | Done    |
 | Canvas              | Core           | Elements, geometry, board content           | `modules/canvas`        | 5     | Planned |
 | Collaboration       | Core           | Real-time synchronization, presence         | `modules/collaboration` | 6     | Planned |
 | Sharing             | Supporting     | Board permissions, invitations, share links | `modules/sharing`       | 8     | Planned |
@@ -27,6 +27,7 @@
 | `AggregateRoot<TId>` | Base for aggregate roots; collects domain events (`raise`), released once via `pullDomainEvents()` after commit                                    |
 | `DomainEvent`        | `eventName` + `occurredAt`; concrete events are immutable classes per context                                                                      |
 | `DomainException`    | Business-rule failure with `category` (`NOT_FOUND`, `FORBIDDEN`, `CONFLICT`, `VERSION_CONFLICT`, `RULE_VIOLATION`) and a machine-readable `reason` |
+| `UserId`, `Email`    | Value objects shared by several contexts (moved from Identity in Phase 3)                                                                          |
 
 ## Shared enumerations (`@board/contracts`)
 
@@ -69,3 +70,71 @@ characters), `Password` (8–128, never serialized), `PasswordHash` (opaque, nev
 `SessionRevocationList` (Redis), repositories (Prisma), `TransactionManager` and `Clock` (shared).
 
 **Deferred:** `RequestPasswordReset` / `ResetPassword` and `PasswordResetToken` — need email delivery (Phase 8).
+
+### Workspaces (`apps/api/src/modules/workspaces`)
+
+**Aggregates**
+
+- `Workspace` — `id`, `name`, members (`userId`, `role`, `joinedAt`), `version`, soft delete. Behaviour: `create` (creator
+  becomes OWNER), `rename`, `delete`, `assertCanInvite`, `join`, `changeMemberRole`, `removeMember`, `leave`,
+  `transferOwnership` (previous owner becomes ADMIN).
+- `WorkspaceInvitation` — separate aggregate: `email`, `role` (ADMIN/MEMBER/GUEST), `tokenHash`, `invitedBy`, `expiresAt`
+  (7 days), accepted/revoked state. Behaviour: `create`, `isPending`, `accept` (only the invited address), `revoke`.
+
+**Value objects:** `WorkspaceId`, `InvitationId`, `WorkspaceName` (trimmed, 1–80), `WorkspaceRole`
+(`OWNER`, `ADMIN`, `MEMBER`, `GUEST`; assignable roles exclude OWNER), invitation token (random 32 B, stored as SHA-256 via
+the `SecureTokens` port).
+
+**Invariants**
+
+- Exactly one OWNER; the owner role cannot be changed or removed, only transferred; the owner cannot leave.
+- Only owners and admins manage members and invitations; only the owner manages administrators, deletes the workspace and
+  transfers ownership.
+- No duplicate memberships (domain check + composite primary key); invitations expire and are single-use.
+- Non-members and deleted workspaces look identical (`WORKSPACE_NOT_FOUND`); a deleted workspace accepts no changes.
+- Workspace deletion revokes board access immediately (no members → no access) and durably (outbox consumer deletes boards).
+- Concurrent changes of the same workspace: optimistic `version` → `409 WORKSPACE_MODIFIED`.
+
+**Commands:** `CreateWorkspace`, `RenameWorkspace`, `DeleteWorkspace`, `InviteWorkspaceMember`, `RevokeWorkspaceInvitation`,
+`AcceptWorkspaceInvitation`, `ChangeWorkspaceMemberRole`, `RemoveWorkspaceMember` (= `LeaveWorkspace` when the actor is the
+target), `TransferWorkspaceOwnership`. **Queries:** `GetUserWorkspaces`, `GetWorkspace`, `GetWorkspaceMembers`,
+`GetWorkspaceInvitations`.
+
+**Events** (outbox, `workspaces.*`): `workspace-created`, `workspace-renamed`, `workspace-deleted`, `member-invited`,
+`member-joined`, `member-removed` (reason `REMOVED` / `LEFT`), `member-role-changed`, `ownership-transferred`.
+
+**Published port:** `WorkspaceDirectory` (membership lookups for other modules; deleted workspaces are never returned).
+
+### Boards (`apps/api/src/modules/boards`)
+
+**Aggregate:** `Board` — metadata only (`id`, `workspaceId`, `ownerId`, `name`, `description`, `thumbnailUrl`, `visibility`,
+`status`, `version`, timestamps, `archivedAt`, `deletedAt`). Canvas elements are never loaded into it. Behaviour: `create`,
+`update` (name/description/visibility with expected version), `archive`, `restore`, `delete`, `duplicate` (new id, copy
+owned by the actor). `BoardCanvasState` (revision 0) is created with the board.
+
+**Value objects:** `BoardId`, `BoardName` (trimmed, 1–120), `BoardVisibility` (`PRIVATE`, `WORKSPACE`; `SHARED_LINK`
+rejected until share links exist in Phase 8), `BoardStatus` (`ACTIVE`, `ARCHIVED`, `DELETED`).
+
+**Policy:** `BoardAccessPolicy` (pure, spec section 12) resolves the caller's board role — board owner → OWNER; on
+workspace-visible boards workspace owners/admins → OWNER, members → VIEWER (default viewer access), guests → none; private
+boards → owner only — and maps it to permissions (`canView`, `canEdit`, `canComment`, `canManage`, `canDelete`). Archived
+boards keep only view and lifecycle management; deleted boards grant nothing. Explicit board permissions extend it in Phase 8.
+
+**Invariants**
+
+- Each board belongs to a workspace; only non-guest members create or duplicate boards.
+- Archived boards are read-only; deleted boards cannot be edited and are reported as not found.
+- The metadata `version` is independent of the canvas revision; stale updates → `409 BOARD_VERSION_CONFLICT`.
+- Favorites are per user and idempotent.
+- Inaccessible boards are indistinguishable from missing ones (`BOARD_NOT_FOUND`).
+
+**Commands:** `CreateBoard`, `UpdateBoard` (rename, description, visibility), `ChangeBoardLifecycle` (archive, restore,
+delete), `DuplicateBoard`, `SetBoardFavorite` (add/remove). **Queries:** `GetBoard`, `ListBoards` (workspace boards, search,
+favorites, recent).
+
+**Events** (outbox, `boards.*`): `board-created`, `board-renamed`, `board-visibility-changed`, `board-duplicated`,
+`board-archived`, `board-restored`, `board-deleted`.
+
+**Consumers:** `workspaces.workspace-deleted` → all boards of the workspace become `DELETED` (idempotent).
+
+**Deferred:** duplicating canvas elements with new ids and remapped references (Phase 5, when elements exist).

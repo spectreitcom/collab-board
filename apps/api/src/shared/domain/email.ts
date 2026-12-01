@@ -1,10 +1,18 @@
-import { InvalidEmailException } from '../exceptions/identity.exceptions';
+import { DomainException } from './domain-exception';
+
+export class InvalidEmailException extends DomainException {
+  readonly reason = 'INVALID_EMAIL';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super('Email address is invalid');
+  }
+}
 
 const MAX_LENGTH = 254;
 // Pragmatic check; deliverability is not verified here.
 const SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Email address, normalized (trimmed, lower-cased) so uniqueness is case-insensitive. */
+/** Email address, normalized (trimmed, lower-cased) so comparisons and uniqueness are case-insensitive. */
 export class Email {
   private constructor(readonly value: string) {}
 

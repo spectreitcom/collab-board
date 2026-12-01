@@ -1,4 +1,24 @@
 import {
+  type AcceptedWorkspaceInvitation,
+  AcceptedWorkspaceInvitationSchema,
+  type AssignableWorkspaceRole,
+  type Board,
+  type BoardListResponse,
+  BoardListResponseSchema,
+  BoardSchema,
+  type CreateBoardRequest,
+  type CreatedWorkspaceInvitation,
+  CreatedWorkspaceInvitationSchema,
+  type InviteWorkspaceMemberRequest,
+  type UpdateBoardRequest,
+  type Workspace,
+  type WorkspaceInvitationListResponse,
+  WorkspaceInvitationListResponseSchema,
+  type WorkspaceListResponse,
+  WorkspaceListResponseSchema,
+  type WorkspaceMemberListResponse,
+  WorkspaceMemberListResponseSchema,
+  WorkspaceSchema,
   type AuthResponse,
   AuthResponseSchema,
   type ChangePasswordRequest,
@@ -53,3 +73,89 @@ export function createUsersApi(http: HttpClient) {
 
 export type AuthApi = ReturnType<typeof createAuthApi>;
 export type UsersApi = ReturnType<typeof createUsersApi>;
+
+const enc = encodeURIComponent;
+
+export function createWorkspacesApi(http: HttpClient) {
+  const base = (id: string) => `v1/workspaces/${enc(id)}`;
+  return {
+    list: (): Promise<WorkspaceListResponse> =>
+      http.request('GET', 'v1/workspaces', { schema: WorkspaceListResponseSchema }),
+    get: (id: string): Promise<Workspace> =>
+      http.request('GET', base(id), { schema: WorkspaceSchema }),
+    create: (name: string): Promise<Workspace> =>
+      http.request('POST', 'v1/workspaces', { body: { name }, schema: WorkspaceSchema }),
+    rename: (id: string, name: string): Promise<Workspace> =>
+      http.request('PATCH', base(id), { body: { name }, schema: WorkspaceSchema }),
+    remove: (id: string): Promise<void> => http.request('DELETE', base(id)),
+    members: (id: string): Promise<WorkspaceMemberListResponse> =>
+      http.request('GET', `${base(id)}/members`, { schema: WorkspaceMemberListResponseSchema }),
+    changeRole: (id: string, userId: string, role: AssignableWorkspaceRole): Promise<void> =>
+      http.request('PATCH', `${base(id)}/members/${enc(userId)}`, { body: { role } }),
+    removeMember: (id: string, userId: string): Promise<void> =>
+      http.request('DELETE', `${base(id)}/members/${enc(userId)}`),
+    transferOwnership: (id: string, userId: string): Promise<void> =>
+      http.request('POST', `${base(id)}/ownership`, { body: { userId } }),
+    invitations: (id: string): Promise<WorkspaceInvitationListResponse> =>
+      http.request('GET', `${base(id)}/invitations`, {
+        schema: WorkspaceInvitationListResponseSchema,
+      }),
+    invite: (id: string, body: InviteWorkspaceMemberRequest): Promise<CreatedWorkspaceInvitation> =>
+      http.request('POST', `${base(id)}/invitations`, {
+        body,
+        schema: CreatedWorkspaceInvitationSchema,
+      }),
+    revokeInvitation: (id: string, invitationId: string): Promise<void> =>
+      http.request('DELETE', `${base(id)}/invitations/${enc(invitationId)}`),
+    acceptInvitation: (token: string): Promise<AcceptedWorkspaceInvitation> =>
+      http.request('POST', `v1/invitations/${enc(token)}/accept`, {
+        schema: AcceptedWorkspaceInvitationSchema,
+      }),
+  };
+}
+
+export interface BoardListOptions {
+  query?: string;
+  status?: 'ACTIVE' | 'ARCHIVED';
+}
+
+export function createBoardsApi(http: HttpClient) {
+  const base = (id: string) => `v1/boards/${enc(id)}`;
+  return {
+    listInWorkspace: (
+      workspaceId: string,
+      options: BoardListOptions = {},
+    ): Promise<BoardListResponse> =>
+      http.request('GET', `v1/workspaces/${enc(workspaceId)}/boards`, {
+        query: { ...options },
+        schema: BoardListResponseSchema,
+      }),
+    search: (
+      options: BoardListOptions & { scope?: 'all' | 'favorites' | 'recent' } = {},
+    ): Promise<BoardListResponse> =>
+      http.request('GET', 'v1/boards', { query: { ...options }, schema: BoardListResponseSchema }),
+    get: (id: string): Promise<Board> => http.request('GET', base(id), { schema: BoardSchema }),
+    create: (workspaceId: string, body: CreateBoardRequest): Promise<Board> =>
+      http.request('POST', `v1/workspaces/${enc(workspaceId)}/boards`, {
+        body,
+        schema: BoardSchema,
+      }),
+    update: (id: string, body: UpdateBoardRequest): Promise<Board> =>
+      http.request('PATCH', base(id), { body, schema: BoardSchema }),
+    archive: (id: string): Promise<Board> =>
+      http.request('POST', `${base(id)}/archive`, { schema: BoardSchema }),
+    restore: (id: string): Promise<Board> =>
+      http.request('POST', `${base(id)}/restore`, { schema: BoardSchema }),
+    duplicate: (id: string, name?: string): Promise<Board> =>
+      http.request('POST', `${base(id)}/duplicate`, {
+        body: name ? { name } : {},
+        schema: BoardSchema,
+      }),
+    remove: (id: string): Promise<void> => http.request('DELETE', base(id)),
+    favorite: (id: string): Promise<void> => http.request('POST', `${base(id)}/favorite`),
+    unfavorite: (id: string): Promise<void> => http.request('DELETE', `${base(id)}/favorite`),
+  };
+}
+
+export type WorkspacesApi = ReturnType<typeof createWorkspacesApi>;
+export type BoardsApi = ReturnType<typeof createBoardsApi>;

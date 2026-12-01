@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 
 import { AppConfig } from '../../config/app-config';
+import { USER_DIRECTORY } from '../../shared/application';
 import {
   ACCESS_TOKEN_SERVICE,
   AUTH_SETTINGS,
@@ -22,6 +23,7 @@ import {
 } from './application';
 import { SESSION_REPOSITORY, USER_REPOSITORY } from './domain';
 import { PrismaSessionRepository } from './infrastructure/persistence/prisma-session.repository';
+import { PrismaUserDirectory } from './infrastructure/persistence/prisma-user-directory';
 import { PrismaUserRepository } from './infrastructure/persistence/prisma-user.repository';
 import { Argon2PasswordHasher } from './infrastructure/security/argon2-password-hasher';
 import { CryptoRefreshTokenCodec } from './infrastructure/security/crypto-refresh-token.codec';
@@ -52,6 +54,7 @@ import { UsersController } from './presentation/http/users.controller';
     { provide: ACCESS_TOKEN_SERVICE, useClass: JwtAccessTokenService },
     { provide: REFRESH_TOKEN_CODEC, useClass: CryptoRefreshTokenCodec },
     { provide: SESSION_REVOCATION_LIST, useClass: RedisSessionRevocationList },
+    { provide: USER_DIRECTORY, useClass: PrismaUserDirectory },
     SessionIssuer,
     AuthCookies,
     AccessTokenGuard,
@@ -65,6 +68,6 @@ import { UsersController } from './presentation/http/users.controller';
     GetCurrentUserHandler,
     GetUserSessionsHandler,
   ],
-  exports: [AccessTokenGuard],
+  exports: [AccessTokenGuard, USER_DIRECTORY],
 })
 export class IdentityModule {}

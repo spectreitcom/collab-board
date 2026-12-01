@@ -18,6 +18,7 @@ describe('validateEnv', () => {
       REFRESH_TOKEN_TTL: 30 * 86_400_000,
       RATE_LIMIT_PER_MINUTE: 300,
       AUTH_RATE_LIMIT_PER_MINUTE: 10,
+      OUTBOX_POLL_INTERVAL_MS: 1000,
     });
   });
 

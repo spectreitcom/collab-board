@@ -1,0 +1,66 @@
+// Boards bounded context (spec section 9). Owned by apps/api/src/modules/boards.
+
+enum BoardVisibility {
+  PRIVATE
+  WORKSPACE
+  SHARED_LINK
+
+  @@map("board_visibility")
+}
+
+enum BoardStatus {
+  ACTIVE
+  ARCHIVED
+  DELETED
+
+  @@map("board_status")
+}
+
+model Board {
+  id           String          @id @db.Uuid
+  /// References workspaces.id (Workspaces context) — deletion propagates through the outbox, not a foreign key.
+  workspaceId  String          @map("workspace_id") @db.Uuid
+  ownerId      String          @map("owner_id") @db.Uuid
+  name         String          @db.VarChar(120)
+  description  String          @default("") @db.VarChar(1000)
+  thumbnailUrl String?         @map("thumbnail_url") @db.VarChar(2048)
+  visibility   BoardVisibility
+  status       BoardStatus     @default(ACTIVE)
+  /// Metadata version (optimistic concurrency), independent of the canvas revision.
+  version      Int             @default(1)
+  createdAt    DateTime        @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @map("updated_at") @db.Timestamptz(3)
+  archivedAt   DateTime?       @map("archived_at") @db.Timestamptz(3)
+  deletedAt    DateTime?       @map("deleted_at") @db.Timestamptz(3)
+
+  canvasState BoardCanvasState?
+  favorites   BoardFavorite[]
+
+  /// Workspace board lists filtered by status, newest first.
+  @@index([workspaceId, status, updatedAt])
+  @@index([ownerId])
+  @@map("boards")
+}
+
+/// Current canvas revision (spec section 19); incremented by committed canvas operations from Phase 5.
+model BoardCanvasState {
+  boardId   String   @id @map("board_id") @db.Uuid
+  revision  BigInt   @default(0)
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@map("board_canvas_states")
+}
+
+model BoardFavorite {
+  userId    String   @map("user_id") @db.Uuid
+  boardId   String   @map("board_id") @db.Uuid
+  createdAt DateTime @map("created_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  /// Favorites are per user; one row per user and board.
+  @@id([userId, boardId])
+  @@map("board_favorites")
+}

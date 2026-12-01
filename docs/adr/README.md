@@ -19,5 +19,5 @@ Deviations from the specification are always recorded here.
 | 012                                            | Redis Cache and Presence                    | Planned (Phase 6)                                                         |
 | 013                                            | S3-Compatible Asset Storage                 | Planned (Phase 9) — includes MinIO image source and presigned URL routing |
 | [014](ADR-014-authentication-authorization.md) | Authentication and Authorization            | Accepted (Phase 2–3)                                                      |
-| 015                                            | Transactional Outbox                        | Planned (Phase 3)                                                         |
+| [015](ADR-015-transactional-outbox.md)         | Transactional Outbox                        | Accepted (Phase 3)                                                        |
 | 016                                            | Deferred CRDT and Offline-First Support     | Planned (Phase 6)                                                         |

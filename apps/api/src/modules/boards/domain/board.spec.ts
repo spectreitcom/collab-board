@@ -1,0 +1,182 @@
+import { UserId } from '../../../shared/domain';
+import {
+  Board,
+  BoardAccessPolicy,
+  BoardArchived,
+  BoardArchivedException,
+  BoardDescription,
+  BoardDuplicated,
+  BoardId,
+  BoardName,
+  BoardNotFoundException,
+  BoardRenamed,
+  BoardVersionConflictException,
+  UnsupportedBoardVisibilityException,
+  type BoardStatus,
+  type BoardVisibility,
+} from './index';
+
+const now = new Date('2026-12-01T10:00:00Z');
+const owner = UserId.generate();
+const other = UserId.generate();
+
+function board(visibility: BoardVisibility = 'WORKSPACE') {
+  const b = Board.create({
+    id: BoardId.generate(),
+    workspaceId: 'ws',
+    ownerId: owner,
+    name: BoardName.create('Roadmap'),
+    visibility,
+    now,
+  });
+  b.pullDomainEvents();
+  return b;
+}
+
+describe('Board', () => {
+  it('rejects multi-line names and share-link visibility (Phase 8)', () => {
+    expect(() => BoardName.create('a\nb')).toThrow();
+    expect(() => board('SHARED_LINK')).toThrow(UnsupportedBoardVisibilityException);
+  });
+
+  it('updates metadata with optimistic concurrency', () => {
+    const b = board();
+    b.update({ name: BoardName.create('Roadmap 2027') }, 1, owner, now);
+    expect(b.version).toBe(2);
+    expect(b.pullDomainEvents()[0]).toBeInstanceOf(BoardRenamed);
+    expect(() => b.update({ name: BoardName.create('Stale') }, 1, owner, now)).toThrow(
+      BoardVersionConflictException,
+    );
+  });
+
+  it('does not bump the version when nothing changes', () => {
+    const b = board();
+    b.update(
+      { name: BoardName.create('Roadmap'), description: BoardDescription.create('') },
+      1,
+      owner,
+      now,
+    );
+    expect(b.version).toBe(1);
+  });
+
+  it('is read-only while archived and can be restored', () => {
+    const b = board();
+    b.archive(owner, now);
+    expect(b.status).toBe('ARCHIVED');
+    expect(b.pullDomainEvents()[0]).toBeInstanceOf(BoardArchived);
+    expect(() => b.update({ name: BoardName.create('x') }, b.version, owner, now)).toThrow(
+      BoardArchivedException,
+    );
+    b.restoreFromArchive(owner, now);
+    expect(b.status).toBe('ACTIVE');
+  });
+
+  it('behaves as missing once deleted', () => {
+    const b = board();
+    b.delete(owner, now);
+    expect(() => b.archive(owner, now)).toThrow(BoardNotFoundException);
+    expect(() =>
+      b.duplicate({
+        newId: BoardId.generate(),
+        ownerId: owner,
+        name: BoardName.create('Copy'),
+        now,
+      }),
+    ).toThrow(BoardNotFoundException);
+  });
+
+  it('duplicates metadata into a new active board owned by the actor', () => {
+    const b = board('PRIVATE');
+    b.archive(owner, now);
+    const copy = b.duplicate({
+      newId: BoardId.generate(),
+      ownerId: other,
+      name: BoardName.create('Copy'),
+      now,
+    });
+    expect(copy.id).not.toBe(b.id);
+    expect(copy.ownerId).toBe(other);
+    expect(copy.status).toBe('ACTIVE');
+    expect(copy.version).toBe(1);
+    expect(copy.visibility).toBe('PRIVATE');
+    expect(copy.pullDomainEvents()[0]).toBeInstanceOf(BoardDuplicated);
+  });
+});
+
+describe('BoardAccessPolicy', () => {
+  const target = (visibility: BoardVisibility, status: BoardStatus = 'ACTIVE') => ({
+    ownerId: owner,
+    visibility,
+    status,
+  });
+
+  it.each([
+    // visibility, workspace role, expected board role
+    ['WORKSPACE', 'OWNER', 'OWNER'],
+    ['WORKSPACE', 'ADMIN', 'OWNER'],
+    ['WORKSPACE', 'MEMBER', 'VIEWER'],
+    ['WORKSPACE', 'GUEST', null],
+    ['WORKSPACE', null, null],
+    ['PRIVATE', 'OWNER', null],
+    ['PRIVATE', 'ADMIN', null],
+    ['PRIVATE', 'MEMBER', null],
+  ] as const)('%s board, workspace %s → %s', (visibility, workspaceRole, expected) => {
+    expect(
+      BoardAccessPolicy.resolveRole(target(visibility), { userId: other, workspaceRole }),
+    ).toBe(expected);
+  });
+
+  it('the board owner keeps OWNER on private boards while still a workspace member', () => {
+    expect(
+      BoardAccessPolicy.resolveRole(target('PRIVATE'), { userId: owner, workspaceRole: 'MEMBER' }),
+    ).toBe('OWNER');
+    expect(
+      BoardAccessPolicy.resolveRole(target('PRIVATE'), { userId: owner, workspaceRole: null }),
+    ).toBeNull();
+  });
+
+  it('follows the permission matrix', () => {
+    expect(BoardAccessPolicy.permissions('OWNER', 'ACTIVE')).toEqual({
+      canView: true,
+      canEdit: true,
+      canComment: true,
+      canManage: true,
+      canDelete: true,
+    });
+    expect(BoardAccessPolicy.permissions('EDITOR', 'ACTIVE')).toMatchObject({
+      canEdit: true,
+      canManage: false,
+    });
+    expect(BoardAccessPolicy.permissions('COMMENTER', 'ACTIVE')).toMatchObject({
+      canEdit: false,
+      canComment: true,
+    });
+    expect(BoardAccessPolicy.permissions('VIEWER', 'ACTIVE')).toMatchObject({
+      canView: true,
+      canComment: false,
+    });
+  });
+
+  it('makes archived boards read-only but manageable by owners', () => {
+    expect(BoardAccessPolicy.permissions('OWNER', 'ARCHIVED')).toEqual({
+      canView: true,
+      canEdit: false,
+      canComment: false,
+      canManage: true,
+      canDelete: true,
+    });
+  });
+
+  it('grants nothing on deleted boards', () => {
+    expect(
+      BoardAccessPolicy.evaluate(target('WORKSPACE', 'DELETED'), {
+        userId: owner,
+        workspaceRole: 'OWNER',
+      }),
+    ).toMatchObject({
+      role: null,
+      canView: false,
+    });
+  });
+});

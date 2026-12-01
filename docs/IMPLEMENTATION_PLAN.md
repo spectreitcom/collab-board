@@ -133,14 +133,15 @@ po wypchnięciu repozytorium na GitHub (brak remote'a); workflow przeszedł `act
 
 ### Faza 3 – Workspaces i Boards (sekcje 8, 9)
 
-- [ ] Workspace + członkostwo + role (Owner/Admin/Member/Guest wg spec), zaproszenia (bez maili w MVP).
-- [ ] Board: CRUD, widoczność, status (archiwizacja / soft delete), ulubione; `BoardCanvasState` tworzony razem z tablicą.
-- [ ] Polityki uprawnień (podstawowe) jako domain policies.
-- [ ] Transactional Outbox (sekcja 28) — wprowadzony tu, bo pierwsze zdarzenia wymagające niezawodnego dostarczenia.
-- [ ] Frontend: dashboard, lista tablic, tworzenie tablicy, ulubione.
-- [ ] Testy + ADR-002/003/004 zaktualizowane, ADR-015.
+- [x] Workspace + członkostwo + role (Owner/Admin/Member/Guest wg spec), zaproszenia (bez maili w MVP — token pokazywany raz zapraszającemu).
+- [x] Board: CRUD, widoczność, status (archiwizacja / soft delete), ulubione, duplikacja, wyszukiwanie, ostatnie; `BoardCanvasState` tworzony razem z tablicą.
+- [x] Polityki uprawnień (podstawowe) jako domain policies (`Workspace`, `BoardAccessPolicy`).
+- [x] Transactional Outbox (sekcja 28) — wprowadzony tu, bo pierwsze zdarzenia wymagające niezawodnego dostarczenia.
+- [x] Frontend: dashboard, lista tablic, tworzenie tablicy, ulubione (+ ostatnie, workspace: członkowie, zaproszenia, ustawienia).
+- [x] Testy (unit, integracja, Playwright full-stack — 5 scenariuszy) + ADR-002/003/004 zaktualizowane, ADR-015.
 
 **Akceptacja:** pełny przepływ „utwórz workspace → utwórz tablicę → zobacz na dashboardzie” w Playwright.
+**Status (2026-12-01): zaimplementowana; brak przebiegu Playwright full-stack** (patrz `PROGRESS.md`).
 
 ### Faza 4 – Rdzeń silnika canvas (sekcje 10, 23, 24) — tylko stan lokalny
 

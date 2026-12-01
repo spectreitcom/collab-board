@@ -1,15 +1,19 @@
-import { Module } from '@nestjs/common';
+import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AppConfig } from './config/app-config';
 import { AppConfigModule } from './config/config.module';
+import { BoardsModule } from './modules/boards/boards.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
+import { WorkspacesModule } from './modules/workspaces/workspaces.module';
 import { AccessTokenGuard } from './modules/identity/presentation/access-token.guard';
 import { LoggerModule } from './shared/infrastructure/logging/logger.module';
+import { OutboxModule } from './shared/infrastructure/outbox/outbox.module';
 import { PrismaModule } from './shared/infrastructure/prisma/prisma.module';
+import { RequestContextMiddleware } from './shared/infrastructure/request-context/request-context';
 import { RedisModule } from './shared/infrastructure/redis/redis.module';
 import { RedisThrottlerStorage } from './shared/infrastructure/redis/redis-throttler.storage';
 import { RedisService } from './shared/infrastructure/redis/redis.service';
@@ -30,6 +34,7 @@ import { SharedModule } from './shared/shared.module';
     CqrsModule.forRoot(),
     PrismaModule,
     RedisModule,
+    OutboxModule,
     ThrottlerModule.forRootAsync({
       inject: [AppConfig, RedisService],
       useFactory: (config: AppConfig, redis: RedisService) => ({
@@ -47,6 +52,8 @@ import { SharedModule } from './shared/shared.module';
     }),
     HealthModule,
     IdentityModule,
+    WorkspacesModule,
+    BoardsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
@@ -55,4 +62,9 @@ import { SharedModule } from './shared/shared.module';
     { provide: APP_GUARD, useExisting: AccessTokenGuard },
   ],
 })
-export class AppModule {}
+export class AppModule implements NestModule {
+  configure(consumer: MiddlewareConsumer): void {
+    // Correlation id for outbox events produced while handling a request.
+    consumer.apply(RequestContextMiddleware).forRoutes('*path');
+  }
+}

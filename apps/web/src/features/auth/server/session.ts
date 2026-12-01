@@ -1,9 +1,11 @@
 import { AUTH_COOKIES, CSRF_HEADER, type UserProfile, UserProfileSchema } from '@board/contracts';
 import { createServerFn } from '@tanstack/react-start';
-import { appendResponseHeader, getRequestHeader } from '@tanstack/react-start/server';
+import { appendResponseHeader, getRequest, getRequestHeader } from '@tanstack/react-start/server';
 
 import { resolveApiBaseUrl } from '~/lib/api-base-url';
 import { parseCookies } from '~/lib/cookies';
+
+import { refreshedRequestCookies } from './request-cookies';
 
 /** Applies `Set-Cookie` headers to a `Cookie` header, so the retry uses the rotated tokens. */
 function applySetCookies(cookieHeader: string, setCookies: string[]): string {
@@ -53,7 +55,9 @@ export const fetchSession = createServerFn({ method: 'GET' }).handler(
       if (setCookies.length > 0) appendResponseHeader('set-cookie', setCookies);
       if (!refreshed.ok) return null;
 
-      response = await getMe(baseUrl, applySetCookies(cookie, setCookies));
+      const rotated = applySetCookies(cookie, setCookies);
+      refreshedRequestCookies.set(getRequest(), rotated);
+      response = await getMe(baseUrl, rotated);
     }
 
     if (response.status === 401) return null;

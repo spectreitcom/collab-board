@@ -18,6 +18,17 @@ different shapes and performance needs. The specification requires `@nestjs/cqrs
 - Handlers are plain classes with injected ports, testable without the Nest container.
 - PostgreSQL stores current state; there is no event sourcing (ADR-010 covers the operation journal used for sync).
 
+## Implementation notes (Phase 3)
+
+- Read models are application ports (`WorkspaceReadModel`, `BoardReadModel`) implemented with Prisma in infrastructure;
+  query handlers join them with data from other modules through published ports (e.g. member display names via
+  `UserDirectory`), never through foreign repositories.
+- Related use cases share one command where the spec lists several: `UpdateBoard` covers rename, description and
+  visibility (one PATCH with `expectedVersion`), `ChangeBoardLifecycle` covers archive/restore/delete, `SetBoardFavorite`
+  covers add/remove, `ListBoards` covers workspace boards, search, favorites and recent. `LeaveWorkspace` is
+  `RemoveWorkspaceMember` with the actor as target. Each variant raises the event named in the spec.
+- Domain events go to the transactional outbox (ADR-015) rather than the in-process `EventBus`.
+
 ## Alternatives
 
 - **Service classes with mixed read/write methods** — simpler, but read optimizations leak into write models.

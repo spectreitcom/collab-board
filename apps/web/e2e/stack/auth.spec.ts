@@ -1,33 +1,6 @@
-import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, test } from '@playwright/test';
 
-const PASSWORD = 'correct horse battery';
-
-/** Navigates and waits until React has hydrated, so form handlers are attached. */
-async function open(page: Page, url: string) {
-  await page.goto(url);
-  await page.locator('html[data-hydrated="true"]').waitFor();
-}
-
-function uniqueEmail(): string {
-  return `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}@example.com`;
-}
-
-async function register(page: Page, email = uniqueEmail(), name = 'E2E User') {
-  await open(page, '/register');
-  await page.getByLabel('Name').fill(name);
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(PASSWORD);
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-  return email;
-}
-
-async function login(page: Page, email: string, password = PASSWORD) {
-  await open(page, '/login');
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-}
+import { login, open, PASSWORD, register, uniqueEmail } from './helpers';
 
 async function cookieNames(context: BrowserContext): Promise<string[]> {
   return (await context.cookies()).map((c) => c.name).sort();

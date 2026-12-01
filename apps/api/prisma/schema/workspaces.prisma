@@ -1,0 +1,61 @@
+// Workspaces bounded context (spec section 8). Owned by apps/api/src/modules/workspaces.
+
+enum WorkspaceRole {
+  OWNER
+  ADMIN
+  MEMBER
+  GUEST
+
+  @@map("workspace_role")
+}
+
+model Workspace {
+  id        String    @id @db.Uuid
+  name      String    @db.VarChar(80)
+  /// Optimistic concurrency token for the aggregate (members are part of it).
+  version   Int       @default(1)
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @map("updated_at") @db.Timestamptz(3)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  members     WorkspaceMember[]
+  invitations WorkspaceInvitation[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  workspaceId String        @map("workspace_id") @db.Uuid
+  /// References users.id (Identity context) — no cross-context foreign key.
+  userId      String        @map("user_id") @db.Uuid
+  role        WorkspaceRole
+  joinedAt    DateTime      @map("joined_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  /// No duplicate memberships.
+  @@id([workspaceId, userId])
+  /// "My workspaces".
+  @@index([userId])
+  @@map("workspace_members")
+}
+
+model WorkspaceInvitation {
+  id          String        @id @db.Uuid
+  workspaceId String        @map("workspace_id") @db.Uuid
+  email       String        @db.VarChar(254)
+  role        WorkspaceRole
+  /// SHA-256 (hex) of the invitation token.
+  tokenHash   String        @unique @map("token_hash") @db.Char(64)
+  invitedBy   String        @map("invited_by") @db.Uuid
+  createdAt   DateTime      @map("created_at") @db.Timestamptz(3)
+  expiresAt   DateTime      @map("expires_at") @db.Timestamptz(3)
+  acceptedAt  DateTime?     @map("accepted_at") @db.Timestamptz(3)
+  acceptedBy  String?       @map("accepted_by") @db.Uuid
+  revokedAt   DateTime?     @map("revoked_at") @db.Timestamptz(3)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, email])
+  @@map("workspace_invitations")
+}

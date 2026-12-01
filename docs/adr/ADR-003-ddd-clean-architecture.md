@@ -21,6 +21,16 @@ logic kept out of controllers, gateways and repositories.
 - Domain exceptions are mapped to transport errors by presentation-layer filters (`GlobalExceptionFilter` for HTTP).
 - Simple supporting modules (e.g. `health`) may use a flat structure — unnecessary abstractions are avoided.
 
+## Implementation notes (Phase 3)
+
+- Aggregates: `Workspace` (with its members — the "exactly one owner" and "no duplicate membership" invariants need them
+  together), `WorkspaceInvitation` (separate aggregate, own lifecycle) and `Board` (metadata only; canvas elements are never
+  loaded into it, spec section 9).
+- Authorization rules are domain code: workspace role rules inside `Workspace`, board access in the pure
+  `BoardAccessPolicy` (role resolution + permission matrix from spec section 12), reused later by WebSocket handlers.
+- Per-module unit-of-work classes (`WorkspaceUnitOfWork`, `BoardUnitOfWork`) save aggregates and enqueue their events in
+  one transaction; aggregates carry a `version` for optimistic concurrency.
+
 ## Alternatives
 
 - **Transaction scripts in services** — less code, but invariants scatter across services and controllers.

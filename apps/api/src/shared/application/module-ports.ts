@@ -1,0 +1,39 @@
+/*
+ * Published cross-module interfaces (spec section 5.4: modules talk through explicit public interfaces,
+ * never through each other's repositories). Each is implemented by the owning module.
+ */
+
+export interface UserSummary {
+  id: string;
+  email: string;
+  displayName: string;
+}
+
+/** Implemented by the Identity module. */
+export const USER_DIRECTORY = Symbol('UserDirectory');
+export interface UserDirectory {
+  findByIds(ids: readonly string[]): Promise<UserSummary[]>;
+  findByEmail(email: string): Promise<UserSummary | null>;
+}
+
+export type WorkspaceRoleName = 'OWNER' | 'ADMIN' | 'MEMBER' | 'GUEST';
+
+export interface WorkspaceMembershipSummary {
+  workspaceId: string;
+  workspaceName: string;
+  role: WorkspaceRoleName;
+}
+
+/** Implemented by the Workspaces module. Deleted workspaces are never returned. */
+export const WORKSPACE_DIRECTORY = Symbol('WorkspaceDirectory');
+export interface WorkspaceDirectory {
+  membership(workspaceId: string, userId: string): Promise<WorkspaceMembershipSummary | null>;
+  memberships(userId: string): Promise<WorkspaceMembershipSummary[]>;
+}
+
+/** Cryptographically random tokens stored only as hashes (invitations, later share links). */
+export const SECURE_TOKENS = Symbol('SecureTokens');
+export interface SecureTokens {
+  generate(): { token: string; hash: string };
+  hash(token: string): string;
+}

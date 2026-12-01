@@ -1,12 +1,6 @@
 import { DomainException } from '../../../../shared/domain';
 
-export class InvalidEmailException extends DomainException {
-  readonly reason = 'INVALID_EMAIL';
-  readonly category = 'RULE_VIOLATION' as const;
-  constructor() {
-    super('Email address is invalid');
-  }
-}
+export { InvalidEmailException } from '../../../../shared/domain';
 
 export class WeakPasswordException extends DomainException {
   readonly reason = 'WEAK_PASSWORD';
