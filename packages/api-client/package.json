@@ -1,0 +1,38 @@
+{
+  "name": "@board/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "Strongly typed HTTP client for the board API.",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "clean": "rm -rf dist .turbo"
+  },
+  "dependencies": {
+    "@board/contracts": "workspace:*",
+    "@board/utils": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@board/eslint-config": "workspace:*",
+    "@board/typescript-config": "workspace:*",
+    "eslint": "10.16.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

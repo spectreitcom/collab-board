@@ -1,0 +1,302 @@
+# Postęp prac
+
+Checklista faz: [`IMPLEMENTATION_PLAN.md`](IMPLEMENTATION_PLAN.md).
+
+## Faza 1 – Fundament projektu
+
+### 1.1 Monorepo — ukończone (2026-12-01)
+
+**Dodane:**
+
+- Root: `package.json` (pnpm 10.22, Node >= 24, `engine-strict`), `pnpm-workspace.yaml` (`apps/*`, `packages/*`),
+  `turbo.json` (`build`, `dev`, `lint`, `typecheck`, `test`, `test:integration`, `clean`).
+- `packages/typescript-config`: `base.json` (strict, `noUncheckedIndexedAccess`), `node.json` (NodeNext),
+  `nest.json` (dekoratory + metadata), `react.json` (Bundler, DOM, JSX), `library.json`.
+- `packages/eslint-config`: fabryki flat config `base()`, `node()`, `react()` — type-aware `typescript-eslint`,
+  `no-explicit-any`, `no-floating-promises`, React Hooks, `eslint-config-prettier`.
+- Prettier (`.prettierrc.json`, `.prettierignore` — specyfikacja `docs/app-description.md` wyłączona z formatowania),
+  `.editorconfig`, `.nvmrc`, `.npmrc`, rozszerzony `.gitignore`.
+
+**Weryfikacja (uruchomione):**
+
+| Komenda                                        | Wynik                                                                                      |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm install`                                 | OK (145 pakietów)                                                                          |
+| `pnpm lint`                                    | OK — 1 zadanie (`@board/eslint-config`)                                                    |
+| `pnpm format:check`                            | OK                                                                                         |
+| `pnpm typecheck`                               | OK — 0 zadań (brak jeszcze pakietów TS)                                                    |
+| Smoke test `react()` config na fixturze TS/TSX | Wykrywa `no-explicit-any`, `no-floating-promises`, `rules-of-hooks` zgodnie z oczekiwaniem |
+
+**Uwagi / odstępstwa:**
+
+- TypeScript 6.0.3 zamiast 7.0.2 (decyzja D5).
+- Moduły: root i `eslint-config` są ESM (`"type": "module"`); format aplikacji (D2) rozstrzygany w kroku 1.3.
+
+**Następny krok:** 1.2 — szkielety pakietów współdzielonych (`contracts`, `canvas-engine`, `utils`, `ui`, `api-client`).
+
+### 1.2 Pakiety współdzielone — ukończone (2026-12-01)
+
+**Strategia budowania:** `contracts`, `utils`, `canvas-engine`, `api-client` są kompilowane `tsc` do ESM w `dist/`
+(NodeNext, rozszerzenia `.js` w importach). Node 24 ładuje je zarówno przez `import`, jak i `require()` (`require(esm)`),
+więc działają niezależnie od formatu modułów API (D2). `ui` jest pakietem źródłowym (TSX konsumowane bezpośrednio przez Vite).
+
+**Dodane:**
+
+- `@board/utils` — `assertNever`, `invariant`/`InvariantError`, `clamp`.
+- `@board/contracts` — Zod 4: `WorkspaceRole`, `BoardRole`, `BoardVisibility`, `BoardStatus`, `CanvasElementType`,
+  `CanvasOperationType` (wartości ze spec sekcje 8–12), `IdSchema` (UUID), `RevisionSchema` (BigInt jako string dziesiętny),
+  `CursorPageQuerySchema` / `cursorPageSchema`, `ErrorResponseSchema` + `ErrorCode`, `HealthCheckResponseSchema`.
+- `@board/canvas-engine` — typy `Point`/`Size`/`Rect`/`Viewport`, `worldToScreen`, `screenToWorld`, `zoomAt`
+  (zoom względem kursora), `panBy`, `clampZoom` (konfigurowalne limity), `visibleWorldRect`.
+- `@board/api-client` — `createHttpClient` (base URL, query, bearer token, `credentials: 'include'`, walidacja odpowiedzi Zod),
+  `ApiError` normalizujący błędy API, sieciowe i niezgodne z kontraktem. Rotacja refresh tokenu — Faza 2.
+- `@board/ui` — `cn()`, `Button` (shadcn/ui, `asChild`), `globals.css` z tokenami (Tailwind 4, `@source`, dark mode),
+  `components.json` dla CLI shadcn. Paleta tymczasowa — identyfikacja wizualna w fazie frontendu.
+
+**Weryfikacja (uruchomione):**
+
+| Komenda                                          | Wynik                                                                                    |
+| ------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| `pnpm install`                                   | OK                                                                                       |
+| `pnpm build`                                     | OK — 4 pakiety                                                                           |
+| `pnpm typecheck`                                 | OK — 7 zadań                                                                             |
+| `pnpm lint`                                      | OK — 8 zadań, 0 ostrzeżeń                                                                |
+| `pnpm test`                                      | OK — 33 testy w 5 pakietach (utils 6, contracts 12, canvas-engine 8, api-client 4, ui 3) |
+| `pnpm format:check`                              | OK                                                                                       |
+| Import `dist/` z Node (ESM `import` i `require`) | OK                                                                                       |
+
+**Uwagi / odstępstwa:**
+
+- `jsdom` 29.1.1 zamiast 31.x — 30+ wymaga Node ≥ 24.15, lokalnie jest 24.4.1. Po aktualizacji lokalnego Node można podbić.
+- `react-refresh/only-export-components` wyłączone dla `packages/ui/src/components` (konwencja shadcn: eksport wariantów obok komponentu).
+
+**Następny krok:** 1.3 — backend `apps/api` (NestJS 12, CQRS, Pino, Prisma, Redis, health, Swagger, Jest + Testcontainers).
+
+### 1.3 Backend `apps/api` — ukończone (2026-12-01)
+
+**Dodane:**
+
+- NestJS 12.6 (Express), `@nestjs/cqrs` (`CqrsModule.forRoot()`), `nestjs-pino` (JSON w produkcji, `pino-pretty` w dev,
+  redakcja nagłówków autoryzacji/cookies i pól z tokenami, `x-request-id` przyjmowany lub generowany, health wyłączony z access logów).
+- `AppConfigModule` — walidacja env schematem Zod przy starcie (`NODE_ENV`, `API_PORT`, `LOG_LEVEL`, `DATABASE_URL`, `REDIS_URL`, `WEB_URL`), typowany `AppConfig`.
+- Kernel domeny `src/shared/domain` (bez zależności od Nest): `AggregateRoot` (zbiera zdarzenia), `DomainEvent`,
+  `DomainException` (kategoria + `reason`).
+- `GlobalExceptionFilter` — każdy błąd → kontrakt `ErrorResponse` (kategoria domenowa → HTTP, `VERSION_CONFLICT` → 409,
+  szczegóły z `ValidationPipe`, ukrywanie treści błędów 500, `correlationId`). Kontrakt rozszerzony o opcjonalne pole `reason`.
+- Pipeline HTTP (`configureApp`, współdzielony z testami): prefiks `/api`, wersjonowanie URI (`/api/v1/...`),
+  globalny `ValidationPipe` (whitelist), CORS dla `WEB_URL`, shutdown hooks, Swagger `/api/docs` + `/api/docs-json` poza produkcją.
+- Prisma 7.10.1: `prisma.config.ts`, `prisma/schema/schema.prisma` (generator CJS + datasource), adapter `pg`, `PrismaService`, szkielet `seed.ts`.
+- `RedisService` (ioredis 6, lazy connect, zamykanie przy shutdown).
+- Moduł `health`: `GET /api/health/live`, `GET /api/health/ready` (PostgreSQL + Redis, timeout 1 s, 503 przy awarii).
+- Jest 30 + ts-jest (unit, `*.spec.ts`), Testcontainers (`*.int-spec.ts`, PostgreSQL 18 + Redis 8).
+- ADR-001 (monorepo, formaty modułów, wersje narzędzi), ADR-005 (PostgreSQL + Prisma 7).
+
+**Weryfikacja (uruchomione, Node 24.23.0):**
+
+| Komenda                                                        | Wynik                                                                                                                  |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `pnpm build`                                                   | OK — 5 zadań                                                                                                           |
+| `pnpm typecheck`                                               | OK — 8 zadań                                                                                                           |
+| `pnpm lint`                                                    | OK — 9 zadań, 0 problemów                                                                                              |
+| `pnpm test`                                                    | OK — API 12 testów + pakiety współdzielone (33)                                                                        |
+| `pnpm --filter @board/api test:integration`                    | OK — 5 testów (live, ready, kontrakt 404 z correlation id, OpenAPI, 503 po zatrzymaniu Redis)                          |
+| `pnpm format:check`                                            | OK                                                                                                                     |
+| `node dist/main` (NODE_ENV=production) na kontenerach PG/Redis | `live` 200, `ready` 200, 404 w kontrakcie z `correlationId: smoke-1`, `/api/docs-json` 404, łagodne wyjście po SIGTERM |
+
+**Uwagi / odstępstwa:**
+
+- Node podniesiony do ≥ 24.15 (D6) — `@nestjs/schematics` 12 nie instaluje się na 24.4. Zainstalowano Node 24.23.0 przez nvm;
+  globalny `/usr/local/bin/node` (24.4.1) nie został zmieniony — w terminalu użyj `nvm use`. `jsdom` podbity z powrotem do 31.0.1.
+- API w CommonJS, pakiety współdzielone w ESM (D2, ADR-001).
+- Ścieżki health są pod `/api/health/*` (spec: `/health/*`), bo Nginx kieruje `/api/` do API bez przepisywania ścieżek.
+- ESLint zamiast `oxlint` z szablonu Nest (spec wymaga ESLint).
+- `@nestjs/terminus` nie został użyty — dwa proste probe'y nie uzasadniają dodatkowej zależności.
+- Smoke test wykrył nieaktualny klient Prisma po zmianie generatora (Jest go nie wyłapał). `build` uruchamia teraz zawsze `prisma generate`.
+
+**Następny krok:** 1.4 — frontend `apps/web` (TanStack Start, Router, Query, Tailwind 4, shadcn/ui, Vitest, Playwright).
+
+### 1.4 Frontend `apps/web` — ukończone (2026-12-01)
+
+**Dodane:**
+
+- TanStack Start 1.170 + Router 1.170 + Query 5.108 (`@tanstack/react-router-ssr-query`), Vite 8, `@vitejs/plugin-react` 6.
+  Konfiguracja wg oficjalnego przykładu `start-basic-react-query`. `getRouter()` tworzy nowy `QueryClient` na każde żądanie SSR.
+- Produkcja: `vite build` → `dist/server/server.js` + `dist/client`, serwowane przez `srvx` (`pnpm start`, port z `PORT`).
+- Dev: `vite dev` na porcie 3000, proxy `/api` → `API_PROXY_TARGET` (domyślnie `http://localhost:4000`) na potrzeby pracy bez Nginx.
+- Tailwind 4 przez `@tailwindcss/vite`; `app.css` importuje tokeny z `@board/ui/globals.css`. Motyw sterowany klasą `.dark`.
+- `resolveApiBaseUrl()` — w przeglądarce `/api/` z tego samego originu, w SSR `API_INTERNAL_URL` (bezpośrednio do kontenera API).
+- `apiClient` (`@board/api-client`) i `healthQueryOptions` → komponent `ApiStatus` (sprawdza `/api/health/ready` w przeglądarce co 30 s).
+- Trasy: `/` (strona startowa), `/login` (jawny placeholder — logowanie w Fazie 2, bez atrapy formularza), 404 (status HTTP 404 w SSR),
+  `RouteErrorBoundary` (bez szczegółów błędu w produkcji). `AppShell` z nagłówkiem. Favicon SVG.
+- `src/routeTree.gen.ts` jest generowany przez plugin i commitowany (typecheck/CI bez builda); wyłączony z lint/format.
+
+**Poprawka w `@board/api-client`:** klient zapamiętywał `globalThis.fetch` w chwili utworzenia, więc podmiany `fetch` (testy, instrumentacja)
+nie działały. Teraz `fetch` jest odczytywany przy każdym wywołaniu; dodano test regresyjny (api-client: 5 testów).
+
+**Weryfikacja (uruchomione, Node 24.23.0):**
+
+| Komenda                             | Wynik                                                                                                 |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `pnpm build`                        | OK — 6 zadań (w tym `@board/web`)                                                                     |
+| `pnpm typecheck`                    | OK — 10 zadań                                                                                         |
+| `pnpm lint`                         | OK — 11 zadań, 0 problemów                                                                            |
+| `pnpm test --force`                 | OK — 10 zadań (web 4, api 12, api-client 5, contracts 12, canvas-engine 8, utils 6, ui 3)             |
+| `pnpm --filter @board/web test:e2e` | OK — 4 testy Playwright (SSR HTML, hydratacja + status API, nawigacja do `/login`, 404)               |
+| `pnpm format:check`                 | OK                                                                                                    |
+| `curl` na buildzie produkcyjnym     | `/` 200 z treścią SSR i `lang="en"`, `/login` 200, `/nope` 404, `favicon.svg` 200, łagodne zamknięcie |
+| Zrzuty ekranu (jasny / ciemny)      | Poprawione: pigułka statusu rozciągała się na całą szerokość                                          |
+
+**Uwagi / odstępstwa:**
+
+- Interfejs aplikacji po angielsku (spec nie określa języka UI).
+- Zainstalowano Chromium dla Playwright (`~/Library/Caches/ms-playwright`).
+- Zustand, Immer, TanStack Form i Zod we frontendzie dochodzą z pierwszymi funkcjami, które ich używają (Fazy 2 i 4); ADR-011 razem z nimi.
+- Połączenie web ↔ API przez Nginx (`ApiStatus` = „API operational”) zostanie zweryfikowane w kroku 1.5 (Docker Compose).
+
+**Następny krok:** 1.5 — infrastruktura Docker (Compose dev/prod, Nginx, PostgreSQL, Redis, MinIO, migrate, Dockerfile multi-stage, `.env.example`).
+
+### 1.5 Infrastruktura Docker — ukończone (2026-12-01)
+
+**Dodane:**
+
+- `apps/api/Dockerfile`, `apps/web/Dockerfile` — multi-stage (`fetch` → `dev` → `build` → `runtime`; API także `migrate`), kontekst = root
+  monorepo, cache store pnpm (`pnpm fetch` zależy tylko od lockfile), runtime jako użytkownik `node`, `HEALTHCHECK`.
+  - API runtime: `pnpm deploy --prod --no-optional` (bez Prisma CLI — `@prisma/client` rozwiązuje opcjonalny peer `prisma` jako optional dependency).
+  - Web runtime: tylko `dist/` + `srvx`; SSR bundluje wszystkie zależności (`ssr.noExternal` wyłącznie przy `vite build`).
+  - Rozmiary obrazów: API 486 MB (z czego ~200 MB to `node_modules`, w tym ~70 MB runtime Prismy), web 242 MB (prawie w całości bazowy Node).
+- `docker-compose.yml` (bazowy, obrazy produkcyjne): `postgres` 18, `redis` 8, `minio`, `minio-init` (bucket), `migrate`, `api`, `web`, `nginx`;
+  healthchecki wszystkich usług, `depends_on` z warunkami (`api` czeka na migracje i bucket), sieć projektu, wolumeny trwałe.
+- `docker-compose.dev.yml`: target `dev`, bind mount repo + anonimowe wolumeny na `node_modules`/`dist`/kod generowany, `turbo dev`
+  (aplikacja + pakiety w watch), porty debug na `127.0.0.1`, osobne tagi obrazów (`board/*:dev`).
+- `docker-compose.prod.yml`: wymagane sekrety (`${VAR:?}`), `restart: unless-stopped`, Nginx z TLS (80 → 301 → 443), brak portów DB/Redis.
+- Nginx: wspólne `includes/` (upstreamy, routing, nagłówki proxy z `X-Request-Id`), `default.conf` (HTTP), `prod.conf`
+  (TLS 1.2/1.3, HTTP/2, HSTS, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `server_tokens off`).
+- `infrastructure/scripts/generate-local-cert.sh` — certyfikat self-signed do lokalnego testu produkcji (katalog `certs/` w `.gitignore`).
+- `.env.example` — wszystkie zmienne z sekcji 31 spec + porty, MinIO, TLS. `README.md` z instrukcją uruchomienia.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                                   | Wynik                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build`   | wszystkie usługi `healthy`, `migrate` i `minio-init` zakończone kodem 0                                                                                                                                                                                                                                                                                                      |
+| Routing przez Nginx (dev)                                                     | `/` 200 SSR, `/login` 200, `/nope` 404, `/api/health/ready` 200 (db+redis ok), 404 API w kontrakcie z `correlationId`, `/api/docs-json` 200, `/storage/minio/health/live` 200, anonimowy listing bucketu 403, WebSocket upgrade (HMR) 101                                                                                                                                    |
+| Przeglądarka (dev)                                                            | `ApiStatus` = „API operational”, brak błędów w konsoli                                                                                                                                                                                                                                                                                                                       |
+| Hot reload                                                                    | zmiana w `apps/web/src/routes/index.tsx` widoczna od razu; zmiana w `health.service.ts` widoczna po ~4 s (zmiany cofnięte)                                                                                                                                                                                                                                                   |
+| Komendy ze spec                                                               | `docker compose run --rm migrate` („No pending migrations”), `exec api pnpm db:seed`, `exec api pnpm test` (12), `exec web pnpm test` (4)                                                                                                                                                                                                                                    |
+| Stack prod (osobny projekt, losowe sekrety, cert self-signed)                 | wszystkie usługi `healthy`; HTTP 301 → HTTPS; HTTPS 200 przez HTTP/2; `ready` ok; Swagger 404; nagłówki bezpieczeństwa obecne; TLS 1.1 odrzucony; PostgreSQL/Redis niedostępne z hosta; procesy jako `node`; brak Prisma CLI/TypeScript w runtime; `restart=unless-stopped`; `stop` → kod wyjścia 0 (API natychmiast, web 2 s). Projekt testowy usunięty razem z wolumenami. |
+| `pnpm build/typecheck/lint/test`, `format:check`, e2e (4), integracja API (5) | OK                                                                                                                                                                                                                                                                                                                                                                           |
+
+**Problemy znalezione i naprawione w trakcie:**
+
+- Oficjalne obrazy MinIO (`minio/minio`, `minio/mc`, także quay.io) nie są już publikowane. Użyto `cgr.dev/chainguard/minio`
+  i `minio-client` (MinIO budowany ze źródeł przez Chainguard), przypięte po digeście. Technologia bez zmian (MinIO), zmienione tylko źródło obrazu.
+  Darmowy tag Chainguard to wyłącznie `latest` — aktualizacja = zmiana digestu. Do opisania w ADR-013 (Faza 9).
+- Healthcheck MinIO: obraz nie ma `curl`/`wget`/`grep` — probe na wbudowanych poleceniach bash (`/dev/tcp`, HTTP/1.1 z `Host`).
+- Turborepo 2 (tryb strict) nie przekazywał `DATABASE_URL` itd. do zadań `dev` — dodano `passThroughEnv` (poza hashem cache).
+- `ssr.noExternal: true` psuł serwer deweloperski Vite (CJS w runnerze ESM) — ograniczone do `vite build`.
+- `nest start` z `deleteOutDir` nie może usunąć katalogu będącego wolumenem — `apps/api/dist` nie jest osobnym wolumenem.
+- Obrazy dev i prod miały te same nazwy, przez co `docker compose run --rm migrate` uruchomił obraz dev — rozdzielone tagi, jawna komenda `migrate`.
+- Stała nazwa sieci `board` blokowała równoległe projekty Compose — sieć nazywana per projekt.
+
+**Uwagi / odstępstwa:**
+
+- Presigned URL przez `/storage/`: Nginx obcina prefiks ścieżki, a podpis S3 obejmuje ścieżkę i host — podpisane URL-e dla
+  `S3_PUBLIC_ENDPOINT=http://localhost/storage` nie przejdą weryfikacji. Do rozstrzygnięcia w Fazie 9 (np. osobny host `storage.*` dla MinIO). Zapisane jako ryzyko.
+- Kopie zapasowe bazy i object storage (wymaganie produkcyjne) — Faza 11.
+- `pnpm` w kontenerach przez corepack (wersja 10.22.0, zgodna z `packageManager`).
+
+**Następny krok:** 1.6 — CI (GitHub Actions) i dokumentacja (`AGENTS.md`, `docs/ARCHITECTURE.md`, szkielety pozostałych dokumentów, ADR-002…004, 006, 014).
+
+### 1.6 CI i dokumentacja — ukończone (2026-12-01)
+
+**Dodane:**
+
+- `.github/workflows/ci.yml` (push na `main` + pull requesty, `concurrency`, `permissions: contents: read`), joby:
+  `quality` (format, lint, typecheck, unit, build), `integration` (Testcontainers), `e2e` (Playwright + raport przy błędzie),
+  `docker` (matrix: api runtime, api migrate, web runtime; buildx z cache GHA, bez push), `compose` (stack bazowy + smoke test przez Nginx).
+  Akcje: checkout v7, setup-node v7 (`.nvmrc`, cache pnpm), pnpm/action-setup v6 (wersja z `packageManager`), setup-buildx v4, build-push v7, upload-artifact v7.
+- `AGENTS.md` — zasady pracy, komendy, reguły architektury, pułapki (formaty modułów, Prisma, turbo env, wolumeny Docker).
+- `docs/ARCHITECTURE.md`, `docs/DOMAIN_MODEL.md`, `docs/DATABASE.md`, `docs/API.md`, `docs/WEBSOCKET_PROTOCOL.md` (żywe dokumenty; stan faktyczny + plan).
+- ADR-002 (modular monolith), ADR-003 (DDD + Clean Architecture), ADR-004 (CQRS), ADR-006 (Konva), ADR-014 (uwierzytelnianie), indeks `docs/adr/README.md`.
+
+**Zmiana decyzji D3 (ADR-014):** oba tokeny (access + refresh) w ciasteczkach HttpOnly z ochroną CSRF zamiast access tokenu w pamięci
+frontendu. Powód: spec wymaga HttpOnly cookies (sekcja 29) i przekazywania ciasteczek przy SSR (sekcja 21) — token w pamięci przeglądarki
+nie jest dostępny podczas renderowania na serwerze.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                                                                           | Wynik                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `actionlint` (obraz `rhysd/actionlint`)                                                                               | 0 problemów                                                                            |
+| Job `quality` na czystej kopii plików śledzonych przez git (bez `node_modules`, `dist`, kodu generowanego), `CI=true` | `install --frozen-lockfile`, `format:check`, `lint`, `typecheck`, `test`, `build` — OK |
+| Job `integration` na czystej kopii                                                                                    | 5 testów OK                                                                            |
+| Job `compose` (stack bazowy)                                                                                          | `ready` ok, SSR ok, 404 ok                                                             |
+| Job `docker` / `e2e`                                                                                                  | odpowiedniki uruchomione wcześniej w krokach 1.5 / 1.4 — OK                            |
+| Kryteria akceptacji Fazy 1 (`up --build` dev, SSR, `ready` 200, lint/typecheck/test/build, format)                    | OK                                                                                     |
+
+**Incydent:** lokalne odtworzenie kroku sprzątającego joba `compose` (`docker compose -f docker-compose.yml down -v`) usunęło wolumeny
+projektu `board`, które współdzieli stack dev (`board_postgres-data`, `board_redis-data`, `board_minio-data`). Nie było w nich danych
+(brak tabel i migracji, pusty bucket i Redis); wolumeny zostały odtworzone przy kolejnym `up`. Zapobieganie: job `compose` używa
+teraz `COMPOSE_PROJECT_NAME=board-ci`; ostrzeżenie o `down -v` dopisane do `AGENTS.md`.
+
+**Niezweryfikowane:** uruchomienie workflow na GitHub Actions — repozytorium nie ma remote'a ani commitów.
+
+## Faza 1 — podsumowanie
+
+Ukończona 2026-12-01. Monorepo (pnpm + Turborepo), 5 pakietów współdzielonych, API NestJS 12 (CQRS, Prisma 7, Redis, Pino, health),
+frontend TanStack Start (SSR), pełny stack Docker (dev z hot reload, prod z HTTPS), CI, dokumentacja i 7 ADR-ów.
+Testy: 50 jednostkowych (API 12, web 4, api-client 5, contracts 12, canvas-engine 8, utils 6, ui 3), 5 integracyjnych, 4 E2E.
+
+**Następny krok:** Faza 2 — uwierzytelnianie (domena Identity, rejestracja, logowanie, rotacja refresh tokenów, sesje, guardy, chronione trasy).
+
+## Faza 2 – Uwierzytelnianie — ukończona (2026-12-01)
+
+**Backend (`apps/api/src/modules/identity`):**
+
+- Domena (bez frameworków): `User`, `Session` (rotacja refresh tokenu: `rotated` / `concurrent` w oknie 15 s / `reuse-detected` → unieważnienie),
+  VO `Email`, `DisplayName`, `Password`, `PasswordHash`, `UserId`, `SessionId`, zdarzenia, wyjątki domenowe (nowa kategoria `UNAUTHENTICATED` → 401).
+- Aplikacja (CQRS): `RegisterUser` (konto + pierwsza sesja w jednej transakcji), `LoginUser` (dummy Argon2 dla nieznanych adresów),
+  `RefreshSession`, `LogoutUser` (idempotentny), `UpdateUserProfile`, `ChangePassword` (wylogowuje inne sesje), `RevokeSession` (ochrona IDOR),
+  zapytania `GetCurrentUser`, `GetUserSessions`. Wspólne porty `TransactionManager` (Prisma + AsyncLocalStorage) i `Clock`.
+- Infrastruktura: Prisma (`users`, `sessions`, migracja `identity`; P2002 → 409), Argon2id (parametry OWASP), JWT HS256 (`@nestjs/jwt`,
+  issuer/audience), tokeny odświeżania `<sessionId>.<32 B base64url>` z SHA-256, deny-lista sesji w Redis, storage throttlera w Redis (skrypt Lua).
+- HTTP: `/api/v1/auth/{csrf,register,login,refresh,logout}`, `/api/v1/users/me` (+ `password`, `sessions`, `sessions/:id`); globalne guardy
+  rate limit → CSRF → token (domyślnie wymagane logowanie, `@Public()`); Helmet, `cookie-parser`, `trust proxy`.
+- Konfiguracja: `JWT_ACCESS_SECRET` (≥ 32 znaki), `ACCESS_TOKEN_TTL`, `REFRESH_TOKEN_TTL`, `COOKIE_SECURE`, `RATE_LIMIT_PER_MINUTE`,
+  `AUTH_RATE_LIMIT_PER_MINUTE` (Compose, `.env.example`, `turbo.json`).
+
+**Kontrakty i klient:** `@board/contracts` — schematy auth (wspólne reguły pól, nazwy ciasteczek, nagłówek CSRF); `@board/api-client` —
+CSRF, nagłówki SSR, single-flight refresh z jedną ponowną próbą (bez odświeżania przy błędach domenowych), typowane `createAuthApi` / `createUsersApi`.
+
+**Frontend:** `/register`, `/login` (bezpieczny `redirect`), `/dashboard`, `/settings/profile`, `/settings/security` (zmiana hasła, sesje),
+menu użytkownika; sesja przez server function `fetchSession` (przekazuje ciasteczka, odświeża sesję i przekazuje nowe `Set-Cookie`);
+`_authenticated` przekierowuje gości (także w SSR: 307); middleware CSRF TanStack Start dla server functions; `@board/ui`: `Input`, `Label`, `Card`.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                                                 | Wynik                                                                            |
+| ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (11), `typecheck` (10), `build` (6)                             | OK                                                                               |
+| `pnpm test --force`                                                                         | OK — API 76, web 15, api-client 12, contracts 18, ui 4, canvas-engine 8, utils 6 |
+| `pnpm test:integration` (Testcontainers)                                                    | OK — 24 (health 6, auth flow 16, rate limit 2)                                   |
+| Playwright smoke (build produkcyjny web)                                                    | OK — 5                                                                           |
+| Playwright full-stack na stacku dev                                                         | OK — 7/7, trzy kolejne przebiegi                                                 |
+| Playwright full-stack na obrazach produkcyjnych (projekt `board-ci`, migracja w kontenerze) | OK — 7/7                                                                         |
+| `actionlint`                                                                                | OK (job `compose` uruchamia teraz testy full-stack)                              |
+| Ręcznie w przeglądarce (dev)                                                                | rejestracja, błędne hasło, logowanie, ustawienia bezpieczeństwa, wylogowanie     |
+
+**Znalezione i naprawione w trakcie:**
+
+- Formularze bez `method` wysłane przed hydratacją robiły GET z hasłem w URL — wszystkie formularze mają `method="post"`.
+- Testy E2E klikały przed hydratacją (zimny serwer Vite) — znacznik `html[data-hydrated]` i oczekiwanie w testach.
+- Nowe zmienne auth nie docierały do API w kontenerze dev (tryb strict Turborepo) — dopisane do `passThroughEnv`.
+- Podmiana w kernelu (kategoria `UNAUTHENTICATED`) nie zastosowała się przez sformatowany plik; wyłapał to `typecheck`.
+- Dwa razy zapisałem pliki w złym katalogu przez brak `cd` (plik `hooks.ts` w roocie repo, komponenty nie powstały) — przeniesione/odtworzone; od tej pory `cd … || exit 1`.
+
+**Odstępstwa / odłożone:**
+
+- Reset hasła (spec: `RequestPasswordResetCommand`, `ResetPasswordCommand`, `PasswordResetToken`) odłożony — wymaga wysyłki e-maili; plan: Faza 8.
+- Ciasteczko refresh ma ścieżkę `/` (nie tylko endpoint refresh), aby SSR mógł odświeżać sesję — opisane w ADR-014.
+- Nieznane trasy API zwracają 404 także anonimowym (guardy działają tylko na dopasowanych trasach) — bez wycieku informacji.
+
+**Następny krok:** Faza 3 — Workspaces i Boards (członkostwo i role, tablice, ulubione, polityki uprawnień, transactional outbox, dashboard).

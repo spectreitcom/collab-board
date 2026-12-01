@@ -1,0 +1,7 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Prisma's install script is not needed (engines ship with the client / driver adapters).
+ignoredBuiltDependencies:
+  - prisma

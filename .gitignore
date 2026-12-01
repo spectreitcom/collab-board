@@ -1,0 +1,44 @@
+# IDE
+.idea
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+build/
+.output/
+.vinxi/
+.tanstack/
+*.tsbuildinfo
+
+# Turborepo
+.turbo/
+
+# Tests
+coverage/
+playwright-report/
+test-results/
+
+# Env
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Claude local settings
+.claude/settings.local.json
+
+# Generated code
+apps/api/src/generated/
+
+# Local TLS certificates (never commit private keys)
+infrastructure/nginx/certs/

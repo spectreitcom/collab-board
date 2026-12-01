@@ -1,0 +1,139 @@
+name: CI
+
+# Spec section 34: every pull request runs formatting, lint, type checking, unit and integration tests,
+# build verification and Docker image build verification. E2E smoke tests and a Compose stack check
+# cover the Definition of Done item "Docker environment remains operational".
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TURBO_TELEMETRY_DISABLED: 1
+
+jobs:
+  quality:
+    name: Format, lint, typecheck, unit tests, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  integration:
+    name: Integration tests (Testcontainers)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:integration
+
+  e2e:
+    name: E2E smoke tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@board/web^...
+      - run: pnpm --filter @board/web exec playwright install --with-deps chromium
+      - run: pnpm --filter @board/web test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
+
+  docker:
+    name: Docker images
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { app: api, target: runtime }
+          - { app: api, target: migrate }
+          - { app: web, target: runtime }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: apps/${{ matrix.app }}/Dockerfile
+          target: ${{ matrix.target }}
+          push: false
+          cache-from: type=gha,scope=${{ matrix.app }}-${{ matrix.target }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}-${{ matrix.target }}
+
+  compose:
+    name: Docker Compose stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Separate project name: running these steps locally must never touch the developer's `board` volumes.
+      COMPOSE_PROJECT_NAME: board-ci
+      # The full-stack suite registers and signs in many users from one IP.
+      AUTH_RATE_LIMIT_PER_MINUTE: 200
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @board/web exec playwright install --with-deps chromium
+      - name: Start stack (production images, HTTP)
+        run: docker compose -f docker-compose.yml up -d --build --wait --wait-timeout 300
+      - name: Smoke test through Nginx
+        run: |
+          set -euo pipefail
+          curl -fsS http://localhost/api/health/ready | tee /dev/stderr | grep -q '"status":"ok"'
+          curl -fsS http://localhost/ | grep -q 'Think together on an infinite canvas.'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost/does-not-exist)" = 404
+      - name: Full-stack E2E tests (Playwright through Nginx)
+        run: pnpm --filter @board/web test:e2e:stack
+      - if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-stack-report
+          path: apps/web/test-results
+          retention-days: 7
+      - name: Logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.yml logs --no-color
+      - name: Stop stack
+        if: always()
+        run: docker compose -f docker-compose.yml down -v

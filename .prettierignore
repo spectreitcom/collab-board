@@ -1,0 +1,10 @@
+node_modules
+pnpm-lock.yaml
+dist
+.output
+.turbo
+coverage
+.claude
+docs/app-description.md
+apps/api/src/generated
+apps/web/src/routeTree.gen.ts

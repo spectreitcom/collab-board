@@ -1,0 +1,22 @@
+# Keep the build context small and never ship host artefacts or secrets into images.
+**/node_modules
+**/dist
+**/.turbo
+**/.output
+**/.tanstack
+**/coverage
+**/playwright-report
+**/test-results
+**/*.tsbuildinfo
+apps/api/src/generated
+.git
+.github
+.claude
+.idea
+.vscode
+.env
+.env.*
+!.env.example
+infrastructure/nginx/certs
+docs
+**/*.md

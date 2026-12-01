@@ -1,0 +1,51 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**", ".output/**"]
+    },
+    "dev": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": [
+        "NODE_ENV",
+        "LOG_LEVEL",
+        "PORT",
+        "API_PORT",
+        "DATABASE_URL",
+        "REDIS_URL",
+        "WEB_URL",
+        "API_INTERNAL_URL",
+        "API_PROXY_TARGET",
+        "JWT_ACCESS_SECRET",
+        "ACCESS_TOKEN_TTL",
+        "REFRESH_TOKEN_TTL",
+        "COOKIE_SECURE",
+        "RATE_LIMIT_PER_MINUTE",
+        "AUTH_RATE_LIMIT_PER_MINUTE"
+      ]
+    },
+    "lint": {
+      "dependsOn": ["^build"]
+    },
+    "typecheck": {
+      "dependsOn": ["^build"]
+    },
+    "test": {
+      "dependsOn": ["^build"],
+      "outputs": ["coverage/**"]
+    },
+    "test:integration": {
+      "dependsOn": ["^build"],
+      "cache": false,
+      "passThroughEnv": ["DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "TESTCONTAINERS_*"]
+    },
+    "clean": {
+      "cache": false
+    }
+  }
+}

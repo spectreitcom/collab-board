@@ -1,0 +1,13 @@
+// Shared generator and datasource. Models live in one file per bounded context
+// (identity.prisma, workspaces.prisma, boards.prisma, ...) added by their phases.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}

@@ -1,0 +1,77 @@
+# Development overrides: hot reload with bind-mounted sources, debug ports on localhost.
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# node_modules, build outputs and generated code stay inside the containers (anonymous volumes),
+# so Linux binaries never mix with the host's. After changing dependencies run:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --renew-anon-volumes
+
+x-dev-volumes: &dev-volumes
+  - .:/app
+  - /app/node_modules
+  - /app/.turbo
+  - /app/apps/api/node_modules
+  - /app/apps/api/src/generated
+  - /app/apps/web/node_modules
+  - /app/apps/web/dist
+  - /app/apps/web/.tanstack
+  - /app/packages/api-client/node_modules
+  - /app/packages/api-client/dist
+  - /app/packages/canvas-engine/node_modules
+  - /app/packages/canvas-engine/dist
+  - /app/packages/contracts/node_modules
+  - /app/packages/contracts/dist
+  - /app/packages/eslint-config/node_modules
+  - /app/packages/typescript-config/node_modules
+  - /app/packages/ui/node_modules
+  - /app/packages/utils/node_modules
+  - /app/packages/utils/dist
+
+services:
+  postgres:
+    ports:
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432'
+
+  redis:
+    ports:
+      - '127.0.0.1:${REDIS_HOST_PORT:-6379}:6379'
+
+  minio:
+    ports:
+      - '127.0.0.1:${MINIO_API_HOST_PORT:-9000}:9000'
+      - '127.0.0.1:${MINIO_CONSOLE_HOST_PORT:-9001}:9001'
+
+  # Dev images get their own tags so they never shadow the production-like images of the base file.
+  migrate:
+    image: board/api:dev
+    build:
+      target: dev
+
+  api:
+    image: board/api:dev
+    build:
+      target: dev
+    # Matches the spec commands: `docker compose exec api pnpm test`, `docker compose exec api pnpm db:seed`.
+    working_dir: /app/apps/api
+    environment:
+      NODE_ENV: development
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      # Plain HTTP in development; relaxed credential rate limit for manual and E2E testing.
+      COOKIE_SECURE: 'false'
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-200}
+    volumes: *dev-volumes
+    ports:
+      - '127.0.0.1:${API_HOST_PORT:-4000}:4000'
+    healthcheck:
+      start_period: 120s
+
+  web:
+    image: board/web:dev
+    build:
+      target: dev
+    working_dir: /app/apps/web
+    environment:
+      NODE_ENV: development
+      API_PROXY_TARGET: http://api:4000
+    volumes: *dev-volumes
+    healthcheck:
+      start_period: 120s

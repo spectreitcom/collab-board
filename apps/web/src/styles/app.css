@@ -1,0 +1,14 @@
+@import '@board/ui/globals.css';
+
+/* Scan this app's sources for Tailwind classes (the UI package registers its own). */
+@source '../';
+
+@layer base {
+  /* Theme follows the `.dark` class (theme switching arrives with the editor UI). */
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+}

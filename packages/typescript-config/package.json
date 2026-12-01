@@ -1,0 +1,20 @@
+{
+  "name": "@board/typescript-config",
+  "version": "0.0.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "files": [
+    "base.json",
+    "node.json",
+    "nest.json",
+    "react.json",
+    "library.json"
+  ],
+  "exports": {
+    "./base.json": "./base.json",
+    "./node.json": "./node.json",
+    "./nest.json": "./nest.json",
+    "./react.json": "./react.json",
+    "./library.json": "./library.json"
+  }
+}

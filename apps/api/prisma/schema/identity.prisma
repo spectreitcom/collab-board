@@ -1,0 +1,47 @@
+// Identity and Access bounded context (spec section 7). Owned by apps/api/src/modules/identity.
+
+enum SessionRevocationReason {
+  LOGOUT
+  REVOKED_BY_USER
+  PASSWORD_CHANGED
+  REFRESH_TOKEN_REUSE
+
+  @@map("session_revocation_reason")
+}
+
+model User {
+  id           String   @id @db.Uuid
+  /// Normalized (trimmed, lower-case) by the domain, so the unique index is case-insensitive.
+  email        String   @unique @db.VarChar(254)
+  displayName  String   @map("display_name") @db.VarChar(64)
+  /// Argon2id hash — never leaves the infrastructure/domain layers.
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @map("updated_at") @db.Timestamptz(3)
+
+  sessions Session[]
+
+  @@map("users")
+}
+
+model Session {
+  id                       String                   @id @db.Uuid
+  userId                   String                   @map("user_id") @db.Uuid
+  /// SHA-256 (hex) of the current refresh token secret.
+  refreshTokenHash         String                   @map("refresh_token_hash") @db.Char(64)
+  previousRefreshTokenHash String?                  @map("previous_refresh_token_hash") @db.Char(64)
+  rotatedAt                DateTime?                @map("rotated_at") @db.Timestamptz(3)
+  userAgent                String?                  @map("user_agent") @db.VarChar(512)
+  ipAddress                String?                  @map("ip_address") @db.VarChar(64)
+  createdAt                DateTime                 @map("created_at") @db.Timestamptz(3)
+  lastUsedAt               DateTime                 @map("last_used_at") @db.Timestamptz(3)
+  expiresAt                DateTime                 @map("expires_at") @db.Timestamptz(3)
+  revokedAt                DateTime?                @map("revoked_at") @db.Timestamptz(3)
+  revokedReason            SessionRevocationReason? @map("revoked_reason")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  /// Active sessions of a user (session list, revoke-all on password change).
+  @@index([userId, revokedAt, expiresAt])
+  @@map("sessions")
+}

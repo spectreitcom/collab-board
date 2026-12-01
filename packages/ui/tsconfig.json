@@ -1,0 +1,7 @@
+{
+  "extends": "@board/typescript-config/react.json",
+  "compilerOptions": {
+    "types": []
+  },
+  "include": ["src", "vitest.config.ts"]
+}
