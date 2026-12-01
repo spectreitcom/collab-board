@@ -301,7 +301,7 @@ menu użytkownika; sesja przez server function `fetchSession` (przekazuje ciaste
 
 **Następny krok:** Faza 3 — Workspaces i Boards (członkostwo i role, tablice, ulubione, polityki uprawnień, transactional outbox, dashboard).
 
-## Faza 3 – Workspaces i Boards — zaimplementowana (2026-12-01), bez przebiegu E2E full-stack
+## Faza 3 – Workspaces i Boards — ukończona (2026-12-01)
 
 **Backend:**
 
@@ -335,13 +335,13 @@ przekazywane do kolejnych zapytań tego samego requestu (`request-cookies.ts`).
 
 **Weryfikacja (uruchomione):**
 
-| Sprawdzenie                                                     | Wynik                                                                             |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm format:check`, `lint` (11), `typecheck` (10), `build` (6) | OK                                                                                |
-| `pnpm test`                                                     | OK — API 110, web 15, api-client 12, contracts 22, ui 5, canvas-engine 8, utils 6 |
-| `pnpm test:integration` (Testcontainers)                        | OK — 41 (m.in. `workspaces-boards` i `outbox`)                                    |
-| Playwright smoke (build produkcyjny web)                        | OK — 5                                                                            |
-| Playwright full-stack (`e2e/stack`, 5 nowych scenariuszy)       | **nieuruchomione** — port 80 zajęty przez pozostawiony stack `board-ci` z Fazy 2  |
+| Sprawdzenie                                                                     | Wynik                                                                             |
+| ------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (11), `typecheck` (10), `build` (6)                 | OK                                                                                |
+| `pnpm test`                                                                     | OK — API 110, web 15, api-client 12, contracts 22, ui 5, canvas-engine 8, utils 6 |
+| `pnpm test:integration` (Testcontainers)                                        | OK — 41 (m.in. `workspaces-boards` i `outbox`)                                    |
+| Playwright smoke (build produkcyjny web)                                        | OK — 5                                                                            |
+| Playwright full-stack na stacku dev (`e2e/stack`: auth 7 + workspaces/boards 5) | OK — 12/12, trzy kolejne przebiegi                                                |
 
 **Odstępstwa / odłożone:**
 
@@ -353,3 +353,8 @@ przekazywane do kolejnych zapytań tego samego requestu (`request-cookies.ts`).
 - Duplikacja kopiuje tylko metadane — kopiowanie elementów z nowymi ID i remapowaniem referencji w Fazie 5.
 - Inspekcja błędnych zdarzeń outboxa przez SQL (brak roli administratora platformy); retencja przetworzonych zdarzeń — Faza 11.
 - Zaproszenia bez e-maili: token pokazywany raz zapraszającemu (link do skopiowania).
+
+**Uwaga operacyjna:** przed testami full-stack zatrzymano (`docker stop`, wolumeny zachowane) pozostawiony stack `board-ci`
+z weryfikacji Fazy 2, który zajmował port 80.
+
+**Następny krok:** Faza 4 — rdzeń silnika canvas (transformacje, viewport, hit-testing, store edytora, React Konva, podstawowe elementy).

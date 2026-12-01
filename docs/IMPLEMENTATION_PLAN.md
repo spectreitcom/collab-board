@@ -141,7 +141,7 @@ po wypchnięciu repozytorium na GitHub (brak remote'a); workflow przeszedł `act
 - [x] Testy (unit, integracja, Playwright full-stack — 5 scenariuszy) + ADR-002/003/004 zaktualizowane, ADR-015.
 
 **Akceptacja:** pełny przepływ „utwórz workspace → utwórz tablicę → zobacz na dashboardzie” w Playwright.
-**Status (2026-12-01): zaimplementowana; brak przebiegu Playwright full-stack** (patrz `PROGRESS.md`).
+**Status (2026-12-01): ukończona** (Playwright full-stack 12/12, trzy kolejne przebiegi).
 
 ### Faza 4 – Rdzeń silnika canvas (sekcje 10, 23, 24) — tylko stan lokalny
 
