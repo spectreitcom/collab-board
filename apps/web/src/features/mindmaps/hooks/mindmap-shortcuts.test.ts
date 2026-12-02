@@ -263,10 +263,34 @@ describe('resolveMindMapShortcut', () => {
     expect(resolveMindMapShortcut(key('n', { ctrlKey: true, code: 'KeyN' }))).toBeNull();
   });
 
+  it('opens the search with Mod + F (not with Shift)', () => {
+    expect(resolveMindMapShortcut(key('f', { ctrlKey: true, code: 'KeyF' }))).toEqual({
+      type: 'search',
+    });
+    expect(resolveMindMapShortcut(mac('f', { metaKey: true, code: 'KeyF' }))).toEqual({
+      type: 'search',
+    });
+    expect(resolveMindMapShortcut(key('а', { ctrlKey: true, code: 'KeyF' }))).toEqual({
+      type: 'search',
+    });
+    expect(
+      resolveMindMapShortcut(key('F', { ctrlKey: true, shiftKey: true, code: 'KeyF' })),
+    ).toBeNull();
+    // Ctrl + F on macOS is not Mod.
+    expect(resolveMindMapShortcut(mac('f', { ctrlKey: true, code: 'KeyF' }))).toBeNull();
+  });
+
   it('lists the content shortcuts in the help dialog', () => {
     const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
     expect(keys).toEqual(
-      expect.arrayContaining(['Mod + 1…9', 'Mod + 0', 'Mod + Shift + Enter', 'Mod + L', 'Mod + K']),
+      expect.arrayContaining([
+        'Mod + 1…9',
+        'Mod + 0',
+        'Mod + Shift + Enter',
+        'Mod + L',
+        'Mod + K',
+        'Mod + F',
+      ]),
     );
   });
 });

@@ -113,6 +113,37 @@ async function mapPoint(
   return point;
 }
 
+/** Number of Konva nodes matching `selector` (e.g. `.marker-priority-1`) inside the topic titled `title` on the map. */
+function topicNodeCount(page: Page, title: string, selector: string): Promise<number> {
+  return page.evaluate(
+    ({ title, selector }) => {
+      interface KonvaNode {
+        find(selector: string): KonvaNode[];
+        getClassName(): string;
+        text?: () => string;
+      }
+      interface KonvaStage extends KonvaNode {
+        container(): HTMLElement;
+      }
+      const konva = (window as unknown as { Konva?: { stages: KonvaStage[] } }).Konva;
+      const stage = konva?.stages.find((s) => s.container().isConnected);
+      const topic = stage
+        ?.find('.topic')
+        .find((group) =>
+          group
+            .find('Text')
+            .some((text) => text.getClassName() === 'Text' && text.text?.() === title),
+        );
+      return topic ? topic.find(selector).length : -1;
+    },
+    { title, selector },
+  );
+}
+
+/** 3×2 PNG. */
+const PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAIAAAASFvFNAAAAEklEQVR4nGP4z8DAwMDAwMDAAAD/BwECN0aUAAAAAElFTkSuQmCC';
+
 /** Writes Plan → (Goal, Risks → Budget) from the keyboard, starting with the central topic selected. */
 async function writePlan(page: Page) {
   await page.keyboard.type('Plan');
@@ -300,6 +331,77 @@ test('viewer can fold but not edit', async ({ page, browser }) => {
   await showOutline(page);
   await expect.poll(() => outline(page)).toEqual(PLAN);
   await viewerContext.close();
+});
+
+test('content shortcuts, a Markdown note and the theme are kept after reload', async ({ page }) => {
+  await openNewMindMap(page, 'Content map');
+  await page.keyboard.type('Plan');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  const panel = page.getByRole('complementary', { name: 'Topic panel' });
+
+  // Mod + 1 (Chrome: first tab), Mod + L (address bar) and Mod + K (search) reach the page.
+  await page.keyboard.press('ControlOrMeta+1');
+  await expect.poll(() => topicNodeCount(page, 'Plan', '.marker-priority-1')).toBe(1);
+  await page.keyboard.press('ControlOrMeta+l');
+  const labels = panel.getByRole('dialog', { name: 'Labels' });
+  await expect(labels).toBeVisible();
+  await labels.getByLabel('New label').fill('Urgent');
+  await labels.getByLabel('New label').press('Enter');
+  await labels.getByRole('button', { name: 'Close' }).click();
+  await page.keyboard.press('ControlOrMeta+k');
+  const link = panel.getByRole('dialog', { name: 'Hyperlink' });
+  await expect(link).toBeVisible();
+  await link.getByRole('button', { name: 'Close' }).click();
+
+  // Mod + Shift + Enter opens the note, focused.
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  const note = panel.getByRole('textbox', { name: 'Note' });
+  await expect(note).toBeFocused();
+  await page.keyboard.type('Some **bold** words');
+  await panel.getByRole('tab', { name: 'Preview' }).click();
+  await expect(panel.locator('strong', { hasText: 'bold' })).toBeVisible();
+
+  await page.getByLabel('Theme', { exact: true }).selectOption('dark');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await expect(page.getByLabel('Theme', { exact: true })).toHaveValue('dark');
+  await expect.poll(() => topicNodeCount(page, 'Plan', '.marker-priority-1')).toBe(1);
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  await panel.getByRole('tab', { name: 'Preview' }).click();
+  await expect(panel.locator('strong', { hasText: 'bold' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Labels (1)' })).toBeVisible();
+
+  // Mod + F searches titles, notes and labels.
+  await page.keyboard.press('ControlOrMeta+f');
+  const search = page.getByRole('searchbox', { name: 'Search topics' });
+  await expect(search).toBeFocused();
+  await search.fill('URGENT');
+  await expect(page.getByRole('search').getByText('1 / 1')).toBeVisible();
+});
+
+test('an uploaded image is shown in the topic', async ({ page }) => {
+  await openNewMindMap(page, 'Image map');
+  await page.keyboard.type('Pictures');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  await page.getByRole('button', { name: 'Side panel' }).click();
+  const panel = page.getByRole('complementary', { name: 'Topic panel' });
+  await panel.getByLabel('Image file').setInputFiles({
+    name: 'diagram.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(PNG_BASE64, 'base64'),
+  });
+  await expect(panel.getByLabel('Image width')).toBeVisible();
+  await expect.poll(() => topicNodeCount(page, 'Pictures', '.topic-image')).toBe(1);
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await expect.poll(() => topicNodeCount(page, 'Pictures', '.topic-image')).toBe(1);
 });
 
 test('whiteboard still opens canvas editor', async ({ page }) => {

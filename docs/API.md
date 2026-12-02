@@ -134,9 +134,20 @@ Groups and frames (ADR-017): `UPDATE_ELEMENT` may change `parentId`; the parent 
 board (a deleted or unknown parent is a version conflict), frames are never nested and cycles are rejected
 (`INVALID_PARENT`). Deleting a container also deletes its members and their connectors — the result lists every
 affected element.
-Mind maps (ADR-020): operations `ADD_TOPIC`, `UPDATE_TOPIC` (title), `MOVE_TOPIC`, `DELETE_TOPIC` (soft, whole
-subtree), `RESTORE_TOPIC`, `UPDATE_MAP` (layout `MAP` / `LOGIC_RIGHT` / `ORG_DOWN`); operations on existing topics carry
-`expectedVersion`. Adding or moving children does not bump the parent's version. An add or move whose parent was
+Mind maps (ADR-020): operations `ADD_TOPIC`, `UPDATE_TOPIC`, `MOVE_TOPIC`, `DELETE_TOPIC` (soft, whole subtree),
+`RESTORE_TOPIC`, `UPDATE_MAP`; operations on existing topics carry `expectedVersion`. `UPDATE_TOPIC.changes` holds any
+non-empty subset of `title` (≤ 2 000), `note` (Markdown, ≤ 20 000), `markers` (ids of the marker catalogue in
+`@board/contracts`, at most one per group: priority, task, flag, star, person, arrow, symbol), `labels` (≤ 10, each
+trimmed, 1–50 characters, unique ignoring case), `hyperlink` (absolute `http(s)` URL ≤ 2 048, or `null`), `image`
+(`{ assetId, width }` with width 16–800 px, or `null`) and `style` (`fill` / `borderColor` / `textColor` `#rrggbb` or
+`null` = theme, `shape` `RECT` / `ROUNDED` / `ELLIPSE` / `UNDERLINE` / `NONE`, `fontSize` 10–48, `bold`, `italic`; the
+object replaces the whole style). `UPDATE_MAP.changes` holds `layout` (`MAP` / `LOGIC_RIGHT` / `LOGIC_LEFT` /
+`ORG_DOWN` / `TREE`), `theme` (`default` / `dark` / `minimal` / `colourful` / `business`), `branchColoring` (`NONE` /
+`RAINBOW`) and `lineStyle` (`CURVED` / `STRAIGHT` / `ELBOW`). Changes equal to the stored values bump no version.
+Topics in snapshots, results and changes always carry these fields (defaults: empty note, no markers or labels, `null`
+link and image, `{}` style; settings default to `default` / `NONE` / `CURVED`). A topic image must be an asset of the
+same board with status `READY` (checked only when the asset id changes), otherwise the batch is rejected with `422
+RULE_VIOLATION`, reason `ASSET_NOT_USABLE`. Adding or moving children does not bump the parent's version. An add or move whose parent was
 deleted meanwhile is re-attached to the nearest surviving ancestor and a move that would create a cycle is skipped —
 both are reported in `resolutions` (`REATTACHED` / `MOVE_REJECTED`) while the rest of the batch commits. Reasons:
 `TOPIC_VERSION_CONFLICT`, `MIND_MAP_VERSION_CONFLICT` (409 `VERSION_CONFLICT`, nothing applied), `TOPIC_EXISTS`,

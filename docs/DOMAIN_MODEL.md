@@ -16,7 +16,7 @@
 | Comments            | Supporting     | Threads, replies, mentions                  | `modules/comments`      | 8     | Planned                  |
 | Notifications       | Supporting     | User notifications                          | `modules/notifications` | 8     | Planned                  |
 | Assets              | Supporting     | Uploaded files (S3), link previews          | `modules/assets`        | 4b/9  | Partial (images)         |
-| Mindmaps            | Core           | Mind map topics, operations, view state     | `modules/mindmaps`      | 8c    | MM1 done (ADR-020)       |
+| Mindmaps            | Core           | Mind map topics, operations, view state     | `modules/mindmaps`      | 8c    | MM1–MM2 done (ADR-020)   |
 | Templates           | Supporting     | Reusable board templates                    | `modules/templates`     | 9     | Planned                  |
 | History             | Supporting     | Operation history, snapshots                | `modules/history`       | 10    | Planned                  |
 | Export              | Supporting     | PNG / JSON export                           | `modules/export`        | 10    | Planned                  |
@@ -219,11 +219,15 @@ view for snapshots, changes and the own view state, edit for operations; whitebo
 
 **Aggregates:**
 
-- `MindMap` (per board) — `layout` (`MAP`, `LOGIC_RIGHT`, `ORG_DOWN`), settings `version`, board-level `revision`.
-  Behaviour: `initial`, `changeLayout(layout, expectedVersion)`, `advanceRevision` (one revision per committed batch).
+- `MindMap` (per board) — `layout` (`MAP`, `LOGIC_RIGHT`, `LOGIC_LEFT`, `ORG_DOWN`, `TREE`), appearance (`theme`,
+  `branchColoring`, `lineStyle` — MM2), settings `version`, board-level `revision`. Behaviour: `initial`,
+  `changes(changes)` (whether anything differs), `update(changes, expectedVersion)`, `advanceRevision` (one revision
+  per committed batch).
 - `Topic` — `parentId`, `orderKey` (fractional index), `side` (`LEFT` | `RIGHT`, root children only), `title` (plain
-  text, ≤ 2 000 characters), `version`, `deletedAt`. `isRoot` is `id === boardId`. Behaviour: `create`, `rename`,
-  `move`, `delete`, `undelete`, `requireVersion`; the root cannot be deleted or moved (`ROOT_TOPIC_IMMUTABLE`).
+  text, ≤ 2 000 characters), content (MM2): `note` (Markdown), `markers`, `labels`, `hyperlink`, `image`
+  (`{ assetId, width }`), `style` (overrides of the theme), `version`, `deletedAt`. `isRoot` is `id === boardId`.
+  Behaviour: `create`, `changes(changes)`, `update(changes)` (`rename` delegates to it), `move`, `delete`,
+  `undelete`, `requireVersion`; the root cannot be deleted or moved (`ROOT_TOPIC_IMMUTABLE`).
 
 **Domain service:** `TopicTree` (pure) — `resolveParent` (nearest live ancestor of a requested parent, for
 re-attachment), `createsCycle`, `sideFor`.
@@ -239,6 +243,9 @@ re-attachment), `createsCycle`, `sideFor`.
   idempotent by `operationId`; a stale `expectedVersion` rejects the whole batch (`VERSION_CONFLICT`).
 - Folding is per-user view state (`collapsed` topic ids), not document content: unversioned, outside the journal and
   undo history, allowed for viewers and on archived maps.
+- An update equal to the stored values is a no-op (no version bump). A topic holds at most one marker per marker
+  group and at most 10 unique labels; a topic image must be a `READY` asset of the same board (`ASSET_NOT_USABLE`,
+  checked through the `ASSET_DIRECTORY` port implemented by the Assets module).
 
 **Commands:** `ApplyMindMapOperations`, `SaveMindMapViewState`. **Queries:** `GetMindMapSnapshot`,
 `GetMindMapChanges`, `GetMindMapViewState`.
@@ -246,11 +253,14 @@ re-attachment), `createsCycle`, `sideFor`.
 **Events:** `MindMapOperationsAppliedEvent` (in-process, after commit; for the later live co-editing step — the
 journal `mind_map_operations` is the durable record).
 
-**Client side:** `@board/mindmap-engine` (pure TS) builds the tree, orders siblings, computes the layouts and
-implements structure edits and spatial navigation; the server stores only the tree and the layout setting.
+**Client side:** `@board/mindmap-engine` (pure TS) builds the tree, orders siblings, computes the layouts (five
+kinds, three line styles), resolves themes and topic styles (`resolveTopicStyle`, `branchIndexOf` for branch colours),
+searches topics (`searchTopics`: title, note and labels, ignoring case and diacritics) and implements structure edits
+and spatial navigation; the server stores the tree, the topic content and the map settings. Search unfolds folded
+branches locally only (never saved as view state) until the search closes, unless the user edits inside them.
 
-**Deferred (MM2–MM4):** notes, markers, labels, hyperlinks, images, styles, themes, `LOGIC_LEFT` / `TREE` layouts,
-relationships, boundaries, summaries, floating topics, export, copying content when a board is duplicated.
+**Deferred (MM3–MM4):** relationships, boundaries, summaries, floating topics, focus, zen mode, export, paste of
+indented text, copying content when a board is duplicated.
 
 ### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
 

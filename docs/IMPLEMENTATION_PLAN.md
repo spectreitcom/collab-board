@@ -265,8 +265,9 @@ klawiatury. Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, de
       `ORG_DOWN`), edytor z modelem klawiatury, edycja tytułów, przeciąganie (zmiana rodzica / kolejności), zwijanie,
       undo/redo, autozapis z kolejką offline w IndexedDB, widok konspektu, wpis w dashboardzie, role tylko do odczytu
       — plan `docs/superpowers/plans/2026-12-02-mind-maps-mm1-foundation.md`.
-- [ ] **MM2** Treść: notatki, markery, etykiety, hiperłącza, obrazy, style tematów, panel Format/Markery/Notatki,
-      wyszukiwanie, pozostałe układy (`LOGIC_LEFT`, `TREE`), motywy, kolorowanie gałęzi, style linii.
+- [x] **MM2** Treść: notatki, markery, etykiety, hiperłącza, obrazy, style tematów, panel Format/Markery/Notatki,
+      wyszukiwanie, pozostałe układy (`LOGIC_LEFT`, `TREE`), motywy, kolorowanie gałęzi, style linii — plan
+      `docs/superpowers/plans/2026-12-02-mind-maps-mm2-content.md`, decyzje w addendum ADR-020.
 - [ ] **MM3** Struktura: relacje, granice (boundaries), podsumowania (summaries), tematy swobodne.
 - [ ] **MM4** Widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego tekstu /
       list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.
@@ -303,5 +304,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 ## 4. Następny krok
 
 MVP ukończone (Fazy 1–6b), Faza 7 i z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki). Faza 8c
-(mapy myśli): MM1 gotowe — dalej **MM2** (treść tematów: notatki, markery, style, wyszukiwanie, pozostałe układy i
-motywy), potem MM3 i MM4. Po Fazie 8c: 8.2 (powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).
+(mapy myśli): MM1 i MM2 gotowe — dalej **MM3** (struktura: relacje, granice, podsumowania, tematy swobodne), potem
+MM4. Po Fazie 8c: 8.2 (powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).

@@ -28,7 +28,9 @@ export type MindMapAction =
   | { type: 'setPriority'; priority: number }
   | { type: 'openNote' }
   | { type: 'editLabels' }
-  | { type: 'editHyperlink' };
+  | { type: 'editHyperlink' }
+  /** Opens (or focuses) the search bar. */
+  | { type: 'search' };
 
 export interface MindMapKeyInput extends KeyInput {
   /** A topic title is being edited (the keys go to its textarea). */
@@ -93,10 +95,12 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   // Mod + L (address bar) and Mod + K (search bar in Firefox) are kept from the browser by `preventDefault`.
   if (!input.shiftKey && isLetter(input, 'l')) return { type: 'editLabels' };
   if (!input.shiftKey && isLetter(input, 'k')) return { type: 'editHyperlink' };
+  // The map is drawn on a canvas, so the browser's find cannot see its topics.
+  if (!input.shiftKey && isLetter(input, 'f')) return { type: 'search' };
   const priority = digitOf(input);
   if (priority !== null) return { type: 'setPriority', priority };
   // Not Mod + Shift + Backspace: on macOS that opens the browser's clear-history dialog.
-  return null; // copy, paste, find… stay with the browser
+  return null; // copy, paste… stay with the browser
 }
 
 /**
@@ -203,6 +207,7 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Mod + /', 'Fold / unfold the branch'],
       ['Mod + Alt + /', 'Unfold everything'],
       ['Mod + Shift + O', 'Switch between map and outline'],
+      ['Mod + F', 'Search titles, notes and labels (Enter / Shift + Enter: next / previous)'],
       ['Mod + Z', 'Undo'],
       ['Mod + Shift + Z', 'Redo'],
       ['?', 'Show shortcuts (when nothing is selected)'],

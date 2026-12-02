@@ -52,6 +52,11 @@ interface MindMapState {
   editing: { id: string; initialText?: string } | null;
   /** The user's folded topics (view state: never reported as a change, never undone). */
   collapsed: Set<string>;
+  /**
+   * Folded topics shown unfolded while the search is open (local only: never saved as view state). They fold again
+   * when the search closes (`endSearchReveal`), unless the user edited inside them (`keepSearchReveal`).
+   */
+  searchRevealed: Set<string>;
   view: MindMapView;
 
   start: (session: MindMapSession, snapshot: MindMapSnapshot, collapsed: Iterable<string>) => void;
@@ -63,6 +68,18 @@ interface MindMapState {
   stopEditing: () => void;
   toggleCollapsed: (id: string) => void;
   expandAll: () => void;
+  /** Unfolds the folded ancestors of `id` for the search (temporarily, see `searchRevealed`). */
+  revealForSearch: (id: string) => void;
+  /** The search closed: its unfolded branches fold again; selected topics inside them hand over to the folded topic. */
+  endSearchReveal: () => void;
+  /**
+   * The user edited `ids` (`previous`: their states before, for deleted topics): branches the search unfolded around
+   * them become real unfolds (saved as view state).
+   */
+  keepSearchReveal: (
+    ids: Iterable<string>,
+    previous?: Readonly<Record<string, MindMapTopic>>,
+  ) => void;
   /**
    * Changes content fields of several topics as one change (one undo step). `changes` may depend on the topic (e.g.
    * toggling a marker); topics whose content would not change are skipped.
@@ -161,7 +178,46 @@ function hasAncestor(
   return false;
 }
 
+/** Whether a topic is drawn folded: folded by the user and not unfolded by the search. */
+export function isFolded(
+  state: Pick<MindMapState, 'collapsed' | 'searchRevealed'>,
+  id: string,
+): boolean {
+  return state.collapsed.has(id) && !state.searchRevealed.has(id);
+}
+
+/** Ancestors of `id` among `topics` (topics missing there are looked up in `previous`), nearest first. */
+function ancestorsOf(
+  topics: Readonly<Record<string, MindMapTopic>>,
+  id: string,
+  previous: Readonly<Record<string, MindMapTopic>> = {},
+): string[] {
+  const parentOf = (topicId: string) => (topics[topicId] ?? previous[topicId])?.parentId ?? null;
+  const result: string[] = [];
+  const seen = new Set<string>([id]);
+  for (let current = parentOf(id); current !== null && !seen.has(current);) {
+    seen.add(current);
+    result.push(current);
+    current = parentOf(current);
+  }
+  return result;
+}
+
 type Draft = Pick<MindMapState, 'topics' | 'selection' | 'primary' | 'editing' | 'session'>;
+
+/** Selected (and edited) topics inside folded branches hand the selection over to the folded topic. */
+function selectFoldedInstead(state: Draft, folded: (id: string) => boolean): void {
+  const replacement = new Map<string, string>();
+  for (const id of state.selection) {
+    // The outermost folded ancestor is the one still drawn.
+    const hiddenBy = ancestorsOf(state.topics, id).filter(folded).at(-1);
+    if (hiddenBy) replacement.set(id, hiddenBy);
+  }
+  if (replacement.size === 0) return;
+  state.selection = [...new Set(state.selection.map((id) => replacement.get(id) ?? id))];
+  if (state.primary !== null) state.primary = replacement.get(state.primary) ?? state.primary;
+  if (state.editing && replacement.has(state.editing.id)) state.editing = null;
+}
 
 /** Keeps selection and editing on existing topics; an emptied selection falls back to the root. */
 function repairSelection(state: Draft): void {
@@ -204,6 +260,7 @@ export const useMindMapStore = create<MindMapState>()(
       primary: null,
       editing: null,
       collapsed: new Set<string>(),
+      searchRevealed: new Set<string>(),
       view: 'map',
 
       start: (session, snapshot, collapsed) =>
@@ -215,6 +272,7 @@ export const useMindMapStore = create<MindMapState>()(
           state.primary = state.selection[0] ?? null;
           state.editing = null;
           state.collapsed = new Set(collapsed);
+          state.searchRevealed = new Set();
           state.view = 'map';
         }),
 
@@ -306,11 +364,13 @@ export const useMindMapStore = create<MindMapState>()(
 
       toggleCollapsed: (id) =>
         set((state) => {
-          if (state.collapsed.has(id)) {
+          if (isFolded(state, id)) {
             state.collapsed.delete(id);
             return;
           }
-          state.collapsed.add(id);
+          // Folding a branch the search unfolded only ends that unfold (the user's fold is still there).
+          if (state.searchRevealed.has(id)) state.searchRevealed.delete(id);
+          else state.collapsed.add(id);
           // Selected topics that disappear in the fold hand the selection to the folded topic.
           const hidden = state.selection.filter((s) => hasAncestor(state.topics, s, id));
           if (hidden.length === 0) return;
@@ -324,7 +384,42 @@ export const useMindMapStore = create<MindMapState>()(
       expandAll: () =>
         set((state) => {
           state.collapsed.clear();
+          state.searchRevealed.clear();
         }),
+
+      revealForSearch: (id) => {
+        const folded = ancestorsOf(get().topics, id).filter((a) => isFolded(get(), a));
+        if (folded.length === 0) return;
+        set((state) => {
+          for (const ancestor of folded) state.searchRevealed.add(ancestor);
+        });
+      },
+
+      endSearchReveal: () => {
+        if (get().searchRevealed.size === 0) return;
+        set((state) => {
+          state.searchRevealed = new Set();
+          selectFoldedInstead(state, (id) => state.collapsed.has(id));
+        });
+      },
+
+      keepSearchReveal: (ids, previous = {}) => {
+        const { topics, searchRevealed } = get();
+        if (searchRevealed.size === 0) return;
+        const kept = new Set<string>();
+        for (const id of ids) {
+          for (const ancestor of ancestorsOf(topics, id, previous)) {
+            if (searchRevealed.has(ancestor)) kept.add(ancestor);
+          }
+        }
+        if (kept.size === 0) return;
+        set((state) => {
+          for (const id of kept) {
+            state.searchRevealed.delete(id);
+            state.collapsed.delete(id);
+          }
+        });
+      },
 
       updateTopics: (ids, changes) => {
         const previous = get().topics;
@@ -438,6 +533,7 @@ export const useMindMapStore = create<MindMapState>()(
           state.primary = null;
           state.editing = null;
           state.collapsed = new Set();
+          state.searchRevealed = new Set();
           state.view = 'map';
         }),
     };

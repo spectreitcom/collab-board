@@ -19,6 +19,7 @@ import {
 } from '@board/mindmap-engine';
 
 import {
+  isFolded,
   type MapSettingsChanges,
   type TopicContentChanges,
   useMindMapStore,
@@ -51,9 +52,8 @@ const layoutKind = (): MindMapLayoutKind => store().settings?.layout ?? 'MAP';
 
 /** Unfolds the folded ancestors of `id`, so a topic just created or moved is on screen. */
 function reveal(tree: MindMapTree, id: string): void {
-  const { collapsed, toggleCollapsed } = store();
   for (let current = parentOf(tree, id); current !== null; current = parentOf(tree, current)) {
-    if (collapsed.has(current)) toggleCollapsed(current);
+    if (isFolded(store(), current)) store().toggleCollapsed(current);
   }
 }
 
@@ -109,7 +109,7 @@ export function cancelEditingTopic(): void {
 export function toggleTopicCollapsed(id: string): void {
   const tree = structureTree();
   if (!tree || id === tree.rootId) return;
-  if (!store().collapsed.has(id) && childrenOf(tree, id).length === 0) return;
+  if (!isFolded(store(), id) && childrenOf(tree, id).length === 0) return;
   store().toggleCollapsed(id);
 }
 

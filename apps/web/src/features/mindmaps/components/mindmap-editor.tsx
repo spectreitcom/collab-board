@@ -16,6 +16,7 @@ import { type MindMapConflict, MindMapNotices } from './mindmap-notices';
 import { MindMapShortcutsDialog } from './mindmap-shortcuts-dialog';
 import { MindMapToolbar } from './mindmap-toolbar';
 import { OutlineView } from './outline-view';
+import { SearchBar } from './search-bar';
 import { SidePanel } from './side-panel/side-panel';
 
 export interface MindMapEditorProps {
@@ -35,6 +36,8 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
   const [conflict, setConflict] = useState<MindMapConflict | null>(null);
   const [persistWarning, setPersistWarning] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** Search bar: closed, or open with a focus request counter (Mod + F again focuses it). */
+  const [search, setSearch] = useState<number | null>(null);
   const ready = useMindMapStore((s) => s.session?.boardId === board.id);
   const view = useMindMapStore((s) => s.view);
   const panelOpen = useSidePanelStore((s) => s.open);
@@ -79,6 +82,7 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
       if (box) useMapViewportStore.getState().centre(box);
     },
     onHelp: () => setShortcutsOpen(true),
+    onSearch: () => setSearch((request) => (request ?? 0) + 1),
   });
 
   return (
@@ -87,6 +91,9 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
       <div className="flex flex-1 overflow-hidden">
         <div className="relative flex-1 overflow-hidden">
           {ready && map ? view === 'map' ? <MapView map={map} /> : <OutlineView map={map} /> : null}
+          {ready && map && search !== null ? (
+            <SearchBar map={map} focusRequest={search} onClose={() => setSearch(null)} />
+          ) : null}
           <MindMapNotices
             conflict={conflict}
             onDismissConflict={() => setConflict(null)}

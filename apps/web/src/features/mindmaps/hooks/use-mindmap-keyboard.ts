@@ -2,7 +2,7 @@ import type { NavigationDirection } from '@board/mindmap-engine';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { flushSync } from 'react-dom';
 
-import { isControlTarget, isMenuTarget } from '~/features/canvas/hooks/shortcuts';
+import { isControlTarget, isMenuTarget, isTypingTarget } from '~/features/canvas/hooks/shortcuts';
 
 import { redoMindMap, undoMindMap } from '../history/connect-mindmap-history';
 import {
@@ -29,6 +29,8 @@ export interface MindMapKeyboardOptions {
   onSelectRoot: (rootId: string) => void;
   /** `?` with nothing selected. */
   onHelp: () => void;
+  /** Mod + F: open or focus the search. */
+  onSearch: () => void;
 }
 
 /**
@@ -107,13 +109,17 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
       return edit(() => useSidePanelStore.getState().openPopover('labels'));
     case 'editHyperlink':
       return edit(() => useSidePanelStore.getState().openPopover('hyperlink'));
+    case 'search':
+      options.onSearch();
+      return true;
   }
 }
 
 /**
  * Window-level keyboard of the mind map editor while it is mounted (spec "Keyboard"). Keys typed into fields, menus
- * and dialogs, and keys on focused controls (buttons, links: Tab, Enter and Space keep their meaning) are left alone; the title textarea handles its own keys. Read-only maps ignore editing keys (the
- * commands refuse them) but keep navigation and folding.
+ * and dialogs, and keys on focused controls (buttons, links: Tab, Enter and Space keep their meaning — only Mod + F
+ * opens the search from them) are left alone; the title textarea handles its own keys. Read-only maps ignore editing
+ * keys (the commands refuse them) but keep navigation and folding.
  */
 export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
   const latest = useRef(options);
@@ -123,12 +129,18 @@ export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isControlTarget(event.target) || isMenuTarget(event.target)) {
-        return;
-      }
+      if (event.defaultPrevented || isMenuTarget(event.target)) return;
       if (event.target instanceof HTMLElement && event.target.closest('[role="dialog"]')) return;
       const store = useMindMapStore.getState();
       if (!store.session || store.editing) return;
+      if (isControlTarget(event.target)) {
+        // Mod + F also works from a focused button (toolbar, panel tabs); text fields keep the browser's find.
+        if (isTypingTarget(event.target)) return;
+        if (resolveMindMapShortcut(keyInputOf(event, false))?.type !== 'search') return;
+        event.preventDefault();
+        latest.current.onSearch();
+        return;
+      }
       if (event.key === '?' && store.selection.length === 0) {
         event.preventDefault();
         latest.current.onHelp();

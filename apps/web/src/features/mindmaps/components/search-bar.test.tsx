@@ -1,0 +1,181 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { computeMapLayout } from '../model/use-layout';
+import { useMapViewportStore } from '../stores/map-viewport-store';
+import { useMindMapStore } from '../stores/mindmap-store';
+import { BOARD, fakeCanvasContext, mindMapBoard, profile, snapshot, topic } from '../test-fixtures';
+import { MindMapEditor } from './mindmap-editor';
+
+vi.mock('../sync/connect-mindmap-sync', () => ({
+  connectMindMapSync: () => ({ sync: {}, disconnect: () => undefined }),
+}));
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, className }: { children: ReactNode; className?: string }) => (
+    <a href="/" className={className}>
+      {children}
+    </a>
+  ),
+}));
+
+const store = () => useMindMapStore.getState();
+
+/** Central → Alpha (folded, with Żółw, Second and Third), Beta (note mentions a turtle) and Gamma (labelled). */
+function renderEditor(options: { outline?: boolean } = {}) {
+  render(
+    <MindMapEditor
+      board={mindMapBoard}
+      user={profile}
+      snapshot={snapshot([
+        topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha' }),
+        topic('a1', 'a', 'a0', { title: 'Żółw' }),
+        topic('a2', 'a', 'a1', { title: 'Second' }),
+        topic('a3', 'a', 'a2', { title: 'Third' }),
+        topic('b', BOARD, 'a1', { side: 'RIGHT', title: 'Beta', note: 'Zolw facts' }),
+        topic('c', BOARD, 'a2', { side: 'LEFT', title: 'Gamma', labels: ['ŻÓŁW'] }),
+      ])}
+      viewState={{ collapsed: ['a'] }}
+    />,
+  );
+  if (options.outline) fireEvent.click(screen.getByRole('button', { name: 'Outline' }));
+}
+
+const openSearch = () =>
+  act(() => {
+    fireEvent.keyDown(window, { key: 'f', code: 'KeyF', ctrlKey: true });
+  });
+const field = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search topics' });
+const type = (text: string) => fireEvent.change(field(), { target: { value: text } });
+const pressInField = (key: string, init: KeyboardEventInit = {}) =>
+  act(() => {
+    fireEvent.keyDown(field(), { key, ...init });
+  });
+const row = (name: string) => screen.queryByRole('treeitem', { name });
+
+describe('SearchBar', () => {
+  beforeAll(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeCanvasContext);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(700);
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  afterEach(cleanup);
+
+  it('finds Żółw for "zolw" inside a folded branch, and folds it again on Escape', () => {
+    renderEditor({ outline: true });
+    expect(row('Żółw')).toBeNull();
+
+    openSearch();
+    expect(document.activeElement).toBe(field());
+    type('zolw');
+
+    expect(screen.getByText('1 / 3')).toBeTruthy();
+    expect(row('Żółw')?.getAttribute('aria-selected')).toBe('true');
+    expect(row('Alpha')?.getAttribute('aria-expanded')).toBe('true');
+    // Unfolded for the search only: the user's folding (saved as view state) is unchanged.
+    expect(store().collapsed).toEqual(new Set(['a']));
+
+    pressInField('Escape');
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(row('Żółw')).toBeNull();
+    expect(row('Alpha')?.getAttribute('aria-expanded')).toBe('false');
+    // The hit folded away: the selection goes to its folded ancestor.
+    expect(store().selection).toEqual(['a']);
+  });
+
+  it('goes to the next hit with Enter and the previous one with Shift + Enter, wrapping', () => {
+    renderEditor({ outline: true });
+    openSearch();
+    type('zolw');
+
+    pressInField('Enter');
+    expect(screen.getByText('2 / 3')).toBeTruthy();
+    expect(store().primary).toBe('b');
+    pressInField('Enter');
+    expect(store().primary).toBe('c');
+    pressInField('Enter');
+    expect(screen.getByText('1 / 3')).toBeTruthy();
+    expect(store().primary).toBe('a1');
+    pressInField('Enter', { shiftKey: true });
+    expect(screen.getByText('3 / 3')).toBeTruthy();
+    expect(store().primary).toBe('c');
+  });
+
+  it('shows 0 / 0 without matches and keeps the selection', () => {
+    renderEditor({ outline: true });
+    openSearch();
+    type('nothing here');
+    expect(screen.getByText('0 / 0')).toBeTruthy();
+    expect(store().selection).toEqual([BOARD]);
+  });
+
+  it('keeps a branch unfolded once the user edited inside it', () => {
+    renderEditor({ outline: true });
+    openSearch();
+    type('zolw');
+    act(() => store().rename('a1', 'Turtle'));
+
+    pressInField('Escape');
+    expect(row('Turtle')).toBeTruthy();
+    expect(store().collapsed.has('a')).toBe(false);
+  });
+
+  it('centres the map on the hit, where it is once the folding changed', () => {
+    const expectCentred = (id: string, collapsed: Set<string>) => {
+      const box = computeMapLayout(store().topics, BOARD, collapsed)!.layout.boxes.get(id)!;
+      const { viewport } = useMapViewportStore.getState();
+      expect(viewport.x).toBeCloseTo(500 - (box.x + box.width / 2) * viewport.zoom);
+      expect(viewport.y).toBeCloseTo(350 - (box.y + box.height / 2) * viewport.zoom);
+    };
+    renderEditor();
+    openSearch();
+    type('zolw');
+    expect(store().primary).toBe('a1');
+    expectCentred('a1', new Set());
+
+    // Alpha folds again when the search moves on: Beta is centred where it is drawn then.
+    pressInField('Enter');
+    expect(store().primary).toBe('b');
+    expectCentred('b', new Set(['a']));
+  });
+
+  it('opens from a focused button too, but not from a text field', () => {
+    renderEditor();
+    const button = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    button.focus();
+    act(() => {
+      fireEvent.keyDown(button, { key: 'f', code: 'KeyF', ctrlKey: true });
+    });
+    expect(document.activeElement).toBe(field());
+    pressInField('Escape');
+
+    const outside = document.createElement('input');
+    document.body.append(outside);
+    act(() => {
+      fireEvent.keyDown(outside, { key: 'f', code: 'KeyF', ctrlKey: true });
+    });
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    outside.remove();
+  });
+
+  it('focuses the open search again with Mod + F', () => {
+    renderEditor();
+    openSearch();
+    type('zolw');
+    act(() => (document.activeElement as HTMLElement).blur());
+    openSearch();
+    expect(document.activeElement).toBe(field());
+    expect(field().value).toBe('zolw');
+  });
+});

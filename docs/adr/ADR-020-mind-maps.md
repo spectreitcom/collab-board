@@ -77,3 +77,26 @@ from the start (roughly twice the initial work).
   across tab close.
 - The remaining XMind features (notes, markers, styles, relationships, boundaries, summaries, floating topics, export,
   focus mode) are delivered in parts MM2–MM4 of Phase 8c.
+
+## Addendum (2026-12-02): MM2 – content
+
+Decisions made while implementing topic content, recorded here rather than in a new ADR:
+
+- **Content lives on the topic row** (`note`, `markers`, `labels`, `hyperlink`, `image`, `style`) and the appearance on
+  `mind_maps` (`theme`, `branch_coloring`, `line_style`); `UPDATE_TOPIC` / `UPDATE_MAP` carry any subset of the
+  fields, and unchanged values bump no version. Topic images reference assets of the same board (ADR-013) through the
+  new `ASSET_DIRECTORY` port; anything else is `422 ASSET_NOT_USABLE`. Deleting an asset later leaves a dangling
+  reference, drawn as a broken-image placeholder.
+- **Notes are Markdown rendered with `react-markdown` 10.1.0** without raw HTML. Links are allowed only as absolute
+  `http:`, `https:` or `mailto:` URLs (no relative URLs — a note has no base path, and `//host` or `\host` forms must
+  not slip through); they open in a new tab with `noopener noreferrer`. **Markdown images are rendered as links, never
+  as `<img>`**, so a note cannot load remote content (tracking pixels); topic images cover embedded pictures.
+- **Shortcuts:** the note opens with **Mod + Shift + Enter** (not Mod + Shift + N, which Chrome, Firefox and Safari
+  reserve for a private window); Mod + 1…9 / 0 set or clear the priority marker, Mod + L edits labels, Mod + K the
+  hyperlink and Mod + F opens the editor's own search (the browser's find cannot see a canvas). The handlers call
+  `preventDefault`, so these keys skip the browser's own action wherever the browser lets a page override it.
+- **Search unfolds locally only.** Hits in folded branches are shown by unfolding their ancestors in a separate,
+  temporary set (`searchRevealed`), never saved as view state; closing the search folds them again, unless the user
+  edited inside such a branch — then it becomes a normal unfold (saved).
+- **Layouts and themes are computed on the client** (`@board/mindmap-engine`: `LOGIC_LEFT`, `TREE`, line styles,
+  five built-in themes, branch colouring); the server only validates and stores the setting values.

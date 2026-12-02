@@ -456,7 +456,9 @@ describe('MindMapSync', () => {
     const first = connect();
     server.latencyMs = 1_000;
     store().rename(A, 'Saved while closing');
-    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    // Fake time only (no `vi.waitFor`, whose real-time timeout made this flaky under load): past the save debounce.
+    await vi.advanceTimersByTimeAsync(500);
+    expect(server.apply).toHaveBeenCalledTimes(1);
     connections.splice(connections.indexOf(first), 1);
     first.disconnect();
     server.latencyMs = 0;
@@ -464,7 +466,9 @@ describe('MindMapSync', () => {
     // Opened again at once: the snapshot is older than the commit still in flight.
     connect();
     expect(store().topics[A]?.title).toBe(A);
-    await vi.waitFor(() => expect(store().topics[A]?.title).toBe('Saved while closing'));
+    // The commit in flight answers (1 s latency); the new editor then adopts and shows it.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store().topics[A]?.title).toBe('Saved while closing');
     expect(store().topics[A]?.version).toBe(2);
 
     store().rename(A, 'Next edit');
@@ -482,6 +486,9 @@ describe('MindMapSync', () => {
     expect(useSyncStore.getState().status).toBe('error');
     expect(store().topics[A]?.title).toBe('Kept');
     expect(sync.unsaved).toBe(true);
+    // The retry comes after 1 s of fake time (advanced explicitly: `vi.waitFor` steps it in 50 ms slices within a
+    // 1 s real-time timeout, which a loaded machine misses).
+    await vi.advanceTimersByTimeAsync(1_000);
     await vi.waitFor(() => expect(server.topics.get(A)?.title).toBe('Kept'));
     expect(server.sent[1]!.operationId).toBe(server.sent[0]!.operationId);
     expect(store().topics[A]?.title).toBe('Kept');
@@ -630,7 +637,9 @@ describe('offline queue', () => {
     connect(next);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(adoptable).not.toHaveBeenCalled();
-    await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+    // The slow request answers after the remaining ≈ 2 s of fake time.
+    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1));
     expect(slowClose).toHaveBeenCalled();
     expect(slowClose.mock.invocationCallOrder[0]!).toBeLessThan(
       adoptable.mock.invocationCallOrder[0]!,

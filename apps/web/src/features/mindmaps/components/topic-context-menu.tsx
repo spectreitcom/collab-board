@@ -28,7 +28,7 @@ import {
   structureTree,
   toggleTopicCollapsed,
 } from '../model/mindmap-commands';
-import { useMindMapStore } from '../stores/mindmap-store';
+import { isFolded, useMindMapStore } from '../stores/mindmap-store';
 
 /** Shortcut hint in the platform's notation (⌘ on Apple devices, Ctrl elsewhere). */
 const mod = (key: string) => (isMacPlatform() ? `⌘${key}` : `Ctrl+${key}`);
@@ -52,7 +52,7 @@ function MenuItems() {
   const primary = useMindMapStore((s) => s.primary);
   const selection = useMindMapStore((s) => s.selection);
   const canEdit = useMindMapStore((s) => s.session?.canEdit ?? false);
-  const collapsed = useMindMapStore((s) => (primary ? s.collapsed.has(primary) : false));
+  const collapsed = useMindMapStore((s) => (primary ? isFolded(s, primary) : false));
   const tree = structureTree();
   if (!primary || !tree?.nodes.has(primary)) {
     return <ContextMenuItem disabled>Select a topic first</ContextMenuItem>;

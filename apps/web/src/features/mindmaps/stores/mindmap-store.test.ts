@@ -3,7 +3,12 @@ import { addChild, removeTopicKeepChildren, removeTopics } from '@board/mindmap-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { BOARD, ids, SESSION, snapshot, topic, treeOf } from '../test-fixtures';
-import { type MindMapChange, subscribeMindMapChanges, useMindMapStore } from './mindmap-store';
+import {
+  isFolded,
+  type MindMapChange,
+  subscribeMindMapChanges,
+  useMindMapStore,
+} from './mindmap-store';
 
 const store = () => useMindMapStore.getState();
 
@@ -117,6 +122,45 @@ describe('useMindMapStore', () => {
     store().toggleCollapsed('a');
     expect(store().collapsed.has('a')).toBe(false);
     expect(changes).toEqual([]);
+  });
+
+  it('unfolds folded ancestors for the search only, and folds them again when it ends', () => {
+    store().toggleCollapsed('a');
+    store().toggleCollapsed('a1');
+    store().revealForSearch('a2');
+    expect(store().searchRevealed).toEqual(new Set(['a', 'a1']));
+    expect(isFolded(store(), 'a')).toBe(false);
+    expect(store().collapsed).toEqual(new Set(['a', 'a1', 'b']));
+    store().select(['a2'], 'a2');
+
+    store().endSearchReveal();
+    expect(store().searchRevealed.size).toBe(0);
+    expect(isFolded(store(), 'a')).toBe(true);
+    // The outermost folded ancestor is the one still drawn.
+    expect(store().selection).toEqual(['a']);
+    expect(changes).toEqual([]);
+  });
+
+  it('folding a branch the search unfolded ends that unfold; edits inside keep it', () => {
+    store().toggleCollapsed('a');
+    store().revealForSearch('a2');
+    store().toggleCollapsed('a');
+    expect(isFolded(store(), 'a')).toBe(true);
+    expect(store().collapsed.has('a')).toBe(true);
+
+    store().revealForSearch('a2');
+    store().keepSearchReveal(['a2']);
+    expect(store().searchRevealed.size).toBe(0);
+    expect(store().collapsed.has('a')).toBe(false);
+  });
+
+  it('keeps a search unfold when a topic inside it was deleted (looked up in the previous states)', () => {
+    store().toggleCollapsed('a');
+    store().revealForSearch('a1');
+    const previous = store().topics;
+    store().applyEdit(removeTopics(treeOf(store().topics), ['a1'], 'MAP'));
+    store().keepSearchReveal(['a1', 'a2'], previous);
+    expect(store().collapsed.has('a')).toBe(false);
   });
 
   it('applies server state without reporting it, dropping soft-deleted topics', () => {

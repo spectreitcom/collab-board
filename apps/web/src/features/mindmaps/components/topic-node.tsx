@@ -142,6 +142,7 @@ function MarkerGlyph({ id, x, y }: { id: MarkerId; x: number; y: number }) {
   }, [image]);
   return (
     <KonvaImage
+      name={`marker marker-${id}`}
       image={image}
       x={x}
       y={y}
@@ -156,7 +157,7 @@ function MarkerGlyph({ id, x, y }: { id: MarkerId; x: number; y: number }) {
 function TopicImage({ assetId, box }: { assetId: string; box: Box }) {
   const asset = useAssetImage(assetId);
   if (asset.status === 'ready') {
-    return <KonvaImage image={asset.image} {...box} listening={false} />;
+    return <KonvaImage name="topic-image" image={asset.image} {...box} listening={false} />;
   }
   const icon = Math.min(24, box.width, box.height);
   return (

@@ -176,7 +176,16 @@ export function computeMapLayout(
 export function useMapLayout(): MapLayout | null {
   const topics = useMindMapStore((s) => s.topics);
   const rootId = useMindMapStore((s) => s.session?.boardId ?? null);
-  const collapsed = useMindMapStore((s) => s.collapsed);
+  const userCollapsed = useMindMapStore((s) => s.collapsed);
+  const searchRevealed = useMindMapStore((s) => s.searchRevealed);
+  // Branches the search unfolded are drawn open.
+  const collapsed = useMemo(
+    () =>
+      searchRevealed.size === 0
+        ? userCollapsed
+        : new Set([...userCollapsed].filter((id) => !searchRevealed.has(id))),
+    [userCollapsed, searchRevealed],
+  );
   const layout = useMindMapStore((s) => s.settings?.layout ?? DEFAULT_APPEARANCE.layout);
   const theme = useMindMapStore((s) => s.settings?.theme ?? DEFAULT_APPEARANCE.theme);
   const branchColoring = useMindMapStore(

@@ -1104,8 +1104,9 @@ pozostałe układy i motywy.
 - Zależność: `react-markdown` **10.1.0** (web, wersja przypięta). Sprawdzone `npm view`: peer `react >=18`, `@types/react >=18`
   (mamy React 19.3.1), brak pola `engines` (Node 24 OK), czysty ESM (`type: module`) bez efektów ubocznych w DOM, więc
   działa w SSR TanStack Start (`ssr.noExternal` przy `vite build`). Surowy HTML jest wyłączony (domyślnie, bez
-  `rehype-raw`) — wyświetlany jako tekst; `urlTransform` dopuszcza tylko `http(s):`, `mailto:` i adresy względne; linki
-  mają `target="_blank" rel="noopener noreferrer"`.
+  `rehype-raw`) — wyświetlany jako tekst; `urlTransform` dopuszcza tylko absolutne `http(s):` i `mailto:` (po review
+  rundy 1 bez adresów względnych — decyzja kontrolera, ADR-020 addendum), obrazy Markdown są wyświetlane jako linki
+  (nigdy `<img>`); linki mają `target="_blank" rel="noopener noreferrer"`.
 - `@board/ui`: nowa zależność workspace `@board/contracts` (tylko typy `MarkerId`); `MarkerIcon`, `markerSvg`,
   `markerDataUrl`, `markerImage(id, size)` (cache, błąd poza przeglądarką zamiast użycia `Image` na poziomie modułu).
   Grafika markerów oryginalna (proste kształty SVG).
@@ -1155,3 +1156,55 @@ pozostałe układy i motywy.
   odrzucony obraz (`ASSET_NOT_USABLE`) daje komunikat „…this image can't be used on this map.”; link dłuższy niż 2048
   znaków po normalizacji jest odrzucany z komunikatem; obrazy wczytują się z efektu (nie z renderu), a ponowne pomiary po
   wczytaniu obrazów są łączone w jedną klatkę (`requestAnimationFrame`).
+
+## MM2 – Task 6: wyszukiwanie, E2E, dokumentacja — Faza 8c MM2 ukończona (2026-12-02)
+
+- Wyszukiwanie (`components/search-bar.tsx`): Mod+F otwiera pasek (ponowne Mod+F wraca do pola i zaznacza zapytanie),
+  `searchTopics` po tytule, notatce i etykietach (bez wielkości liter i znaków diakrytycznych, `zolw` → `Żółw`),
+  licznik `n / total`, Enter / Shift+Enter następne / poprzednie (z zawijaniem), Escape zamyka. Przejście do trafienia
+  zaznacza temat i centruje na nim mapę (gdy zwijanie się zmieniło — w następnym układzie, na nowej pozycji); w
+  konspekcie przewija do wiersza. Mod+F działa też z fokusem na przycisku (pasek narzędzi, zakładki panelu); w polach
+  tekstowych zostaje wyszukiwanie przeglądarki.
+- Rozwijanie na czas wyszukiwania: osobny zbiór `searchRevealed` w store (`revealForSearch`, `endSearchReveal`,
+  `keepSearchReveal`, `isFolded`) — nigdy nie trafia do view state (`collapsed` bez zmian). Rozwinięte są tylko
+  zwinięte przodki bieżącego trafienia; zamknięcie wyszukiwania zwija je z powrotem (zaznaczenie wewnątrz przechodzi na
+  zwinięty temat), chyba że użytkownik edytował coś w środku — wtedy rozwinięcie staje się zwykłym (zapisywanym).
+  Układ, komendy zwijania i menu kontekstowe używają `isFolded`.
+- Skrót Mod+F w oknie skrótów (sekcja „View and history”); komentarz resolvera nie mówi już, że „find” zostaje przy
+  przeglądarce.
+- Flaky test MM1 (`mindmap-sync.test.ts`, „a quick re-entry…”): przyczyną był `vi.waitFor`, który przy fake timerach
+  przesuwa czas o 50 ms na próbę w limicie 1 s czasu rzeczywistego — przy opóźnieniu serwera 1 s i obciążeniu maszyny
+  limit mijał. Teraz czas jest przesuwany jawnie (`advanceTimersByTimeAsync(500)` / `(1_000)`) i sprawdzany wprost. Ten
+  sam problem miały „a 403 that is not about board access…” (retry po 1 s — padł raz podczas tej pracy) i „a new
+  editor waits for every earlier editor…” (opóźnienie 3 s) — poprawione tak samo.
+- E2E stack (`e2e/stack/mindmap.spec.ts`): nowe testy „content shortcuts, a Markdown note and the theme are kept after
+  reload” (Mod+1 → marker priorytetu na mapie, Mod+L → popover etykiet, Mod+K → popover hiperłącza,
+  Mod+Shift+Enter → pole notatki z fokusem, notatka `**bold**` w podglądzie po przeładowaniu, motyw Dark po
+  przeładowaniu, Mod+F znajduje etykietę) i „an uploaded image is shown in the topic” (PNG z fixture, widoczny w temacie
+  także po przeładowaniu). Węzły Konva markerów i obrazu dostały nazwy (`marker marker-<id>`, `topic-image`) do
+  asercji.
+- Skróty w prawdziwej przeglądarce: Chromium (Playwright, headless, macOS → `ControlOrMeta` = ⌘) — Mod+1, Mod+L, Mod+K,
+  Mod+Shift+Enter i Mod+F docierają do strony i wykonują akcje edytora. Zastrzeżenie: Playwright wysyła klawisze przez
+  CDP prosto do renderera, więc nie sprawdza, czy interfejs Chrome przechwyciłby prawdziwe naciśnięcie (np. ⌘1 —
+  przełączenie karty) zanim trafi do strony; Firefox i Safari niesprawdzone.
+- Dokumentacja: `API.md` (pola treści `UPDATE_TOPIC` / `UPDATE_MAP`, domyślne wartości, `422 ASSET_NOT_USABLE`),
+  `DATABASE.md` (nowe kolumny `mind_map_topics` i `mind_maps`), `DOMAIN_MODEL.md` (treść tematu, wygląd mapy,
+  inwarianty, wyszukiwanie), addendum ADR-020 (decyzje MM2: linki w notatkach tylko absolutne http/https/mailto,
+  obrazy Markdown jako linki, skrót notatki Mod+Shift+Enter, Mod+F, rozwijanie tylko lokalne),
+  `IMPLEMENTATION_PLAN.md` (MM2 odhaczone, „Następny krok” → MM3).
+- Zależności MM2: `react-markdown` **10.1.0** (web, przypięta; szczegóły w Task 4). Brak innych nowych zależności.
+- Odstępstwa: ponad brief — `isFolded`/`searchRevealed` w store, nazwy węzłów Konva do E2E, poprawka dwóch kolejnych
+  testów z `vi.waitFor`. Pozostałe drobne (odłożone z review): snapshot read model nie zamienia `NULL` w
+  `markers`/`labels` na `[]` (kolumny nullable; API zawsze zapisuje tablice), `{fill:null}` vs `{}` w sprawdzaniu
+  no-op, wiszący obraz po usunięciu assetu (UI pokazuje placeholder), czas życia flagi `imageRejected`.
+- Zweryfikowano (uruchomione komendy):
+  - `pnpm format:check` — OK; `pnpm lint` — 14/14 OK; `pnpm typecheck` — 13/13 OK.
+  - `pnpm test --force` ×3 — za każdym razem wszystko zielone: api 243, web 332, mindmap-engine 230, canvas-engine 97,
+    contracts 72, api-client 15, ui 7, utils 6.
+  - `pnpm build` — 7/7 OK.
+  - `pnpm --filter @board/api test:integration` — 12 zestawów / 97 testów OK.
+  - Stack E2E (osobny projekt Compose `mm-e2e`, nginx na 8088, stack użytkownika nietknięty):
+    `E2E_BASE_URL=http://localhost:8088 pnpm exec playwright test --config playwright.stack.config.ts mindmap` — 8/8
+    OK (stack dev, serwer Vite); potem `docker compose -p mm-e2e … down -v`.
+
+**Następny krok:** MM3 — struktura: relacje, granice, podsumowania, tematy swobodne.
