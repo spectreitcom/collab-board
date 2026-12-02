@@ -7,8 +7,9 @@ import type {
 import { ApiError } from '@board/api-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { SyncStatus } from '~/lib/sync/sync-store';
+
 import { createElement } from '../model/element-model';
-import type { SyncStatus } from '../stores/sync-store';
 import { CanvasSync } from './canvas-sync';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';

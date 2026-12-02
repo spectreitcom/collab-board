@@ -29,6 +29,10 @@ export class FakeMindMapServer {
   readonly journal: CommittedMindMapOperation[] = [];
   readonly sent: MindMapOperationRequest[] = [];
   latencyMs = 0;
+  /** Maximum live topics (422 TOPIC_LIMIT_EXCEEDED beyond it). */
+  topicLimit = Number.POSITIVE_INFINITY;
+  /** A title the server rejects (400 VALIDATION_FAILED). */
+  rejectTitle: string | null = null;
   readonly failures: unknown[] = [];
   private readonly done = new Map<string, MindMapOperationResult>();
 
@@ -113,7 +117,17 @@ export class FakeMindMapServer {
           settings = { layout: op.payload.changes.layout, version: this.settings.version + 1 };
         continue;
       }
+      const title =
+        op.type === 'ADD_TOPIC'
+          ? op.payload.title
+          : op.type === 'UPDATE_TOPIC'
+            ? op.payload.changes.title
+            : undefined;
+      if (title !== undefined && title === this.rejectTitle)
+        throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid title', [], undefined, undefined, {});
       if (op.type === 'ADD_TOPIC') {
+        if (working.has(op.topicId))
+          throw new ApiError(409, 'CONFLICT', 'Topic exists', [], undefined, 'TOPIC_EXISTS', {});
         const { parentId, orderKey, side, title } = op.payload;
         put({
           id: op.topicId,
@@ -175,6 +189,17 @@ export class FakeMindMapServer {
       throw new ApiError(409, 'VERSION_CONFLICT', body.message, [], undefined, body.reason, body);
     }
 
+    const live = [...working.values()].filter((t) => t.deletedAt === null).length;
+    if (live > this.topicLimit)
+      throw new ApiError(
+        422,
+        'VALIDATION_FAILED',
+        'Too many topics',
+        [],
+        undefined,
+        'TOPIC_LIMIT_EXCEEDED',
+        {},
+      );
     for (const topic of changed.values()) this.topics.set(topic.id, topic);
     if (settings) this.settings = settings;
     this.revision += 1;

@@ -15,7 +15,7 @@ export {
 export { type MediaTask, useMediaStore } from './media-store';
 export { useSelectionStore } from './selection-store';
 export { GRID_SIZE, useSnapStore } from './snap-store';
-export { type SyncStatus, useSyncStore } from './sync-store';
+export { type SyncStatus, useSyncStore } from '~/lib/sync/sync-store';
 export {
   editingElementId,
   editingLabel,

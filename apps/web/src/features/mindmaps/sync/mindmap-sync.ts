@@ -9,26 +9,31 @@ import type {
 } from '@board/contracts';
 import { ApiError, type MindMapsApi, mindMapConflictsOf } from '@board/api-client';
 
-import type { SyncStatus } from '~/features/canvas/stores/sync-store';
+import { isRetryable, retryDelay } from '~/lib/sync/retry';
+import type { SyncStatus } from '~/lib/sync/sync-store';
 
+import { ConfirmedState, type EditorUpdate } from './confirmed-state';
+import { MindMapAdoption, topicIdsOf } from './mindmap-adoption';
 import type { MindMapQueue, QueueEntry } from './offline-queue';
+import { QueuePersister, type UnsavedWork } from './queue-persister';
+import {
+  findServerState,
+  halves,
+  isBoardRejection,
+  rejectedTitle,
+  requestedParent,
+} from './rejections';
 import { diffTopic } from './topic-diff';
 
 /** Batches stay well below the API limit (200 operations). */
 const MAX_BATCH_OPERATIONS = 100;
-const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
-/** Local changes are written to the offline queue after this quiet period. */
-const PERSIST_DEBOUNCE_MS = 100;
 
 export const CONFLICT_MESSAGE = 'This map was changed by someone else.';
+export const REJECTED_MESSAGE = 'Some changes could not be saved.';
 export const ACCESS_LOST_MESSAGE =
   'Unsaved changes to this map could not be saved because you no longer have access.';
-
-export function adoptionMessage(count: number): string {
-  return count === 1
-    ? '1 unsaved change from your last session is being saved'
-    : `${count} unsaved changes from your last session are being saved`;
-}
+export const PERSIST_FAILED_MESSAGE =
+  'Unsaved changes cannot be kept on this device: they are lost if this tab closes before they are saved.';
 
 export type MindMapSyncApi = Pick<MindMapsApi, 'apply' | 'changes'>;
 /** A change committed on the server (by anyone): the resulting topic states and settings. */
@@ -58,7 +63,10 @@ export interface MindMapSyncOptions {
     settings: MindMapSettings | undefined,
   ): void;
   onStatus(status: SyncStatus, message: string | null): void;
-  /** A batch was rejected because others changed the same topics; `lostText` holds the dropped titles. */
+  /**
+   * Local changes were dropped: others changed the same topics (`CONFLICT_MESSAGE`) or the server rejected them
+   * (`REJECTED_MESSAGE`). `lostText` holds the user's dropped titles, so they can be copied.
+   */
   onConflict(message: string, lostText?: string): void;
   onRevision?(revision: string): void;
   /** Quiet period after the last change before saving (autosave). */
@@ -76,28 +84,9 @@ interface PendingBatch {
   adopted: QueueEntry | null;
 }
 
-function isRetryable(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  return (
-    error.code === 'NETWORK_ERROR' ||
-    error.code === 'UNKNOWN_ERROR' ||
-    error.code === 'INVALID_RESPONSE' ||
-    error.code === 'UNAUTHENTICATED' ||
-    error.code === 'RATE_LIMITED' ||
-    error.status >= 500
-  );
-}
-
-const isAccessLost = (error: unknown) =>
-  error instanceof ApiError && (error.status === 403 || error.status === 404);
-
 function newer(a: string, b: string): string {
   return BigInt(a) >= BigInt(b) ? a : b;
 }
-
-const topicIdsOf = (operations: readonly MindMapOperation[]): string[] => [
-  ...new Set(operations.flatMap((op) => (op.type === 'UPDATE_MAP' ? [] : [op.topicId]))),
-];
 
 const isTopic = (value: MindMapConflict['current']): value is MindMapTopic =>
   value !== null && 'title' in value;
@@ -105,36 +94,31 @@ const isTopic = (value: MindMapConflict['current']): value is MindMapTopic =>
 /**
  * Persists local mind map edits as operation batches (spec "Saving model in the editor"), mirroring `CanvasSync`:
  * the editor reports changed topic ids; after a quiet period the difference between the server-confirmed state and
- * the local state becomes one batch, sent one batch at a time. A batch failing for transient reasons is re-sent
- * unchanged (same operation id). A version conflict takes the server state of the conflicting topics, drops the
- * local change to them (reported through `onConflict`) and re-sends the rest. A commit that skips revisions pulls the
- * missed changes. Unsaved work is mirrored to the offline queue; queues of earlier sessions are adopted (`adopt`).
+ * the local state becomes one batch, sent one batch at a time.
+ * - A batch failing for transient reasons is re-sent unchanged (same operation id).
+ * - A version conflict takes the server state of the conflicting topics, drops the local change to them (reported
+ *   through `onConflict`) and re-sends the rest.
+ * - A batch the server rejects for one of its operations is re-sent in halves until the rejected operations are
+ *   isolated: everything else is saved, only those are dropped (and reported).
+ * - A commit that skips revisions pulls the missed changes.
+ * Unsaved work is mirrored to the offline queue (`QueuePersister`); queues of earlier sessions are adopted
+ * (`MindMapAdoption`).
  */
 export class MindMapSync {
-  private readonly confirmed = new Map<string, MindMapTopic>();
-  private confirmedSettings: MindMapSettings;
-  /** Last server state of deleted topics, so undo/redo can restore them. */
-  private readonly tombstones = new Map<string, MindMapTopic>();
+  private readonly server: ConfirmedState;
   private readonly dirty = new Set<string>();
   private settingsDirty = false;
-  /** Newer server states of topics with unsent or in-flight local changes (applied once those settle). */
-  private readonly stash = new Map<string, MindMapTopic>();
-  private settingsStash: MindMapSettings | null = null;
-  /**
-   * Expected versions of adopted changes: the version the user edited in the previous session, so that changes made
-   * by others since are reported as conflicts instead of being overwritten.
-   */
-  private readonly editedVersions = new Map<string, number>();
-  private editedSettingsVersion: number | null = null;
-  /** Adopted queues still to send (their `inFlight` first), in order. */
-  private readonly adopted: { entry: QueueEntry; request: MindMapOperationRequest | null }[] = [];
-  private adoptionNotice: string | null = null;
+  /** Prepared batches sent before new local changes: halves of rejected batches, rests of adopted ones. */
+  private readonly pieces: PendingBatch[] = [];
+  /** Titles of dropped (rejected) changes, reported when the run ends. */
+  private readonly rejected: string[] = [];
+  private readonly adoption: MindMapAdoption;
+  private readonly persister: QueuePersister;
   private revision: string;
   private pending: PendingBatch | null = null;
   private running: Promise<void> | null = null;
   private pulling: Promise<void> | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  private persistTimer: ReturnType<typeof setTimeout> | null = null;
   private firstChangeAt: number | null = null;
   private retryAttempt = 0;
   private notice: { status: SyncStatus; message: string } | null = null;
@@ -146,12 +130,27 @@ export class MindMapSync {
 
   constructor(private readonly options: MindMapSyncOptions) {
     this.revision = options.revision;
-    for (const topic of options.confirmed.topics) this.confirmed.set(topic.id, topic);
-    this.confirmedSettings = options.confirmed.settings;
+    this.server = new ConfirmedState(options.confirmed.topics, options.confirmed.settings);
+    const { boardId, userId, clientId } = options;
+    this.persister = new QueuePersister({
+      queue: options.queue,
+      key: { boardId, userId, clientId },
+      work: () => this.unsavedWork(),
+      topics: () => this.currentTopics(),
+      settings: () => this.currentSettings(),
+      onFailure: () => this.status('error', PERSIST_FAILED_MESSAGE),
+    });
+    this.adoption = new MindMapAdoption({
+      confirmed: (id) => this.server.get(id),
+      confirmedSettings: () => this.server.settings,
+      restoreLocal: (states, settings) => options.restoreLocal(states, settings),
+      persist: () => this.persister.now(),
+      remove: (entry) => this.persister.remove(entry),
+    });
   }
 
   get unsaved(): boolean {
-    return this.hasLocalWork() || this.adopted.length > 0;
+    return this.unsavedWork() !== null || this.adoption.active || this.pieces.length > 0;
   }
 
   get baseRevision(): string {
@@ -163,9 +162,9 @@ export class MindMapSync {
     if (this.frozen) return;
     for (const id of ids) this.dirty.add(id);
     if (settings) this.settingsDirty = true;
-    this.status('saving', this.adoptionNotice);
+    this.status('saving', this.adoption.notice);
     this.schedule();
-    this.schedulePersist();
+    this.persister.schedule();
   }
 
   /**
@@ -174,26 +173,7 @@ export class MindMapSync {
    * conflict instead of the change silently overwriting the other user's. Older states are ignored.
    */
   applyRemote(changes: readonly RemoteMindMapChange[]): void {
-    const busy = this.busyIds();
-    const out: MindMapTopic[] = [];
-    let settings: MindMapSettings | undefined;
-    for (const change of changes) {
-      for (const topic of change.topics) {
-        if (!this.isNewer(topic)) continue;
-        if (busy.has(topic.id)) this.stash.set(topic.id, topic);
-        else this.accept(topic, out);
-      }
-      const remote = change.settings;
-      if (!remote || remote.version <= (this.settingsStash ?? this.confirmedSettings).version)
-        continue;
-      if (this.settingsBusy()) {
-        this.settingsStash = remote;
-      } else {
-        this.confirmedSettings = remote;
-        settings = remote;
-      }
-    }
-    this.applyToEditor(out, settings);
+    this.applyToEditor(this.server.receive(changes, this.busyIds(), this.settingsBusy()));
   }
 
   /** Fetches the changes committed after the current revision (the window regained focus, a revision gap). */
@@ -210,16 +190,8 @@ export class MindMapSync {
    */
   adopt(entries: readonly QueueEntry[]): Promise<void> {
     if (entries.length === 0 || this.stopped) return Promise.resolve();
-    let count = 0;
-    for (const entry of entries) {
-      this.adopted.push({ entry, request: entry.inFlight });
-      count +=
-        (entry.inFlight?.operations.length ?? 0) +
-        Object.keys(entry.dirty).length +
-        (entry.settings ? 1 : 0);
-    }
-    this.adoptionNotice = adoptionMessage(count);
-    this.status('saving', this.adoptionNotice);
+    this.adoption.add(entries);
+    this.status('saving', this.adoption.notice);
     return this.flush();
   }
 
@@ -229,19 +201,15 @@ export class MindMapSync {
     this.clearTimer();
     this.running ??= this.run().finally(() => {
       this.running = null;
+      // Changes reported while the run was finishing (its last queue write) are sent by the next run.
+      if (!this.stopped && !this.timer && this.unsaved) this.schedule();
     });
     return this.running;
   }
 
   /** Writes the unsaved work to the offline queue now (removes the queue when everything is saved). */
   persist(): Promise<void> {
-    if (this.persistTimer) clearTimeout(this.persistTimer);
-    this.persistTimer = null;
-    const queue = this.options.queue;
-    if (!queue) return Promise.resolve();
-    const key = this.queueKey();
-    const write = this.hasLocalWork() ? queue.save(this.queueEntry()) : queue.remove(key);
-    return write.catch(() => undefined);
+    return this.persister.now();
   }
 
   /**
@@ -253,11 +221,19 @@ export class MindMapSync {
     await this.flush();
     this.stopped = true;
     this.clearTimer();
-    await this.persist();
+    await this.persister.now();
   }
 
-  private hasLocalWork(): boolean {
-    return this.dirty.size > 0 || this.settingsDirty || this.pending !== null;
+  /**
+   * This tab's unsaved work: the batch being sent, local changes, and prepared pieces of its own batches (adopted
+   * entries stay in their own queues until they are done).
+   */
+  private unsavedWork(): UnsavedWork | null {
+    const waiting = this.pieces.filter((piece) => !piece.adopted);
+    const dirty = new Set([...this.dirty, ...waiting.flatMap((piece) => piece.ids)]);
+    const settings = this.settingsDirty || waiting.some((piece) => piece.settings);
+    if (!this.pending && dirty.size === 0 && !settings) return null;
+    return { inFlight: this.pending?.request ?? null, dirty, settings };
   }
 
   private schedule(): void {
@@ -274,15 +250,6 @@ export class MindMapSync {
     }, delay);
   }
 
-  private schedulePersist(): void {
-    if (!this.options.queue) return;
-    if (this.persistTimer) clearTimeout(this.persistTimer);
-    this.persistTimer = setTimeout(() => {
-      this.persistTimer = null;
-      void this.persist();
-    }, PERSIST_DEBOUNCE_MS);
-  }
-
   private clearTimer(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
@@ -292,34 +259,43 @@ export class MindMapSync {
     this.firstChangeAt = null;
     for (;;) {
       if (!this.pending) {
-        const next = this.adopted.shift();
-        if (next && !next.request) {
-          await this.finishAdoption(next.entry);
+        const piece = this.pieces.shift();
+        const entry = piece ? undefined : this.adoption.next();
+        if (entry && !entry.inFlight) {
+          await this.adoption.finish(entry, this.frozen !== null);
           continue;
         }
-        this.pending = next?.request
-          ? {
-              request: next.request,
-              ids: topicIdsOf(next.request.operations),
-              settings: next.request.operations.some((op) => op.type === 'UPDATE_MAP'),
-              adopted: next.entry,
-            }
-          : this.nextBatch();
+        this.pending =
+          piece ??
+          (entry?.inFlight
+            ? this.batchOf(entry.inFlight.operations, entry, entry.inFlight)
+            : null) ??
+          this.nextBatch();
         if (!this.pending) break;
         // Durable before it is sent: a closed tab re-sends it with the same operation id.
-        await this.persist();
+        await this.persister.now();
       }
-      this.status(this.retryAttempt > 0 ? 'retrying' : 'saving', this.adoptionNotice);
-      const sent = await this.send(this.pending);
+      const batch = this.pending;
+      this.status(this.retryAttempt > 0 ? 'retrying' : 'saving', this.adoption.notice);
+      const done = await this.send(batch);
       this.releaseStash();
-      if (!sent) return;
+      if (!done) return;
+      const entry = batch.adopted;
+      if (entry && this.adoption.isOpen(entry) && !this.pieces.some((p) => p.adopted === entry))
+        await this.adoption.finish(entry, this.frozen !== null);
     }
     this.releaseStash();
-    this.adoptionNotice = null;
+    this.adoption.settle();
+    if (this.rejected.length > 0) {
+      const lost = this.rejected.splice(0).filter((title) => title.length > 0);
+      this.notice = { status: 'error', message: REJECTED_MESSAGE };
+      if (!this.frozen)
+        this.options.onConflict(REJECTED_MESSAGE, lost.length > 0 ? lost.join('\n') : undefined);
+    }
     const notice = this.notice;
     this.notice = null;
     this.status(notice?.status ?? 'saved', notice?.message ?? null);
-    await this.persist();
+    await this.persister.now();
   }
 
   private currentTopics(): Readonly<Record<string, MindMapTopic>> {
@@ -328,6 +304,26 @@ export class MindMapSync {
 
   private currentSettings(): MindMapSettings | null {
     return this.frozen ? this.frozen.settings : this.options.settings();
+  }
+
+  /** A prepared batch of `operations` (a fresh operation id unless `request` is re-sent unchanged). */
+  private batchOf(
+    operations: MindMapOperation[],
+    adopted: QueueEntry | null,
+    request?: MindMapOperationRequest,
+  ): PendingBatch {
+    return {
+      ids: topicIdsOf(operations),
+      settings: operations.some((op) => op.type === 'UPDATE_MAP'),
+      adopted,
+      request: request ?? {
+        operationId: crypto.randomUUID(),
+        boardId: this.options.boardId,
+        clientId: this.options.clientId,
+        baseRevision: this.revision,
+        operations,
+      },
+    };
   }
 
   private nextBatch(): PendingBatch | null {
@@ -345,61 +341,45 @@ export class MindMapSync {
     const rank = (id: string) => (current[id] ? depth(id) : Number.MAX_SAFE_INTEGER);
     const ids = [...this.dirty].sort((a, b) => rank(a) - rank(b));
     // Only the topmost deletion is sent: the server deletes the subtree and reports it in the result.
-    const removed = new Set(ids.filter((id) => !current[id] && this.confirmed.has(id)));
+    const removed = new Set(ids.filter((id) => !current[id] && this.server.get(id)));
     const implied = (id: string) => {
-      const base = this.confirmed.get(id);
+      const base = this.server.get(id);
       return !!base && !current[id] && base.parentId !== null && removed.has(base.parentId);
     };
 
     const operations: MindMapOperation[] = [];
-    const batchIds: string[] = [];
     for (const id of ids) {
       if (implied(id)) continue;
-      const confirmed = this.confirmed.get(id);
-      const edited = this.editedVersions.get(id);
-      const base =
-        confirmed && edited !== undefined ? { ...confirmed, version: edited } : confirmed;
-      const diff = diffTopic(base, current[id], this.tombstones.get(id));
+      const confirmed = this.server.get(id);
+      const base = confirmed && {
+        ...confirmed,
+        version: this.adoption.expectedVersion(id, confirmed.version),
+      };
+      const diff = diffTopic(base, current[id], this.server.tombstone(id));
       if (!diff) {
         this.dirty.delete(id);
-        this.editedVersions.delete(id);
+        this.adoption.forget(id);
         continue;
       }
       if (operations.length >= MAX_BATCH_OPERATIONS) break;
       operations.push(diff.operation);
-      batchIds.push(id);
       if (!diff.partial) this.dirty.delete(id);
     }
 
-    let settings = false;
     const local = this.currentSettings();
     if (this.settingsDirty && operations.length < MAX_BATCH_OPERATIONS) {
       this.settingsDirty = false;
-      if (local && local.layout !== this.confirmedSettings.layout) {
+      if (local && local.layout !== this.server.settings.layout) {
         operations.push({
           type: 'UPDATE_MAP',
-          expectedVersion: this.editedSettingsVersion ?? this.confirmedSettings.version,
+          expectedVersion: this.adoption.expectedSettingsVersion(this.server.settings.version),
           payload: { changes: { layout: local.layout } },
         });
-        settings = true;
       } else {
-        this.editedSettingsVersion = null;
+        this.adoption.forgetSettings();
       }
     }
-
-    if (operations.length === 0) return null;
-    return {
-      ids: batchIds,
-      settings,
-      adopted: null,
-      request: {
-        operationId: crypto.randomUUID(),
-        boardId: this.options.boardId,
-        clientId: this.options.clientId,
-        baseRevision: this.revision,
-        operations,
-      },
-    };
+    return operations.length > 0 ? this.batchOf(operations, null) : null;
   }
 
   /** Returns false when sending must stop until a retry. */
@@ -426,42 +406,85 @@ export class MindMapSync {
       return true;
     }
     if (isRetryable(error)) {
-      const delay = RETRY_DELAYS_MS[Math.min(this.retryAttempt, RETRY_DELAYS_MS.length - 1)]!;
       this.retryAttempt += 1;
       this.status('retrying', 'Connection problem — retrying…');
       this.clearTimer();
       if (!this.stopped) {
-        this.timer = setTimeout(() => {
-          this.timer = null;
-          void this.flush();
-        }, delay);
+        this.timer = setTimeout(
+          () => {
+            this.timer = null;
+            void this.flush();
+          },
+          retryDelay(this.retryAttempt - 1),
+        );
       }
       return false;
     }
     this.pending = null;
     this.retryAttempt = 0;
-    if (batch.adopted && isAccessLost(error)) {
-      // Lost access: this queue and the other adopted ones cannot be saved.
-      this.notice = { status: 'error', message: ACCESS_LOST_MESSAGE };
-      for (const entry of [batch.adopted, ...this.adopted.splice(0).map((a) => a.entry)])
-        await this.removeQueue(entry);
+    if (isBoardRejection(error)) {
+      if (batch.adopted) {
+        // Lost access: no adopted queue can be saved.
+        this.notice = { status: 'error', message: ACCESS_LOST_MESSAGE };
+        await this.adoption.discardAll();
+        this.pieces.splice(0, this.pieces.length, ...this.pieces.filter((p) => !p.adopted));
+      } else {
+        this.revert(batch.ids, batch.settings);
+        const message = error instanceof Error ? error.message : 'unknown error';
+        this.notice = {
+          status: 'error',
+          message: `Some changes could not be saved and were undone: ${message}`,
+        };
+      }
       return true;
     }
-    const message = error instanceof Error ? error.message : 'unknown error';
-    if (batch.adopted) {
-      this.notice = {
-        status: 'error',
-        message: `Some unsaved changes could not be saved: ${message}`,
-      };
-      await this.finishAdoption(batch.adopted);
+    // One of the operations was rejected: send the batch in halves until it is isolated (order is kept).
+    const operations = batch.request.operations;
+    if (operations.length > 1) {
+      this.pieces.unshift(...halves(operations).map((half) => this.batchOf(half, batch.adopted)));
       return true;
     }
-    this.revert(batch);
-    this.notice = {
-      status: 'error',
-      message: `Some changes could not be saved and were undone: ${message}`,
-    };
+    const [operation] = operations;
+    if (
+      operation?.type === 'ADD_TOPIC' &&
+      error instanceof ApiError &&
+      error.reason === 'TOPIC_EXISTS' &&
+      (await this.recoverExisting(batch, operation))
+    )
+      return true;
+    if (operation) this.reject(batch, operation);
     return true;
+  }
+
+  /**
+   * An added topic already exists on the server (e.g. an adopted topic that was saved, or deleted by someone else,
+   * meanwhile): learn its server state from the journal, so that the next batch restores or updates it instead.
+   */
+  private async recoverExisting(
+    batch: PendingBatch,
+    operation: Extract<MindMapOperation, { type: 'ADD_TOPIC' }>,
+  ): Promise<boolean> {
+    const state = await findServerState(this.options.api, this.options.boardId, operation.topicId);
+    if (!state) return false;
+    this.server.remember(state);
+    this.server.unstash(state.id);
+    if (batch.adopted) {
+      // The editor does not hold the adopted topic yet.
+      const { parentId, orderKey, side, title } = operation.payload;
+      const local = { ...state, parentId, orderKey, side, title, deletedAt: null };
+      if (!this.frozen) this.options.restoreLocal(new Map([[state.id, local]]), undefined);
+    } else {
+      this.dirty.add(state.id);
+    }
+    return true;
+  }
+
+  /** Drops an operation the server rejected on its own; its title is reported when the run ends. */
+  private reject(batch: PendingBatch, operation: MindMapOperation): void {
+    const id = operation.type === 'UPDATE_MAP' ? null : operation.topicId;
+    this.rejected.push(rejectedTitle(operation, id ? this.currentTopics()[id] : undefined));
+    if (id) this.adoption.forget(id);
+    if (!batch.adopted) this.revert(id ? [id] : [], id === null);
   }
 
   private async commit(batch: PendingBatch, result: MindMapOperationResult): Promise<void> {
@@ -471,19 +494,19 @@ export class MindMapSync {
     const authoritative: MindMapTopic[] = [];
     const acknowledged: MindMapTopic[] = [];
     for (const topic of result.topics) {
-      const known = this.confirmed.get(topic.id) ?? this.tombstones.get(topic.id);
+      const known = this.server.known(topic.id);
       // A duplicate (re-sent batch) reports states that may be older than the snapshot loaded since.
       if (known && known.version > topic.version) continue;
-      this.remember(topic);
+      this.server.remember(topic);
       // Topics edited again while the batch was in flight keep the local content.
       (this.dirty.has(topic.id) ? acknowledged : authoritative).push(topic);
     }
-    for (const id of batch.ids) this.editedVersions.delete(id);
+    for (const id of batch.ids) this.adoption.forget(id);
     let settingsAuthoritative: MindMapSettings | undefined;
     let settingsAcknowledged: MindMapSettings | undefined;
-    if (batch.settings) this.editedSettingsVersion = null;
-    if (result.settings && result.settings.version >= this.confirmedSettings.version) {
-      this.confirmedSettings = result.settings;
+    if (batch.settings) this.adoption.forgetSettings();
+    if (result.settings && result.settings.version >= this.server.settings.version) {
+      this.server.settings = result.settings;
       if (this.settingsDirty) settingsAcknowledged = result.settings;
       else settingsAuthoritative = result.settings;
     }
@@ -492,8 +515,8 @@ export class MindMapSync {
         this.options.applyAuthoritative(authoritative, settingsAuthoritative);
       if (acknowledged.length > 0 || settingsAcknowledged)
         this.options.acknowledge(acknowledged, settingsAcknowledged);
+      this.applyResolutions(batch, result);
     }
-    if (batch.adopted) await this.finishAdoption(batch.adopted);
     if (gap) {
       await this.pulling;
       await this.pull();
@@ -502,107 +525,107 @@ export class MindMapSync {
     if (!this.frozen) this.options.onRevision?.(this.revision);
   }
 
+  /**
+   * The server placed topics elsewhere than asked (parent deleted → re-attached, move would create a cycle →
+   * rejected). Topics edited again in flight only had their metadata acknowledged: take the server placement too,
+   * unless the user moved them again meanwhile.
+   */
+  private applyResolutions(batch: PendingBatch, result: MindMapOperationResult): void {
+    const current = this.currentTopics();
+    const placed: MindMapTopic[] = [];
+    for (const { topicId } of result.resolutions) {
+      const server = this.server.get(topicId);
+      const local = current[topicId];
+      if (!server || !local || !this.dirty.has(topicId)) continue;
+      const requested = requestedParent(batch.request.operations, topicId);
+      if (requested !== undefined && local.parentId !== requested) continue;
+      const { parentId, orderKey, side, version, updatedBy, updatedAt } = server;
+      placed.push({ ...local, parentId, orderKey, side, version, updatedBy, updatedAt });
+    }
+    if (placed.length > 0) this.options.applyAuthoritative(placed);
+  }
+
   /** Takes the server state of conflicting targets, drops the local change to them and re-sends the rest. */
   private resolveConflicts(batch: PendingBatch, conflicts: readonly MindMapConflict[]): void {
     const conflicting = new Set(conflicts.filter((c) => c.target === 'TOPIC').map((c) => c.id));
     const map = conflicts.find((c) => c.target === 'MAP');
-    const lost = batch.request.operations.flatMap((op) =>
-      op.type === 'UPDATE_TOPIC' &&
-      conflicting.has(op.topicId) &&
-      op.payload.changes.title !== undefined
-        ? [op.payload.changes.title]
-        : [],
-    );
+    const current = this.currentTopics();
+    const lost: string[] = [];
 
     const out: MindMapTopic[] = [];
     const now = new Date().toISOString();
-    for (const { target, id, current } of conflicts) {
+    for (const { target, id, current: server } of conflicts) {
       if (target !== 'TOPIC') continue;
+      const mine = this.lostTitle(batch, id, current[id]);
+      if (mine !== undefined && mine !== (isTopic(server) ? server.title : undefined))
+        lost.push(mine);
       this.dirty.delete(id);
-      this.editedVersions.delete(id);
-      this.stash.delete(id);
-      if (isTopic(current)) {
-        this.remember(current);
-        out.push(current);
+      this.adoption.forget(id);
+      this.server.unstash(id);
+      if (isTopic(server)) {
+        this.server.remember(server);
+        out.push(server);
       } else {
         // The topic does not exist on the server.
-        const known = this.confirmed.get(id) ?? this.currentTopics()[id];
-        this.confirmed.delete(id);
+        const known = this.server.get(id) ?? current[id];
+        this.server.forget(id);
         if (known) out.push({ ...known, deletedAt: now });
       }
     }
     let settings: MindMapSettings | undefined;
     if (map?.current && !isTopic(map.current)) {
       this.settingsDirty = false;
-      this.settingsStash = null;
-      this.editedSettingsVersion = null;
-      this.confirmedSettings = map.current;
+      this.adoption.forgetSettings();
+      this.server.takeSettings(map.current);
       settings = map.current;
     }
 
     if (batch.adopted) {
-      // The local editor does not hold an adopted batch: send its compatible rest as a new batch.
+      // The editor does not hold an adopted batch: send its compatible rest as a new batch.
       const rest = batch.request.operations.filter((op) =>
         op.type === 'UPDATE_MAP' ? !map : !conflicting.has(op.topicId),
       );
-      this.adopted.unshift({
-        entry: batch.adopted,
-        request:
-          rest.length > 0
-            ? {
-                ...batch.request,
-                operationId: crypto.randomUUID(),
-                baseRevision: this.revision,
-                operations: rest,
-              }
-            : null,
-      });
+      if (rest.length > 0) this.pieces.unshift(this.batchOf(rest, batch.adopted));
     } else {
       for (const id of batch.ids) if (!conflicting.has(id)) this.dirty.add(id);
       if (batch.settings && !map) this.settingsDirty = true;
     }
-    this.applyToEditor(out, settings);
+    this.applyToEditor({ topics: out, settings });
     this.notice = { status: 'saved', message: CONFLICT_MESSAGE };
     if (!this.frozen)
       this.options.onConflict(CONFLICT_MESSAGE, lost.length > 0 ? lost.join('\n') : undefined);
   }
 
-  /** Restores the confirmed state of topics whose changes the server rejected. */
-  private revert(batch: PendingBatch): void {
+  /**
+   * The title the user loses with a conflicting topic: the local title when this session changed it (in the batch or
+   * since), otherwise the title an adopted batch tried to set.
+   */
+  private lostTitle(
+    batch: PendingBatch,
+    id: string,
+    local: MindMapTopic | undefined,
+  ): string | undefined {
+    const base = this.server.known(id);
+    if (local && base && local.title !== base.title) return local.title;
+    if (!batch.adopted) return undefined;
+    for (const op of batch.request.operations)
+      if (op.type === 'UPDATE_TOPIC' && op.topicId === id) return op.payload.changes.title;
+    return undefined;
+  }
+
+  /** Restores the confirmed state of topics (and settings) whose changes the server rejected. */
+  private revert(ids: readonly string[], settings: boolean): void {
     const out: MindMapTopic[] = [];
     const now = new Date().toISOString();
     const current = this.currentTopics();
-    for (const id of batch.ids) {
+    for (const id of ids) {
       this.dirty.delete(id);
-      const confirmed = this.confirmed.get(id);
+      const confirmed = this.server.get(id);
       if (confirmed) out.push(confirmed);
       else if (current[id]) out.push({ ...current[id], deletedAt: now });
     }
-    if (batch.settings) this.settingsDirty = false;
-    this.applyToEditor(out, batch.settings ? this.confirmedSettings : undefined);
-  }
-
-  /** Puts the unsaved states of an adopted queue into the editor, then drops the queue (now part of this one). */
-  private async finishAdoption(entry: QueueEntry): Promise<void> {
-    const sent = new Set(entry.inFlight ? topicIdsOf(entry.inFlight.operations) : []);
-    const states = new Map<string, MindMapTopic | null>();
-    for (const [id, topic] of Object.entries(entry.dirty)) {
-      states.set(id, topic);
-      const confirmed = this.confirmed.get(id);
-      if (topic && confirmed && !sent.has(id) && confirmed.version > topic.version)
-        this.editedVersions.set(id, topic.version);
-    }
-    if (entry.settings && entry.settings.version < this.confirmedSettings.version)
-      this.editedSettingsVersion = entry.settings.version;
-    if (!this.frozen && (states.size > 0 || entry.settings))
-      this.options.restoreLocal(states, entry.settings);
-    await this.persist();
-    await this.removeQueue(entry);
-  }
-
-  private async removeQueue(entry: QueueEntry): Promise<void> {
-    const { boardId, userId, clientId } = entry;
-    await this.options.queue?.remove({ boardId, userId, clientId }).catch(() => undefined);
+    if (settings) this.settingsDirty = false;
+    this.applyToEditor({ topics: out, settings: settings ? this.server.settings : undefined });
   }
 
   private async fetchChanges(): Promise<void> {
@@ -624,75 +647,26 @@ export class MindMapSync {
     }
   }
 
-  private queueKey() {
-    const { boardId, userId, clientId } = this.options;
-    return { boardId, userId, clientId };
-  }
-
-  private queueEntry(): QueueEntry {
-    const current = this.currentTopics();
-    const settings = this.currentSettings();
-    return {
-      ...this.queueKey(),
-      inFlight: this.pending?.request ?? null,
-      dirty: Object.fromEntries([...this.dirty].map((id) => [id, current[id] ?? null])),
-      ...(this.settingsDirty && settings ? { settings } : {}),
-      updatedAt: new Date().toISOString(),
-    };
-  }
-
   private busyIds(): Set<string> {
-    return new Set([...this.dirty, ...(this.pending?.ids ?? [])]);
+    return new Set([
+      ...this.dirty,
+      ...(this.pending?.ids ?? []),
+      ...this.pieces.flatMap((p) => p.ids),
+    ]);
   }
 
   private settingsBusy(): boolean {
-    return this.settingsDirty || (this.pending?.settings ?? false);
-  }
-
-  private isNewer(topic: MindMapTopic): boolean {
-    const known =
-      this.stash.get(topic.id) ?? this.confirmed.get(topic.id) ?? this.tombstones.get(topic.id);
-    return !known || topic.version > known.version;
-  }
-
-  private remember(topic: MindMapTopic): void {
-    if (topic.deletedAt) {
-      this.confirmed.delete(topic.id);
-      this.tombstones.set(topic.id, topic);
-    } else {
-      this.confirmed.set(topic.id, topic);
-      this.tombstones.delete(topic.id);
-    }
-  }
-
-  private accept(topic: MindMapTopic, out: MindMapTopic[]): void {
-    this.stash.delete(topic.id);
-    this.remember(topic);
-    out.push(topic);
+    return (
+      this.settingsDirty || (this.pending?.settings ?? false) || this.pieces.some((p) => p.settings)
+    );
   }
 
   /** Applies stashed remote states of topics whose local changes have settled. */
   private releaseStash(): void {
-    const busy = this.busyIds();
-    const out: MindMapTopic[] = [];
-    for (const [id, topic] of [...this.stash]) {
-      if (busy.has(id)) continue;
-      const confirmed = this.confirmed.get(id);
-      if (confirmed && topic.version <= confirmed.version) this.stash.delete(id);
-      else this.accept(topic, out);
-    }
-    let settings: MindMapSettings | undefined;
-    if (this.settingsStash && !this.settingsBusy()) {
-      if (this.settingsStash.version > this.confirmedSettings.version) {
-        this.confirmedSettings = this.settingsStash;
-        settings = this.settingsStash;
-      }
-      this.settingsStash = null;
-    }
-    this.applyToEditor(out, settings);
+    this.applyToEditor(this.server.release(this.busyIds(), this.settingsBusy()));
   }
 
-  private applyToEditor(topics: MindMapTopic[], settings: MindMapSettings | undefined): void {
+  private applyToEditor({ topics, settings }: EditorUpdate): void {
     if (!this.frozen && (topics.length > 0 || settings))
       this.options.applyAuthoritative(topics, settings);
   }

@@ -989,3 +989,7 @@ Odstępstwa / ograniczenia:
   zgodna z Node 24).
 - Odstępstwo od planu (zgodnie z briefem): odpowiedź commitu nie zawiera cudzych zmian; przy luce w rewizjach klient
   pobiera `changes?afterRevision=`.
+- Poprawki po review: odrzucona operacja nie cofa całej paczki (paczka wysyłana połówkami aż do izolacji; porzucone
+  tytuły raportowane przez `onConflict`), odzyskiwanie `TOPIC_EXISTS` przez `RESTORE_TOPIC`, utracone tytuły przy
+  konfliktach MOVE + rename, podział `mindmap-sync.ts` (`confirmed-state`, `mindmap-adoption`, `queue-persister`,
+  `rejections`), wspólne `lib/sync/retry.ts` i `lib/sync/sync-store.ts` (przeniesione z canvas).

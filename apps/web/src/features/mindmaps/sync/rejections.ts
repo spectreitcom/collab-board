@@ -1,0 +1,90 @@
+import type { MindMapOperation, MindMapTopic } from '@board/contracts';
+import { ApiError } from '@board/api-client';
+
+import type { MindMapSyncApi } from './mindmap-sync';
+
+/*
+ * Helpers for batches the server rejects without a version conflict (spec: no keyboard work may be silently lost):
+ * board-wide rejections fail every operation alike; any other rejection belongs to some operations of the batch,
+ * which the sync isolates by re-sending the batch in halves.
+ */
+
+/** Rejections of the whole board (access, kind, archive): every operation of the batch would fail the same way. */
+const BOARD_REASONS = new Set([
+  'BOARD_NOT_FOUND',
+  'BOARD_PERMISSION_DENIED',
+  'BOARD_ARCHIVED',
+  'WRONG_BOARD_KIND',
+  'BOARD_MISMATCH',
+]);
+
+export function isBoardRejection(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 403 ||
+      (error.reason !== undefined && BOARD_REASONS.has(error.reason)) ||
+      (error.status === 404 && !error.reason?.startsWith('TOPIC_')))
+  );
+}
+
+/** The two halves a rejected batch is re-sent in (order kept: parents stay before children). */
+export function halves(
+  operations: readonly MindMapOperation[],
+): [MindMapOperation[], MindMapOperation[]] {
+  const middle = Math.ceil(operations.length / 2);
+  return [operations.slice(0, middle), operations.slice(middle)];
+}
+
+/** The title the user loses when `operation` is dropped ('' for none). */
+export function rejectedTitle(
+  operation: MindMapOperation,
+  local: MindMapTopic | undefined,
+): string {
+  switch (operation.type) {
+    case 'ADD_TOPIC':
+      return operation.payload.title;
+    case 'UPDATE_TOPIC':
+      return operation.payload.changes.title ?? '';
+    case 'UPDATE_MAP':
+      return '';
+    case 'MOVE_TOPIC':
+    case 'DELETE_TOPIC':
+    case 'RESTORE_TOPIC':
+      return local?.title ?? '';
+  }
+}
+
+/** The parent an operation asked for (to tell whether the server placed the topic elsewhere). */
+export function requestedParent(
+  operations: readonly MindMapOperation[],
+  id: string,
+): string | null | undefined {
+  for (const op of operations) {
+    if ((op.type === 'ADD_TOPIC' || op.type === 'MOVE_TOPIC') && op.topicId === id)
+      return op.payload.parentId;
+  }
+  return undefined;
+}
+
+/** The latest server state of a topic from the whole change journal (undefined: unknown or unreachable). */
+export async function findServerState(
+  api: MindMapSyncApi,
+  boardId: string,
+  id: string,
+): Promise<MindMapTopic | undefined> {
+  let found: MindMapTopic | undefined;
+  try {
+    for (let after = '0'; ;) {
+      const page = await api.changes(boardId, after);
+      for (const committed of page.operations)
+        for (const topic of committed.topics)
+          if (topic.id === id && (!found || topic.version >= found.version)) found = topic;
+      const last = page.operations.at(-1)?.revision;
+      if (!page.hasMore || !last) break;
+      after = last;
+    }
+  } catch {
+    return undefined;
+  }
+  return found;
+}

@@ -1,6 +1,6 @@
 import type { MindMapSnapshot } from '@board/contracts';
 
-import { useSyncStore } from '~/features/canvas/stores/sync-store';
+import { useSyncStore } from '~/lib/sync/sync-store';
 import { mindMapsApi } from '~/services/api-client';
 
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';

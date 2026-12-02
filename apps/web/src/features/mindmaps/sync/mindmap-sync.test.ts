@@ -6,7 +6,7 @@ import { addChild, removeTopics } from '@board/mindmap-engine';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { useSyncStore } from '~/features/canvas/stores/sync-store';
+import { useSyncStore } from '~/lib/sync/sync-store';
 
 import { useMindMapStore } from '../stores/mindmap-store';
 import { BOARD, FakeLocks, SESSION, snapshot, topic, treeOf, USER, uuid } from '../test-fixtures';
@@ -276,6 +276,109 @@ describe('MindMapSync', () => {
     expect(server.sent[1]!.operationId).toBe(server.sent[0]!.operationId);
     expect(server.topics.get(A)?.title).toBe('Offline');
   });
+
+  it('reports the lost title of a moved and renamed topic that conflicts', async () => {
+    connect();
+    server.commitOther([
+      {
+        type: 'UPDATE_TOPIC',
+        topicId: B,
+        expectedVersion: 1,
+        payload: { changes: { title: 'Theirs' } },
+      },
+    ]);
+    store().applyEdit({
+      move: [{ id: B, parentId: A, orderKey: 'a5', side: null }],
+      select: B,
+      edit: false,
+    });
+    store().rename(B, 'Mine');
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(server.sent[0]!.operations[0]).toMatchObject({ type: 'MOVE_TOPIC', topicId: B });
+    expect(conflicts).toEqual([{ message: 'This map was changed by someone else.', lost: 'Mine' }]);
+    expect(store().topics[B]).toMatchObject({ title: 'Theirs', parentId: BOARD });
+  });
+
+  it('a 422 TOPIC_LIMIT_EXCEEDED in a mixed batch keeps the other edits and reports the dropped ones', async () => {
+    const { sync } = connect();
+    server.topicLimit = server.topics.size + 1;
+    store().rename(A, 'Renamed A');
+    store().applyEdit(addChild(treeOf(store().topics), B, newId));
+    const first = store().primary!;
+    store().rename(first, 'First');
+    store().applyEdit(addChild(treeOf(store().topics), B, newId));
+    const second = store().primary!;
+    store().rename(second, 'Second');
+    store().rename(B, 'Renamed B');
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(server.topics.get(A)?.title).toBe('Renamed A');
+    expect(server.topics.get(B)?.title).toBe('Renamed B');
+    expect(server.topics.get(first)?.title).toBe('First');
+    expect(server.topics.has(second)).toBe(false);
+    expect(store().topics[second]).toBeUndefined();
+    expect(shape(store().topics)).toEqual(shape(live()));
+    expect(conflicts).toEqual([{ message: 'Some changes could not be saved.', lost: 'Second' }]);
+    expect(useSyncStore.getState()).toMatchObject({
+      status: 'error',
+      message: 'Some changes could not be saved.',
+    });
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('a 400 on one operation keeps the rest of the batch', async () => {
+    connect();
+    server.rejectTitle = 'BAD';
+    store().rename(A, 'BAD');
+    store().rename(B, 'Fine');
+    store().applyEdit(addChild(treeOf(store().topics), A2, newId));
+    const added = store().primary!;
+
+    await vi.advanceTimersByTimeAsync(500);
+    expect(server.topics.get(B)?.title).toBe('Fine');
+    expect(server.topics.get(added)?.parentId).toBe(A2);
+    expect(server.topics.get(A)?.title).toBe(A);
+    expect(store().topics[A]?.title).toBe(A);
+    expect(conflicts).toEqual([{ message: 'Some changes could not be saved.', lost: 'BAD' }]);
+    // Each piece has its own operation id.
+    expect(new Set(server.sent.map((batch) => batch.operationId)).size).toBe(server.sent.length);
+  });
+
+  it('takes the re-attached parent of a topic renamed while its add was in flight', async () => {
+    connect();
+    server.latencyMs = 1_000;
+    store().applyEdit(addChild(treeOf(store().topics), A1, newId));
+    const added = store().primary!;
+    await vi.advanceTimersByTimeAsync(500);
+    // Someone else deletes A while the add is in flight; the user renames the new topic meanwhile.
+    server.commitOther([{ type: 'DELETE_TOPIC', topicId: A, expectedVersion: 1, payload: {} }]);
+    store().rename(added, 'Typed');
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store().topics[added]).toMatchObject({ parentId: BOARD, title: 'Typed' });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(server.sent[1]!.operations).toEqual([
+      expect.objectContaining({ type: 'UPDATE_TOPIC', topicId: added }),
+    ]);
+    expect(server.topics.get(added)).toMatchObject({ parentId: BOARD, title: 'Typed' });
+  });
+
+  it('reports a failing offline queue once', async () => {
+    const failing = new MemoryQueue();
+    failing.save = () => Promise.reject(new Error('quota'));
+    const messages: (string | null)[] = [];
+    const unsubscribe = useSyncStore.subscribe((state) => messages.push(state.message));
+    connect(failing);
+    store().rename(A, 'One');
+    await vi.advanceTimersByTimeAsync(500);
+    store().rename(A, 'Two');
+    await vi.advanceTimersByTimeAsync(500);
+    unsubscribe();
+
+    expect(messages.filter((m) => m?.startsWith('Unsaved changes cannot be kept'))).toHaveLength(1);
+    expect(server.topics.get(A)?.title).toBe('Two');
+  });
 });
 
 describe('offline queue', () => {
@@ -404,5 +507,40 @@ describe('offline queue', () => {
     expect(sync.unsaved).toBe(false);
     expect(server.apply).toHaveBeenCalledTimes(1);
     await vi.waitFor(async () => expect(await stored()).toEqual([]));
+  });
+
+  it('TOPIC_EXISTS after adoption recovers the topic', async () => {
+    const X = uuid(50);
+    server.commitOther([
+      {
+        type: 'ADD_TOPIC',
+        topicId: X,
+        payload: { parentId: B, orderKey: 'a0', side: null, title: 'Old' },
+      },
+    ]);
+    server.commitOther([{ type: 'DELETE_TOPIC', topicId: X, expectedVersion: 1, payload: {} }]);
+    await queue().save({
+      boardId: BOARD,
+      userId: USER,
+      clientId: 'old-tab',
+      inFlight: null,
+      dirty: { [X]: topic(X, B, 'a0', { title: 'Mine' }) },
+      updatedAt: '2026-12-02T10:00:00.000Z',
+    });
+
+    connect(queue());
+    await vi.waitFor(() => expect(server.topics.get(X)?.title).toBe('Mine'));
+    await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('saved'));
+    expect(server.topics.get(X)?.deletedAt).toBeNull();
+    expect(server.sent.flatMap((b) => b.operations.map((op) => op.type))).toEqual([
+      'ADD_TOPIC',
+      'RESTORE_TOPIC',
+      'UPDATE_TOPIC',
+    ]);
+    expect(store().topics[X]).toMatchObject({
+      title: 'Mine',
+      version: server.topics.get(X)!.version,
+    });
+    expect(conflicts).toEqual([]);
   });
 });

@@ -4,16 +4,17 @@ import type {
   CanvasElement,
   ElementOperation,
 } from '@board/contracts';
-import { ApiError, canvasConflictsOf } from '@board/api-client';
+import { canvasConflictsOf } from '@board/api-client';
+
+import { isRetryable, retryDelay } from '~/lib/sync/retry';
+import type { SyncStatus } from '~/lib/sync/sync-store';
 
 import { isAttachedTo } from '../model/connectors';
-import type { SyncStatus } from '../stores/sync-store';
 import { diffElement } from './operation-diff';
 
 /** Batches stay well below the API limits (200 operations, 2 MB). */
 const MAX_BATCH_OPERATIONS = 100;
 const MAX_BATCH_BYTES = 1_000_000;
-const RETRY_DELAYS_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
 
 export interface CanvasSyncOptions {
   boardId: string;
@@ -40,18 +41,6 @@ export interface CanvasSyncOptions {
 interface PendingBatch {
   request: BoardOperationRequest;
   ids: string[];
-}
-
-function isRetryable(error: unknown): boolean {
-  if (!(error instanceof ApiError)) return true;
-  return (
-    error.code === 'NETWORK_ERROR' ||
-    error.code === 'UNKNOWN_ERROR' ||
-    error.code === 'INVALID_RESPONSE' ||
-    error.code === 'UNAUTHENTICATED' ||
-    error.code === 'RATE_LIMITED' ||
-    error.status >= 500
-  );
 }
 
 function newer(a: string, b: string): string {
@@ -272,7 +261,7 @@ export class CanvasSync {
         return true;
       }
       if (isRetryable(error)) {
-        const delay = RETRY_DELAYS_MS[Math.min(this.retryAttempt, RETRY_DELAYS_MS.length - 1)]!;
+        const delay = retryDelay(this.retryAttempt);
         this.retryAttempt += 1;
         this.status('retrying', 'Connection problem — retrying…');
         this.clearTimer();

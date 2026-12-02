@@ -1,7 +1,8 @@
 import type { CanvasSnapshot } from '@board/contracts';
 
+import { useSyncStore } from '~/lib/sync/sync-store';
+
 import { subscribeCanvasChanges, useCanvasStore, useSelectionStore } from '../stores';
-import { useSyncStore } from '../stores/sync-store';
 import { CanvasSync, type CanvasSyncOptions } from './canvas-sync';
 
 export interface CanvasSyncConnection {
