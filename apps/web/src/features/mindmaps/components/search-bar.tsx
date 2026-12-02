@@ -1,6 +1,9 @@
+import type { MindMapTopic } from '@board/contracts';
 import { searchTopics } from '@board/mindmap-engine';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+
+import { isMenuTarget, isTypingTarget } from '~/features/canvas/hooks/shortcuts';
 
 import { isMacPlatform } from '../hooks/mindmap-shortcuts';
 import type { MapLayout } from '../model/use-layout';
@@ -17,9 +20,12 @@ export interface SearchBarProps {
 const store = () => useMindMapStore.getState();
 
 /** Hits of `query` among the topics attached to the map, in document order (root tree first). */
-function hitsOf(map: MapLayout, query: string): string[] {
-  const topics = Object.values(store().topics);
-  return searchTopics(topics, query, map.tree.rootId).filter((id) => map.tree.nodes.has(id));
+function hitsOf(
+  topics: Readonly<Record<string, MindMapTopic>>,
+  tree: MapLayout['tree'],
+  query: string,
+): string[] {
+  return searchTopics(Object.values(topics), query, tree.rootId).filter((id) => tree.nodes.has(id));
 }
 
 /**
@@ -36,12 +42,8 @@ export function SearchBar({ map, focusRequest, onClose }: SearchBarProps) {
   const centreOn = useRef<string | null>(null);
   const topics = useMindMapStore((s) => s.topics);
 
-  // Recomputed when topics change (edits while searching); `map.tree` changes with the topics.
-  const hits = useMemo(
-    () => hitsOf(map, query),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [topics, map.tree, query],
-  );
+  // Recomputed when topics change (edits while searching).
+  const hits = useMemo(() => hitsOf(topics, map.tree, query), [topics, map.tree, query]);
   const position = current === null ? -1 : hits.indexOf(current);
 
   useEffect(() => {
@@ -58,6 +60,25 @@ export function SearchBar({ map, focusRequest, onClose }: SearchBarProps) {
       stop();
       store().endSearchReveal();
     };
+  }, []);
+
+  // Escape closes the search wherever the focus is in the editor (its buttons, the map, the outline) — except where
+  // Escape already means something: the field itself, title editing, text fields, menus and dialogs.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || store().editing) return;
+      const target = event.target;
+      if (isTypingTarget(target) || isMenuTarget(target)) return;
+      if (target instanceof HTMLElement && target.closest('[role="dialog"]')) return;
+      event.preventDefault();
+      close.current();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
   const centrePending = (layout: MapLayout) => {
@@ -130,9 +151,11 @@ export function SearchBar({ map, focusRequest, onClose }: SearchBarProps) {
         onChange={(event) => {
           const next = event.target.value;
           setQuery(next);
-          const found = hitsOf(map, next);
+          const found = hitsOf(store().topics, map.tree, next);
           setCurrent(null);
-          goTo(found[0]);
+          // No hit (or a cleared query): the previous hit's branch folds again.
+          if (found.length === 0) store().endSearchReveal();
+          else goTo(found[0]);
         }}
         onKeyDown={onKeyDown}
         className="h-7 w-48 bg-transparent px-1 text-sm outline-none [&::-webkit-search-cancel-button]:hidden"

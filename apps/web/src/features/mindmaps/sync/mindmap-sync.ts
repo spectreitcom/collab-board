@@ -30,6 +30,9 @@ import { diffTopic } from './topic-diff';
 /** Batches stay well below the API limit (200 operations). */
 const MAX_BATCH_OPERATIONS = 100;
 
+/** Local changes are sent this long after the last one (at most `maxDelayMs` after the first). */
+export const SAVE_DEBOUNCE_MS = 500;
+
 export const CONFLICT_MESSAGE = 'This map was changed by someone else.';
 export const REJECTED_MESSAGE = 'Some changes could not be saved.';
 /** A topic image the server refused (not a READY asset of this board): the image change was undone. */
@@ -257,7 +260,7 @@ export class MindMapSync {
     if (this.retryAttempt > 0 && this.timer) return;
     const now = Date.now();
     this.firstChangeAt ??= now;
-    const { debounceMs = 500, maxDelayMs = 3_000 } = this.options;
+    const { debounceMs = SAVE_DEBOUNCE_MS, maxDelayMs = 3_000 } = this.options;
     const delay = Math.max(0, Math.min(debounceMs, this.firstChangeAt + maxDelayMs - now));
     this.clearTimer();
     this.timer = setTimeout(() => {

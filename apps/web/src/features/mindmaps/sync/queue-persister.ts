@@ -3,7 +3,7 @@ import type { MindMapOperationRequest, MindMapSettings, MindMapTopic } from '@bo
 import type { MindMapQueue, QueueEntry, QueueKey } from './offline-queue';
 
 /** Local changes are written to the offline queue after this quiet period. */
-const PERSIST_DEBOUNCE_MS = 100;
+export const PERSIST_DEBOUNCE_MS = 100;
 
 /** What a tab has not saved yet: the batch being sent and the topics (and settings) changed besides it. */
 export interface UnsavedWork {

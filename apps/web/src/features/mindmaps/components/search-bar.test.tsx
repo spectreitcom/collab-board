@@ -169,6 +169,58 @@ describe('SearchBar', () => {
     outside.remove();
   });
 
+  it('closes with Escape while a search button or the map has the focus, folding the branch again', () => {
+    renderEditor({ outline: true });
+    openSearch();
+    type('zolw');
+    const next = screen.getByRole('button', { name: 'Next match' });
+    next.focus();
+    act(() => {
+      fireEvent.keyDown(next, { key: 'Escape' });
+    });
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(row('Alpha')?.getAttribute('aria-expanded')).toBe('false');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Map' }));
+    openSearch();
+    type('zolw');
+    expect(store().searchRevealed.has('a')).toBe(true);
+    const canvas = screen.getByTestId('mindmap-canvas');
+    canvas.focus();
+    act(() => {
+      fireEvent.keyDown(canvas, { key: 'Escape' });
+    });
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(store().searchRevealed.size).toBe(0);
+    expect(store().selection).toEqual(['a']);
+  });
+
+  it('closes with the Close button, folding the branch again', () => {
+    renderEditor({ outline: true });
+    openSearch();
+    type('zolw');
+    fireEvent.click(screen.getByRole('button', { name: 'Close search' }));
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(row('Żółw')).toBeNull();
+  });
+
+  it('folds the previous hit again when the query is cleared or matches nothing', () => {
+    renderEditor({ outline: true });
+    openSearch();
+    type('zolw');
+    expect(row('Żółw')).toBeTruthy();
+    type('');
+    expect(row('Żółw')).toBeNull();
+    expect(row('Alpha')?.getAttribute('aria-expanded')).toBe('false');
+
+    type('zolw');
+    expect(row('Żółw')).toBeTruthy();
+    type('zolwx');
+    expect(screen.getByText('0 / 0')).toBeTruthy();
+    expect(row('Żółw')).toBeNull();
+    expect(store().collapsed).toEqual(new Set(['a']));
+  });
+
   it('focuses the open search again with Mod + F', () => {
     renderEditor();
     openSearch();

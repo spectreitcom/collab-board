@@ -6,6 +6,7 @@ import { addChild, removeTopics } from '@board/mindmap-engine';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RETRY_DELAYS_MS } from '~/lib/sync/retry';
 import { useSyncStore } from '~/lib/sync/sync-store';
 
 import { useMindMapStore } from '../stores/mindmap-store';
@@ -16,10 +17,19 @@ import {
   type MindMapSyncConnection,
   RELEASE_WAIT_MS,
 } from './connect-mindmap-sync';
+import { SAVE_DEBOUNCE_MS } from './mindmap-sync';
 import { type MindMapQueue, OfflineQueue, type QueueEntry, type QueueKey } from './offline-queue';
+import { PERSIST_DEBOUNCE_MS } from './queue-persister';
 import { FakeMindMapServer } from './test-server';
 
 const store = () => useMindMapStore.getState();
+/*
+ * Timers are fake: waits on the save debounce, server latency or retry delays advance fake time explicitly, a little
+ * past the boundary. `vi.waitFor` is kept only for real asynchronous work (fake IndexedDB, locks): with fake timers it
+ * steps time 50 ms per try within a 1 s real-time timeout, which a loaded machine misses.
+ */
+const PAST_DEBOUNCE = SAVE_DEBOUNCE_MS + 1;
+const LATENCY_MS = 1_000;
 const A = uuid(1);
 const B = uuid(2);
 const A1 = uuid(11);
@@ -454,10 +464,9 @@ describe('MindMapSync', () => {
 
   it('a quick re-entry shows what the closed editor was still saving, and the next edit commits', async () => {
     const first = connect();
-    server.latencyMs = 1_000;
+    server.latencyMs = LATENCY_MS;
     store().rename(A, 'Saved while closing');
-    // Fake time only (no `vi.waitFor`, whose real-time timeout made this flaky under load): past the save debounce.
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.apply).toHaveBeenCalledTimes(1);
     connections.splice(connections.indexOf(first), 1);
     first.disconnect();
@@ -466,13 +475,13 @@ describe('MindMapSync', () => {
     // Opened again at once: the snapshot is older than the commit still in flight.
     connect();
     expect(store().topics[A]?.title).toBe(A);
-    // The commit in flight answers (1 s latency); the new editor then adopts and shows it.
-    await vi.advanceTimersByTimeAsync(1_000);
+    // The commit in flight answers after its latency; the new editor then adopts and shows it.
+    await vi.advanceTimersByTimeAsync(LATENCY_MS + 1);
     expect(store().topics[A]?.title).toBe('Saved while closing');
     expect(store().topics[A]?.version).toBe(2);
 
     store().rename(A, 'Next edit');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.topics.get(A)).toMatchObject({ title: 'Next edit', version: 3 });
     expect(conflicts).toEqual([]);
   });
@@ -481,19 +490,18 @@ describe('MindMapSync', () => {
     const { sync } = connect();
     server.failures.push(new ApiError(403, 'FORBIDDEN', 'Missing or invalid CSRF token'));
     store().rename(A, 'Kept');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
 
     expect(useSyncStore.getState().status).toBe('error');
     expect(store().topics[A]?.title).toBe('Kept');
     expect(sync.unsaved).toBe(true);
-    // The retry comes after 1 s of fake time (advanced explicitly: `vi.waitFor` steps it in 50 ms slices within a
-    // 1 s real-time timeout, which a loaded machine misses).
-    await vi.advanceTimersByTimeAsync(1_000);
-    await vi.waitFor(() => expect(server.topics.get(A)?.title).toBe('Kept'));
+    // The first retry comes after its delay.
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]! + 1);
+    expect(server.topics.get(A)?.title).toBe('Kept');
     expect(server.sent[1]!.operationId).toBe(server.sent[0]!.operationId);
     expect(store().topics[A]?.title).toBe('Kept');
     expect(conflicts).toEqual([]);
-    await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('saved'));
+    expect(useSyncStore.getState().status).toBe('saved');
   });
 
   it('a 403 BOARD_PERMISSION_DENIED reverts the unsaved edits', async () => {
@@ -512,13 +520,14 @@ describe('MindMapSync', () => {
 
   it('reports newer local titles of a rejected topic that the revert drops', async () => {
     connect();
-    server.latencyMs = 1_000;
+    server.latencyMs = LATENCY_MS;
     server.rejectTitle = 'BAD';
     store().rename(A, 'BAD');
-    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.apply).toHaveBeenCalledTimes(1);
     // Typed again while the rejected batch is in flight.
     store().rename(A, 'Newer');
-    await vi.advanceTimersByTimeAsync(2_000);
+    await vi.advanceTimersByTimeAsync(LATENCY_MS + PAST_DEBOUNCE + LATENCY_MS);
 
     expect(store().topics[A]?.title).toBe(A);
     expect(conflicts).toEqual([
@@ -569,11 +578,12 @@ describe('offline queue', () => {
     const tab = connect(queue());
     server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));
     store().rename(A, 'Sent before closing');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('retrying'));
     // Edited again while the batch waits for its retry.
     store().rename(B, 'Not sent yet');
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(PERSIST_DEBOUNCE_MS + 1);
     await vi.waitFor(async () => {
       const [entry] = await stored();
       expect(entry?.inFlight?.operationId).toBe(server.sent[0]!.operationId);
@@ -605,8 +615,9 @@ describe('offline queue', () => {
     const tab = connect(queue());
     server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));
     store().rename(A, 'Left offline');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
-    await vi.advanceTimersByTimeAsync(100);
+    await vi.advanceTimersByTimeAsync(PERSIST_DEBOUNCE_MS + 1);
     await closeOffline(tab);
 
     // The editor mounts, unmounts at once (its adoption still pending) and mounts again.
@@ -622,8 +633,10 @@ describe('offline queue', () => {
     const slow = queue();
     const slowClose = vi.spyOn(slow, 'close');
     const a = connect(slow);
-    server.latencyMs = 3_000;
+    const slowMs = 3_000;
+    server.latencyMs = slowMs;
     store().rename(A, 'Sent while closing');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
     connections.splice(connections.indexOf(a), 1);
     a.disconnect(); // waits for its request in flight (≈ 2.9 s more)
@@ -637,8 +650,8 @@ describe('offline queue', () => {
     connect(next);
     await vi.advanceTimersByTimeAsync(1_000);
     expect(adoptable).not.toHaveBeenCalled();
-    // The slow request answers after the remaining ≈ 2 s of fake time.
-    await vi.advanceTimersByTimeAsync(2_000);
+    // The slow request answers after the rest of its latency.
+    await vi.advanceTimersByTimeAsync(slowMs - 1_000 + 1);
     await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1));
     expect(slowClose).toHaveBeenCalled();
     expect(slowClose.mock.invocationCallOrder[0]!).toBeLessThan(
@@ -650,6 +663,7 @@ describe('offline queue', () => {
     const a = connect(queue());
     server.latencyMs = 60_000;
     store().rename(A, 'Hanging');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
     connections.splice(connections.indexOf(a), 1);
     a.disconnect();
@@ -659,6 +673,8 @@ describe('offline queue', () => {
     connect(next);
     await vi.advanceTimersByTimeAsync(RELEASE_WAIT_MS - 100);
     expect(adoptable).not.toHaveBeenCalled();
+    // Past the bounded wait; the rest (fake IndexedDB) is real asynchronous work.
+    await vi.advanceTimersByTimeAsync(100 + 1);
     await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1));
     server.latencyMs = 0;
   });

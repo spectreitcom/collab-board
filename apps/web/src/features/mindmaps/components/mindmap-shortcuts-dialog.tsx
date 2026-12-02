@@ -24,7 +24,10 @@ export function MindMapShortcutsDialog({
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
-          <DialogDescription>Mod is Ctrl, or ⌘ on macOS.</DialogDescription>
+          <DialogDescription>
+            Mod is Ctrl, or ⌘ on macOS. Mod + F searches the map; in text fields it is the browser’s
+            find.
+          </DialogDescription>
         </DialogHeader>
         <div className="grid gap-5 sm:grid-cols-2">
           {MINDMAP_SHORTCUT_SECTIONS.map((section) => (

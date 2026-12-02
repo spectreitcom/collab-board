@@ -1206,5 +1206,14 @@ pozostałe układy i motywy.
   - Stack E2E (osobny projekt Compose `mm-e2e`, nginx na 8088, stack użytkownika nietknięty):
     `E2E_BASE_URL=http://localhost:8088 pnpm exec playwright test --config playwright.stack.config.ts mindmap` — 8/8
     OK (stack dev, serwer Vite); potem `docker compose -p mm-e2e … down -v`.
+- Poprawki po review (runda 1): Escape zamyka wyszukiwanie także z fokusem na jego przyciskach, na mapie i w
+  konspekcie (poza polami tekstowymi, edycją tytułu, menu i dialogami); wyczyszczenie zapytania lub brak trafień
+  zwija gałąź poprzedniego trafienia; okno skrótów mówi, że Mod+F szuka na mapie (w polach tekstowych zostaje
+  wyszukiwanie przeglądarki). `mindmap-sync.test.ts`: każde czekanie na debounce zapisu, opóźnienie serwera lub
+  retry przesuwa fake time jawnie, z zapasem za granicą (`SAVE_DEBOUNCE_MS + 1`, opóźnienie + 1,
+  `RETRY_DELAYS_MS[0] + 1`, `PERSIST_DEBOUNCE_MS + 1`; stałe wyeksportowane z kodu); `vi.waitFor` został tylko dla
+  prawdziwej asynchroniczności (fake IndexedDB, locki). Zweryfikowano: `pnpm format:check`, `pnpm lint`,
+  `pnpm typecheck` OK; `pnpm --filter @board/web test` 41 plików / 335 testów; `pnpm test --force` ×3 — wszystko
+  zielone (web 335, api 243, mindmap-engine 230, canvas-engine 97, contracts 72, api-client 15, ui 7, utils 6).
 
 **Następny krok:** MM3 — struktura: relacje, granice, podsumowania, tematy swobodne.
