@@ -12,10 +12,32 @@ describe('NoteView', () => {
     expect(container.textContent).toContain('alert(1)');
   });
 
-  it('does not render javascript: hrefs', () => {
-    const { container } = render(<NoteView markdown="[x](javascript:alert(1))" />);
-    const href = container.querySelector('a')?.getAttribute('href') ?? '';
-    expect(href).not.toContain('javascript:');
+  it.each([
+    '[x](javascript:alert(1))',
+    '[x](//evil.com)',
+    '[x](\\\\evil.com)',
+    '[x](/relative/path)',
+    '[x](&#106;avascript:alert(1))',
+    '[x](data:text/html,hi)',
+    '[x](vbscript:msgbox(1))',
+  ])('renders %j as an anchor without href', (markdown) => {
+    const { container } = render(<NoteView markdown={markdown} />);
+    const anchor = container.querySelector('a');
+    expect(anchor).not.toBeNull();
+    expect(anchor?.hasAttribute('href')).toBe(false);
+  });
+
+  it('never produces a link with a javascript: href from an obfuscated scheme', () => {
+    const { container } = render(<NoteView markdown={'[x](JaVa\tScRiPt:alert(1))'} />);
+    expect(container.querySelector('a[href]')).toBeNull();
+  });
+
+  it('renders images as links, never as <img>', () => {
+    const { container } = render(<NoteView markdown="![pic](https://example.com/p.png)" />);
+    expect(container.querySelector('img')).toBeNull();
+    const anchor = container.querySelector('a');
+    expect(anchor?.getAttribute('href')).toBe('https://example.com/p.png');
+    expect(anchor?.textContent).toBe('pic');
   });
 
   it('renders bold as <strong>', () => {

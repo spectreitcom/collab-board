@@ -28,4 +28,13 @@ describe('NoteEditor', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
     expect(screen.getByText('hi').tagName).toBe('STRONG');
   });
+
+  it('commits the draft when switching to Preview', () => {
+    const onCommit = vi.fn();
+    render(<NoteEditor value="" onCommit={onCommit} />);
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: '# hi' } });
+    fireEvent.click(screen.getByRole('tab', { name: 'Preview' }));
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenCalledWith('# hi');
+  });
 });

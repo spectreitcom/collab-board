@@ -1,25 +1,33 @@
 import Markdown, { type Components } from 'react-markdown';
 
 const SAFE_URL = /^(https?:|mailto:)/i;
-const RELATIVE_URL = /^(?:[/?#.]|[^:]*$)/;
 
-/** Only http(s) and mailto links survive; everything else (javascript:, data:, ...) becomes empty. */
-export function safeUrl(url: string): string {
+/** Only absolute http(s) and mailto links survive; everything else (relative, javascript:, data:, ...) becomes empty. */
+function safeUrl(url: string): string {
   const trimmed = url.trim();
-  return SAFE_URL.test(trimmed) || RELATIVE_URL.test(trimmed) ? trimmed : '';
+  return SAFE_URL.test(trimmed) ? trimmed : '';
 }
 
 const components: Components = {
   a: ({ node: _node, children, href, ...props }) => (
-    <a {...props} href={href} target="_blank" rel="noopener noreferrer">
+    <a {...props} href={href || undefined} target="_blank" rel="noopener noreferrer">
       {children}
     </a>
   ),
+  // Images never load (tracking pixels, mixed content): shown as a link to the image instead.
+  img: ({ node: _node, src, alt }) => {
+    const href = typeof src === 'string' ? safeUrl(src) : '';
+    return (
+      <a href={href || undefined} target="_blank" rel="noopener noreferrer">
+        {alt || href || 'image'}
+      </a>
+    );
+  },
 };
 
 /**
  * A topic note rendered from Markdown. Raw HTML is not interpreted (it is shown as text), links are restricted
- * to http(s)/mailto and open in a new tab.
+ * to absolute http(s)/mailto and open in a new tab, and images are rendered as links.
  */
 export function NoteView({ markdown }: { markdown: string }) {
   return (

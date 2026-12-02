@@ -1,9 +1,7 @@
+import { TOPIC_NOTE_MAX_LENGTH } from '@board/contracts';
 import { useState } from 'react';
 
 import { NoteView } from './note-view';
-
-/** Mirrors the contract limit for a topic note. */
-export const NOTE_MAX_LENGTH = 20_000;
 
 export interface NoteEditorProps {
   value: string;
@@ -24,7 +22,8 @@ export function NoteEditor({ value, onCommit, readOnly = false }: NoteEditorProp
   }
 
   const commit = () => {
-    if (!readOnly && draft !== value) onCommit(draft);
+    if (readOnly || draft === value) return;
+    onCommit(draft);
   };
 
   const tabClass = (active: boolean) =>
@@ -47,7 +46,10 @@ export function NoteEditor({ value, onCommit, readOnly = false }: NoteEditorProp
           role="tab"
           aria-selected={tab === 'preview'}
           className={tabClass(tab === 'preview')}
-          onClick={() => setTab('preview')}
+          onClick={() => {
+            commit();
+            setTab('preview');
+          }}
         >
           Preview
         </button>
@@ -57,7 +59,7 @@ export function NoteEditor({ value, onCommit, readOnly = false }: NoteEditorProp
           aria-label="Note"
           className="min-h-32 w-full resize-y rounded border bg-background p-2 font-mono text-sm"
           value={draft}
-          maxLength={NOTE_MAX_LENGTH}
+          maxLength={TOPIC_NOTE_MAX_LENGTH}
           readOnly={readOnly}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
