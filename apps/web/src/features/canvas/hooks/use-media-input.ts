@@ -1,9 +1,11 @@
 import { screenToWorld } from '@board/canvas-engine';
 import { type DragEvent, useEffect } from 'react';
 
+import { isSupportedImage } from '~/lib/assets/asset-upload';
+
 import { copySelection, cutSelection, parseClipboard } from '../model/clipboard';
 import { canEdit } from '../model/editor-commands';
-import { insertImages, insertLink, isSupportedImage } from '../services/media';
+import { insertImages, insertLink } from '../services/media';
 import { pasteFiles, pasteText } from '../services/paste';
 import { useViewportStore } from '../stores';
 import { isTypingTarget } from './shortcuts';

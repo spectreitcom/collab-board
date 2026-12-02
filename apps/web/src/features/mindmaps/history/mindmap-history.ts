@@ -1,13 +1,14 @@
 import type { MindMapSettings, MindMapTopic } from '@board/contracts';
 
 import { type MindMapSelection, useMindMapStore } from '../stores/mindmap-store';
+import { contentChanges, settingsChanges } from '../model/topic-content';
 
 /*
  * User-specific undo and redo for mind maps (spec "Undo/redo per user, as inverse operations"), the same model as the
  * canvas `UndoHistory`: each step stores the topic states before and after one of this user's changes. Undoing applies
  * the previous states as a new local change, which the sync sends as ordinary operations with the expected versions.
  * Every reported change is its own step — a structure edit (with the selection it made), one rename per edit session
- * (the store reports a rename once, on commit), a layout change. Folding is view state and never recorded.
+ * (the store reports a rename once, on commit), a content change of the selected topics, a settings change. Folding is view state and never recorded.
  */
 
 /** Undo entries kept per editor session. */
@@ -26,16 +27,28 @@ interface HistoryEntry {
 
 export type HistoryResult = 'applied' | 'empty' | 'blocked';
 
-/** Document content of a topic: server metadata (version, authors, timestamps) is ignored. */
-function content(topic: MindMapTopic | null): string {
-  if (!topic) return 'null';
-  const { id, parentId, orderKey, side, title } = topic;
-  return JSON.stringify({ id, parentId, orderKey, side, title });
+/** Same document content (position and content fields); server metadata (version, authors, timestamps) is ignored. */
+function sameTopic(a: MindMapTopic | null, b: MindMapTopic | null): boolean {
+  if (!a || !b) return a === b;
+  return (
+    a.id === b.id &&
+    a.parentId === b.parentId &&
+    a.orderKey === b.orderKey &&
+    a.side === b.side &&
+    Object.keys(contentChanges(a, b)).length === 0
+  );
 }
 
-const sameTopic = (a: MindMapTopic | null, b: MindMapTopic | null) => content(a) === content(b);
 const sameSettings = (a: MindMapSettings | null, b: MindMapSettings | null) =>
-  a?.layout === b?.layout;
+  !a || !b ? a === b : Object.keys(settingsChanges(a, b)).length === 0;
+
+/** The user-edited fields of `settings` (layout and appearance). */
+function editedSettings(
+  settings: MindMapSettings,
+): Pick<MindMapSettings, 'layout' | 'theme' | 'branchColoring' | 'lineStyle'> {
+  const { layout, theme, branchColoring, lineStyle } = settings;
+  return { layout, theme, branchColoring, lineStyle };
+}
 
 export interface MindMapHistoryTarget {
   topics(): Readonly<Record<string, MindMapTopic>>;
@@ -124,7 +137,7 @@ export class MindMapHistory {
     if (!entry) return 'empty';
     const expected = goal === 'before' ? 'after' : 'before';
     const current = this.target.topics();
-    // Unsafe when someone else changed (or deleted) a topic or the layout since: leave the step in place.
+    // Unsafe when someone else changed (or deleted) a topic or the settings since: leave the step in place.
     for (const [id, change] of entry.topics) {
       if (!sameTopic(current[id] ?? null, change[expected])) return 'blocked';
     }
@@ -134,11 +147,11 @@ export class MindMapHistory {
     from.pop();
     const states = new Map<string, MindMapTopic | null>();
     for (const [id, change] of entry.topics) states.set(id, change[goal]);
-    // Only the layout goes back; the version stays the one the store knows.
+    // Only the edited settings go back; the version stays the one the store knows.
     const settingsNow = this.target.settings();
     const settings =
       entry.settings && settingsNow
-        ? { ...settingsNow, layout: entry.settings[goal].layout }
+        ? { ...settingsNow, ...editedSettings(entry.settings[goal]) }
         : undefined;
     this.applying = true;
     try {

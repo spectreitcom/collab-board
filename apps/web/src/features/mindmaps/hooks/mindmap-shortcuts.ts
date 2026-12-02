@@ -23,7 +23,12 @@ export type MindMapAction =
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'toggleView' }
-  | { type: 'selectRoot' };
+  | { type: 'selectRoot' }
+  /** Priority marker 1–9 on the selected topics; 0 removes it. */
+  | { type: 'setPriority'; priority: number }
+  | { type: 'openNote' }
+  | { type: 'editLabels' }
+  | { type: 'editHyperlink' };
 
 export interface MindMapKeyInput extends KeyInput {
   /** A topic title is being edited (the keys go to its textarea). */
@@ -65,6 +70,16 @@ function isLetter(input: MindMapKeyInput, letter: string): boolean {
   return input.key.length === 1 && input.code === `Key${letter.toUpperCase()}`;
 }
 
+/**
+ * The digit of a Mod + digit shortcut: by the reported character, or by the physical key of the digit row (AZERTY
+ * reports `&`, `é`… without Shift) — not with Shift on other layouts (Mod + Shift + 3 is a screenshot on macOS).
+ */
+function digitOf(input: MindMapKeyInput): number | null {
+  if (/^[0-9]$/.test(input.key)) return Number(input.key);
+  const code = /^Digit([0-9])$/.exec(input.code);
+  return code && !input.shiftKey ? Number(code[1]) : null;
+}
+
 function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   // Option changes the reported character on macOS (Option + / is ÷), so the slash is also matched by its key code
   // (not with Shift: that is `?` on US layouts, while layouts with a shifted slash report `key: '/'`).
@@ -75,6 +90,12 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   if (input.key === 'Enter' && !input.shiftKey) return { type: 'insertParent' };
   if (slash) return { type: 'toggleCollapse' };
   if (input.shiftKey && isLetter(input, 'o')) return { type: 'toggleView' };
+  if (input.shiftKey && isLetter(input, 'n')) return { type: 'openNote' };
+  // Mod + L (address bar) and Mod + K (search bar in Firefox) are kept from the browser by `preventDefault`.
+  if (!input.shiftKey && isLetter(input, 'l')) return { type: 'editLabels' };
+  if (!input.shiftKey && isLetter(input, 'k')) return { type: 'editHyperlink' };
+  const priority = digitOf(input);
+  if (priority !== null) return { type: 'setPriority', priority };
   // Not Mod + Shift + Backspace: on macOS that opens the browser's clear-history dialog.
   return null; // copy, paste, find… stay with the browser
 }
@@ -164,6 +185,16 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Alt + ↑ / ↓', 'Move the topic up / down among its siblings'],
       ['Alt + →', 'Indent: make it a child of the previous sibling'],
       ['Alt + ←', 'Outdent: make it a sibling of its parent'],
+    ],
+  },
+  {
+    title: 'Content',
+    items: [
+      ['Mod + 1…9', 'Set the priority marker'],
+      ['Mod + 0', 'Remove the priority marker'],
+      ['Mod + Shift + N', 'Open the note'],
+      ['Mod + L', 'Edit labels'],
+      ['Mod + K', 'Edit the hyperlink'],
     ],
   },
   {

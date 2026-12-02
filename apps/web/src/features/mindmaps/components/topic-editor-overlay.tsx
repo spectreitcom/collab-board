@@ -1,12 +1,19 @@
 import type { Rect } from '@board/mindmap-engine';
 
 import { type TitleFieldOptions, useTitleField } from '../hooks/use-title-field';
-import { layoutTopicTitle } from '../model/measure-topic';
-import { TOPIC_FONT_FAMILY, type TopicLevel, TOPIC_STYLES } from '../model/topic-theme';
+import { layoutTitleText, type TopicFont } from '../model/measure-topic';
+import { TOPIC_FONT_FAMILY } from '../model/topic-theme';
 
 export interface TopicEditorOverlayProps extends TitleFieldOptions {
-  level: TopicLevel;
-  /** The topic box on screen (world → screen). */
+  /** The topic's title font. */
+  font: TopicFont;
+  color: string;
+  background: string;
+  /** Margin around the text (world px). */
+  padding: { x: number; y: number };
+  /** Width the title wraps at (world px). */
+  maxTextWidth: number;
+  /** The title area on screen, padding included (world → screen). */
   rect: Rect;
   zoom: number;
 }
@@ -19,7 +26,11 @@ export interface TopicEditorOverlayProps extends TitleFieldOptions {
 export function TopicEditorOverlay({
   title,
   initialText,
-  level,
+  font,
+  color,
+  background,
+  padding,
+  maxTextWidth,
   rect,
   zoom,
   onCommit,
@@ -32,8 +43,7 @@ export function TopicEditorOverlay({
     onCancel,
   });
 
-  const style = TOPIC_STYLES[level];
-  const size = layoutTopicTitle(field.value, level);
+  const text = layoutTitleText(field.value, font, maxTextWidth);
   return (
     <textarea
       {...field.props}
@@ -43,16 +53,17 @@ export function TopicEditorOverlay({
       style={{
         left: rect.x,
         top: rect.y,
-        width: Math.max(rect.width, size.width * zoom),
-        height: Math.max(rect.height, size.height * zoom),
-        padding: `${style.paddingY * zoom}px ${style.paddingX * zoom}px`,
-        borderRadius: style.cornerRadius * zoom,
+        width: Math.max(rect.width, (text.width + padding.x * 2) * zoom),
+        height: Math.max(rect.height, (text.height + padding.y * 2) * zoom),
+        padding: `${padding.y * zoom}px ${padding.x * zoom}px`,
+        borderRadius: 4 * zoom,
         fontFamily: TOPIC_FONT_FAMILY,
-        fontSize: style.fontSize * zoom,
-        fontWeight: style.fontWeight,
-        lineHeight: `${style.lineHeight * zoom}px`,
-        color: style.textColor,
-        background: style.fill,
+        fontSize: font.size * zoom,
+        fontWeight: font.bold ? 'bold' : 'normal',
+        fontStyle: font.italic ? 'italic' : 'normal',
+        lineHeight: `${font.lineHeight * zoom}px`,
+        color,
+        background,
       }}
     />
   );

@@ -1,6 +1,8 @@
+import { resolveTopicStyle, THEMES } from '@board/mindmap-engine';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { layoutTopicTitle, measureTopic, TOPIC_MAX_WIDTH } from './measure-topic';
+import { BOARD, topic } from '../test-fixtures';
+import { layoutTopic, layoutTopicTitle, measureTopic, TOPIC_MAX_WIDTH } from './measure-topic';
 import { TOPIC_STYLES } from './topic-theme';
 
 /** jsdom has no canvas: a fake 2D context where every character is 8 px wide. */
@@ -48,5 +50,56 @@ describe('measureTopic', () => {
   it('caches results by title and level', () => {
     expect(measureTopic('Cached', 0)).toBe(measureTopic('Cached', 0));
     expect(measureTopic('Cached', 0)).not.toBe(measureTopic('Cached', 1));
+  });
+});
+
+const sub = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', {});
+const idea = (extra: Parameters<typeof topic>[3] = {}) =>
+  topic('a', BOARD, 'a0', { title: 'Idea', ...extra });
+
+describe('measureTopic with content', () => {
+  it('measures a plain topic by its title at the style font', () => {
+    const size = measureTopic(idea(), sub);
+    expect(size.width).toBeGreaterThan(4 * GLYPH);
+    expect(size.height).toBeGreaterThan(sub.fontSize);
+  });
+
+  it('grows by the marker row width (16 px per marker + 4 px gap)', () => {
+    const plain = measureTopic(idea(), sub);
+    const one = measureTopic(idea({ markers: ['priority-1'] }), sub);
+    const two = measureTopic(idea({ markers: ['priority-1', 'flag-red'] }), sub);
+    expect(one.width - plain.width).toBe(20);
+    expect(two.width - plain.width).toBe(40);
+    expect(one.height).toBe(plain.height);
+  });
+
+  it('adds note and link indicators after the title', () => {
+    const plain = measureTopic(idea(), sub);
+    const both = measureTopic(idea({ note: 'n', hyperlink: 'https://example.com/' }), sub);
+    expect(both.width - plain.width).toBe(40);
+  });
+
+  it('adds a label chip row below and an image above', () => {
+    const plain = measureTopic(idea(), sub);
+    expect(measureTopic(idea({ labels: ['x'] }), sub).height).toBeGreaterThan(plain.height);
+
+    const image = layoutTopic(idea({ image: { assetId: BOARD, width: 200 } }), sub, {
+      width: 400,
+      height: 100,
+    });
+    expect(image.image).toMatchObject({ width: 200, height: 50 });
+    expect(image.width).toBeGreaterThanOrEqual(200);
+    expect(image.height).toBeGreaterThan(plain.height + 50);
+    expect(image.title.y).toBeGreaterThan(image.image!.y + 50);
+  });
+
+  it('follows font size, bold and italic', () => {
+    const big = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', { fontSize: 32 });
+    expect(measureTopic(idea(), big).height).toBeGreaterThan(measureTopic(idea(), sub).height);
+    const styled = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', {
+      bold: true,
+      italic: true,
+    });
+    expect(layoutTopic(idea(), styled).font).toMatchObject({ bold: true, italic: true });
   });
 });

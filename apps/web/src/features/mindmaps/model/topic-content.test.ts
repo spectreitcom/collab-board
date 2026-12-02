@@ -1,0 +1,29 @@
+import { describe, expect, it } from 'vitest';
+
+import { setPriorityMarker, toggleMarker } from './topic-content';
+
+describe('toggleMarker', () => {
+  it('adds a marker and removes it when toggled again', () => {
+    expect(toggleMarker([], 'flag-red')).toEqual(['flag-red']);
+    expect(toggleMarker(['flag-red'], 'flag-red')).toEqual([]);
+  });
+
+  it('replaces the marker of the same group', () => {
+    expect(toggleMarker(['priority-1', 'flag-red'], 'priority-3')).toEqual([
+      'flag-red',
+      'priority-3',
+    ]);
+  });
+
+  it('keeps markers of other groups', () => {
+    expect(toggleMarker(['priority-1'], 'star-blue')).toEqual(['priority-1', 'star-blue']);
+  });
+});
+
+describe('setPriorityMarker', () => {
+  it('sets, replaces and clears the priority', () => {
+    expect(setPriorityMarker(['flag-red'], 2)).toEqual(['flag-red', 'priority-2']);
+    expect(setPriorityMarker(['priority-2', 'flag-red'], 5)).toEqual(['flag-red', 'priority-5']);
+    expect(setPriorityMarker(['priority-2', 'flag-red'], 0)).toEqual(['flag-red']);
+  });
+});

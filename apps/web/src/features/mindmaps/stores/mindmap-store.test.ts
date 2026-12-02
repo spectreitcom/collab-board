@@ -181,4 +181,45 @@ describe('useMindMapStore', () => {
     store().setView('outline');
     expect(store().view).toBe('outline');
   });
+  it('updates the content of several topics in one reported change', () => {
+    const before = store().topics;
+    store().updateTopics(['a', 'b', 'missing'], { labels: ['x'] });
+
+    expect(store().topics.a?.labels).toEqual(['x']);
+    expect(store().topics.b?.labels).toEqual(['x']);
+    expect(changes).toHaveLength(1);
+    expect([...changes[0]!.ids].sort()).toEqual(['a', 'b']);
+    expect(changes[0]!.previous.a).toBe(before.a);
+  });
+
+  it('computes changes per topic and skips no-op updates', () => {
+    store().updateTopics(['a', 'b'], (t) => ({ note: `${t.id}!` }));
+    expect(store().topics.a?.note).toBe('a!');
+    expect(store().topics.b?.note).toBe('b!');
+
+    changes = [];
+    store().updateTopics(['a'], { note: 'a!' });
+    expect(changes).toEqual([]);
+  });
+
+  it('reports appearance changes with the previous settings', () => {
+    store().updateSettings({ theme: 'business', lineStyle: 'STRAIGHT' });
+    expect(store().settings).toMatchObject({ theme: 'business', lineStyle: 'STRAIGHT' });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.settingsPrevious?.theme).toBe('default');
+
+    changes = [];
+    store().updateSettings({ theme: 'business' });
+    expect(changes).toEqual([]);
+  });
+
+  it('never changes a side when the layout switches', () => {
+    const sides = () => Object.values(store().topics).map((t) => [t.id, t.side]);
+    const before = sides();
+    for (const layout of ['LOGIC_RIGHT', 'LOGIC_LEFT', 'ORG_DOWN', 'TREE', 'MAP'] as const) {
+      store().updateSettings({ layout });
+      expect(sides()).toEqual(before);
+    }
+    expect(changes.every((change) => change.ids.length === 0)).toBe(true);
+  });
 });

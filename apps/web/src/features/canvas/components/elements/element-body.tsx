@@ -9,7 +9,8 @@ import type {
 import { memo, useContext } from 'react';
 import { Circle, Ellipse, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 
-import { useAssetImage } from '../../hooks/use-asset-image';
+import { useAssetImage } from '~/lib/assets/asset-image';
+
 import {
   FONT_STACKS,
   FRAME_TITLE_FONT_SIZE,

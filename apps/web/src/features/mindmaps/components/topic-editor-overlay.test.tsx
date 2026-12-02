@@ -12,7 +12,11 @@ function renderOverlay(props: { title?: string; initialText?: string } = {}) {
     <TopicEditorOverlay
       title={props.title ?? 'Old title'}
       {...(props.initialText === undefined ? {} : { initialText: props.initialText })}
-      level={1}
+      font={{ size: 16, lineHeight: 21, bold: true, italic: false }}
+      color="#1e1b4b"
+      background="#e0e7ff"
+      padding={{ x: 12, y: 8 }}
+      maxTextWidth={296}
       rect={RECT}
       zoom={1}
       onCommit={onCommit}

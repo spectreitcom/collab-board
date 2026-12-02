@@ -14,6 +14,7 @@ import { ApiError } from '@board/api-client';
 import { vi } from 'vitest';
 
 import { BOARD, snapshot, USER } from '../test-fixtures';
+import { contentChanges } from '../model/topic-content';
 
 const OTHER_USER = '5e4d3c2b-1a09-4f8e-9d7c-6b5a4f3e2d1c';
 const AT = '2026-12-02T11:00:00.000Z';
@@ -114,10 +115,14 @@ export class FakeMindMapServer {
       if (op.type === 'UPDATE_MAP') {
         if (op.expectedVersion !== this.settings.version)
           conflicts.push({ target: 'MAP', id: BOARD, current: this.settings });
-        else if (op.payload.changes.layout && op.payload.changes.layout !== this.settings.layout)
+        else if (
+          (Object.keys(op.payload.changes) as (keyof typeof op.payload.changes)[]).some(
+            (key) => op.payload.changes[key] !== this.settings[key],
+          )
+        )
           settings = {
             ...this.settings,
-            layout: op.payload.changes.layout,
+            ...op.payload.changes,
             version: this.settings.version + 1,
           };
         continue;
@@ -166,7 +171,8 @@ export class FakeMindMapServer {
       }
       switch (op.type) {
         case 'UPDATE_TOPIC':
-          if (op.payload.changes.title !== topic.title) bump(topic, op.payload.changes);
+          if (Object.keys(contentChanges(topic, { ...topic, ...op.payload.changes })).length > 0)
+            bump(topic, op.payload.changes);
           break;
         case 'MOVE_TOPIC':
           bump(topic, { ...op.payload, parentId: liveParent(topic.id, op.payload.parentId!) });

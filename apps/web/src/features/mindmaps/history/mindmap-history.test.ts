@@ -92,4 +92,41 @@ describe('MindMapHistory', () => {
     store().rename('a', 'fresh');
     expect(history.canRedo).toBe(false);
   });
+  it('makes a content change of several topics one step restoring all of them', () => {
+    store().updateTopics(['a', 'a1'], { markers: ['priority-1'] });
+    expect(store().topics.a?.markers).toEqual(['priority-1']);
+    expect(store().topics.a1?.markers).toEqual(['priority-1']);
+
+    expect(history.undo()).toBe('applied');
+    expect(store().topics.a?.markers).toEqual([]);
+    expect(store().topics.a1?.markers).toEqual([]);
+    expect(history.canUndo).toBe(false);
+
+    history.redo();
+    expect(store().topics.a1?.markers).toEqual(['priority-1']);
+  });
+
+  it('undoes a theme switch', () => {
+    store().updateSettings({ theme: 'dark' });
+    store().updateSettings({ lineStyle: 'ELBOW', branchColoring: 'RAINBOW' });
+
+    history.undo();
+    expect(store().settings).toMatchObject({
+      theme: 'dark',
+      lineStyle: 'CURVED',
+      branchColoring: 'NONE',
+    });
+    history.undo();
+    expect(store().settings?.theme).toBe('default');
+    history.redo();
+    expect(store().settings?.theme).toBe('dark');
+  });
+
+  it('blocks undoing a style change someone else overwrote', () => {
+    store().updateTopics(['a'], { style: { bold: true } });
+    store().applyAuthoritative([
+      topic('a', BOARD, 'a0', { side: 'RIGHT', style: { italic: true }, version: 2 }),
+    ]);
+    expect(history.undo()).toBe('blocked');
+  });
 });

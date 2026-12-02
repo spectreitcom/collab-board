@@ -1,15 +1,7 @@
-import {
-  ASSET_MAX_BYTES,
-  ASSET_MIME_TYPES,
-  type AssetMimeType,
-  normalizeUserUrl,
-  parseVideoEmbed,
-  VIDEO_PROVIDER_NAME,
-} from '@board/contracts';
-import { ApiError } from '@board/api-client';
+import { normalizeUserUrl, parseVideoEmbed, VIDEO_PROVIDER_NAME } from '@board/contracts';
 import { type Point, screenToWorld } from '@board/canvas-engine';
 
-import { apiErrorMessage } from '~/lib/api-errors';
+import { uploadErrorMessage, uploadImageAsset } from '~/lib/assets/asset-upload';
 import { assetsApi } from '~/services/api-client';
 
 import { addImage, addLink, applyLinkPreview, canEdit } from '../model/editor-commands';
@@ -36,26 +28,6 @@ export function insertionPoint(): Point {
   return screenToWorld(lastPointer ?? { x: screen.width / 2, y: screen.height / 2 }, viewport);
 }
 
-export function isSupportedImage(file: File): file is File & { type: AssetMimeType } {
-  return (ASSET_MIME_TYPES as readonly string[]).includes(file.type);
-}
-
-function readImageSize(file: File): Promise<{ width: number; height: number }> {
-  return new Promise((resolve, reject) => {
-    const url = URL.createObjectURL(file);
-    const image = new Image();
-    image.onload = () => {
-      resolve({ width: image.naturalWidth, height: image.naturalHeight });
-      URL.revokeObjectURL(url);
-    };
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error('This file is not a readable image.'));
-    };
-    image.src = url;
-  });
-}
-
 /**
  * Uploads one image (presigned POST to object storage, then server-side verification) and places it on the board.
  * The asset is stored right away; the element itself is saved with the board content from Phase 5.
@@ -64,39 +36,18 @@ async function uploadImage(file: File, centre: Point): Promise<void> {
   const media = useMediaStore.getState();
   const task = media.start(`Uploading ${file.name || 'image'}…`);
   try {
-    if (!isSupportedImage(file))
-      throw new Error('Only PNG, JPEG, WebP and GIF images can be added.');
-    if (file.size > ASSET_MAX_BYTES) throw new Error('Images can be at most 10 MB.');
     const boardId = useCanvasStore.getState().session?.boardId;
     if (!boardId) throw new Error('The board is not ready yet.');
-    const size = await readImageSize(file);
-    const ticket = await assetsApi.requestUpload({
-      boardId,
-      fileName: file.name || 'image',
-      mimeType: file.type,
-      size: file.size,
-    });
-    const form = new FormData();
-    for (const [key, value] of Object.entries(ticket.upload.fields)) form.append(key, value);
-    form.append('file', file);
-    const stored = await fetch(ticket.upload.url, {
-      method: 'POST',
-      body: form,
-      credentials: 'omit',
-    });
-    if (!stored.ok) throw new Error('The upload was rejected by the storage server.');
-    const asset = await assetsApi.complete(ticket.assetId);
+    const { asset, width, height } = await uploadImageAsset(boardId, file);
     addImage(centre, {
       assetId: asset.id,
-      width: asset.width || size.width,
-      height: asset.height || size.height,
+      width,
+      height,
       alt: file.name.replace(/\.[a-z0-9]+$/i, ''),
     });
     useMediaStore.getState().finish(task);
   } catch (error) {
-    useMediaStore
-      .getState()
-      .fail(task, error instanceof ApiError ? apiErrorMessage(error) : (error as Error).message);
+    useMediaStore.getState().fail(task, uploadErrorMessage(error));
   }
 }
 

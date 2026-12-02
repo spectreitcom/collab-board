@@ -6,6 +6,7 @@ import { useSyncStore } from '~/lib/sync/sync-store';
 
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
+import { SIDE_PANEL_STORAGE_KEY, useSidePanelStore } from '../stores/side-panel-store';
 import {
   BOARD,
   fakeCanvasContext,
@@ -66,7 +67,11 @@ describe('MindMapEditor', () => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    useSidePanelStore.setState({ open: false, tab: 'format', popover: null });
+  });
   afterEach(cleanup);
 
   it('renders the map with its toolbar and connects the sync for the session', () => {
@@ -76,8 +81,10 @@ describe('MindMapEditor', () => {
     const layouts = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Layout' });
     expect([...layouts.options].map((o) => o.text)).toEqual([
       'Mind map',
-      'Logic chart',
+      'Logic chart (right)',
+      'Logic chart (left)',
       'Org chart',
+      'Tree',
     ]);
     expect(screen.getByTestId('save-status').textContent).toBe('Saved');
     expect(sync.connect).toHaveBeenCalledWith(BOARD, expect.anything(), USER, expect.anything());
@@ -187,5 +194,103 @@ describe('MindMapEditor', () => {
 
     act(() => useMindMapStore.getState().select(['a'], 'a'));
     expect(useMapViewportStore.getState().viewport).not.toEqual(away);
+  });
+
+  it('sets and clears the priority with Mod + 1 / Mod + 0, keeping the keys from the browser', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    let notPrevented = true;
+    act(() => {
+      notPrevented = fireEvent.keyDown(window, { key: '1', code: 'Digit1', ctrlKey: true });
+    });
+    expect(notPrevented).toBe(false);
+    expect(useMindMapStore.getState().topics.a?.markers).toEqual(['priority-1']);
+    press('0', { code: 'Digit0', ctrlKey: true });
+    expect(useMindMapStore.getState().topics.a?.markers).toEqual([]);
+  });
+
+  it('opens the labels popover with Mod + L (not the address bar) and adds a label', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    let notPrevented = true;
+    act(() => {
+      notPrevented = fireEvent.keyDown(window, { key: 'l', code: 'KeyL', ctrlKey: true });
+    });
+    expect(notPrevented).toBe(false);
+    const field = screen.getByRole('textbox', { name: 'New label' });
+    expect(document.activeElement).toBe(field);
+    fireEvent.change(field, { target: { value: ' Urgent ' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(useMindMapStore.getState().topics.a?.labels).toEqual(['Urgent']);
+    fireEvent.change(field, { target: { value: 'urgent' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    expect(screen.getByRole('alert').textContent).toBe('This label is already on the topic.');
+    expect(useMindMapStore.getState().topics.a?.labels).toEqual(['Urgent']);
+  });
+
+  it('saves a hyperlink from the Mod + K popover', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    press('k', { code: 'KeyK', ctrlKey: true });
+    const field = screen.getByRole('textbox', { name: 'Link address' });
+    fireEvent.change(field, { target: { value: 'ftp://example.com/file' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBeNull();
+    fireEvent.change(field, { target: { value: 'example.com/page' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBe('https://example.com/page');
+    expect(screen.queryByRole('dialog', { name: 'Hyperlink' })).toBeNull();
+  });
+
+  it('toggles the side panel from the toolbar and remembers it', () => {
+    renderEditor();
+    expect(screen.queryByRole('complementary', { name: 'Topic panel' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Side panel' }));
+    expect(screen.getByRole('complementary', { name: 'Topic panel' })).toBeTruthy();
+    expect(localStorage.getItem(SIDE_PANEL_STORAGE_KEY)).toBe('open');
+    fireEvent.click(screen.getByRole('button', { name: 'Close panel' }));
+    expect(screen.queryByRole('complementary', { name: 'Topic panel' })).toBeNull();
+    expect(localStorage.getItem(SIDE_PANEL_STORAGE_KEY)).toBe('closed');
+  });
+
+  it('toggles markers from the Markers tab, one per group', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    act(() => useSidePanelStore.getState().setOpen(true));
+    fireEvent.click(screen.getByRole('tab', { name: 'Markers' }));
+    fireEvent.click(screen.getByRole('button', { name: 'priority 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'priority 3' }));
+    expect(useMindMapStore.getState().topics.a?.markers).toEqual(['priority-3']);
+    expect(screen.getByRole('button', { name: 'priority 3' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+
+  it('switches the theme from the toolbar and styles a topic from the Format tab', () => {
+    renderEditor();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Theme' }), {
+      target: { value: 'dark' },
+    });
+    expect(useMindMapStore.getState().settings?.theme).toBe('dark');
+
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    act(() => useSidePanelStore.getState().setOpen(true));
+    // Main topics are bold in the theme: the toggle turns it off.
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
+    expect(useMindMapStore.getState().topics.a?.style.bold).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Fill #dc2626' }));
+    expect(useMindMapStore.getState().topics.a?.style).toEqual({ bold: false, fill: '#dc2626' });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset style' }));
+    expect(useMindMapStore.getState().topics.a?.style).toEqual({});
+  });
+
+  it('shows the panel read-only on a view-only map', () => {
+    renderEditor({ canEdit: false });
+    act(() => useSidePanelStore.getState().setOpen(true));
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Bold' }).disabled).toBe(true);
+    press('l', { code: 'KeyL', ctrlKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Labels' })).toBeNull();
   });
 });

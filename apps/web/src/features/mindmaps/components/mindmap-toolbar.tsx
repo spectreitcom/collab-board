@@ -1,17 +1,14 @@
-import type { Board, MindMapLayout } from '@board/contracts';
+import type { Board, MindMapLayout, ThemeId } from '@board/contracts';
 import { Select } from '@board/ui/components/select';
 import { cn } from '@board/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
-import { ChevronLeft, Keyboard, Share2 } from 'lucide-react';
+import { ChevronLeft, Keyboard, PanelRight, Share2 } from 'lucide-react';
 
+import { LAYOUT_OPTIONS, THEME_OPTIONS } from '../model/map-options';
+import { updateMapSettings } from '../model/mindmap-commands';
 import { type MindMapView, useMindMapStore } from '../stores/mindmap-store';
+import { useSidePanelStore } from '../stores/side-panel-store';
 import { MindMapSaveStatus } from './mindmap-save-status';
-
-const LAYOUT_OPTIONS: readonly { value: MindMapLayout; label: string }[] = [
-  { value: 'MAP', label: 'Mind map' },
-  { value: 'LOGIC_RIGHT', label: 'Logic chart' },
-  { value: 'ORG_DOWN', label: 'Org chart' },
-];
 
 const VIEWS: readonly { value: MindMapView; label: string }[] = [
   { value: 'map', label: 'Map' },
@@ -19,8 +16,8 @@ const VIEWS: readonly { value: MindMapView; label: string }[] = [
 ];
 
 /**
- * Header of the mind map editor (spec "Screen sketch"): back link, board name, the Map / Outline toggle, the layout,
- * the shortcuts button, Share (board settings) and the save state.
+ * Header of the mind map editor (spec "Screen sketch"): back link, board name, the Map / Outline toggle, the layout
+ * and theme, the side panel toggle, the shortcuts button, Share (board settings) and the save state.
  */
 export function MindMapToolbar({
   board,
@@ -33,7 +30,9 @@ export function MindMapToolbar({
   const view = useMindMapStore((s) => s.view);
   const setView = useMindMapStore((s) => s.setView);
   const layout = useMindMapStore((s) => s.settings?.layout ?? 'MAP');
-  const setLayout = useMindMapStore((s) => s.setLayout);
+  const theme = useMindMapStore((s) => s.settings?.theme ?? 'default');
+  const panelOpen = useSidePanelStore((s) => s.open);
+  const togglePanel = useSidePanelStore((s) => s.toggle);
 
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-background px-3">
@@ -76,8 +75,8 @@ export function MindMapToolbar({
           aria-label="Layout"
           value={layout}
           disabled={!canEdit}
-          onChange={(event) => setLayout(event.target.value as MindMapLayout)}
-          className="h-8 w-36 text-xs"
+          onChange={(event) => updateMapSettings({ layout: event.target.value as MindMapLayout })}
+          className="h-8 w-40 text-xs"
         >
           {LAYOUT_OPTIONS.map((option) => (
             <option key={option.value} value={option.value}>
@@ -85,6 +84,32 @@ export function MindMapToolbar({
             </option>
           ))}
         </Select>
+        <Select
+          aria-label="Theme"
+          value={theme}
+          disabled={!canEdit}
+          onChange={(event) => updateMapSettings({ theme: event.target.value as ThemeId })}
+          className="h-8 w-32 text-xs"
+        >
+          {THEME_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+        <button
+          type="button"
+          onClick={togglePanel}
+          aria-pressed={panelOpen}
+          className={cn(
+            'grid size-8 place-items-center rounded-md hover:bg-accent hover:text-foreground',
+            panelOpen ? 'bg-accent text-foreground' : 'text-muted-foreground',
+          )}
+          aria-label="Side panel"
+          title="Side panel: format, markers, notes"
+        >
+          <PanelRight className="size-4" aria-hidden />
+        </button>
         <button
           type="button"
           onClick={onShowShortcuts}

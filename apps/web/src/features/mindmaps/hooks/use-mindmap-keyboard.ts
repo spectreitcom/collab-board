@@ -14,10 +14,12 @@ import {
   insertParentTopic,
   moveTopicAmongSiblings,
   outdentTopic,
+  setTopicPriority,
   startEditingTopic,
   toggleTopicCollapsed,
 } from '../model/mindmap-commands';
 import { useMindMapStore } from '../stores/mindmap-store';
+import { useSidePanelStore } from '../stores/side-panel-store';
 import { keyInputOf, type MindMapAction, resolveMindMapShortcut } from './mindmap-shortcuts';
 
 export interface MindMapKeyboardOptions {
@@ -96,6 +98,15 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
       return edit(indentTopic);
     case 'outdent':
       return edit(outdentTopic);
+    case 'setPriority':
+      return edit(() => setTopicPriority(action.priority));
+    // Opening the note works on read-only maps too (the panel shows it read-only).
+    case 'openNote':
+      return onPrimary(() => useSidePanelStore.getState().openNote());
+    case 'editLabels':
+      return edit(() => useSidePanelStore.getState().openPopover('labels'));
+    case 'editHyperlink':
+      return edit(() => useSidePanelStore.getState().openPopover('hyperlink'));
   }
 }
 

@@ -1,4 +1,6 @@
-import type { MindMapOperation, MindMapTopic } from '@board/contracts';
+import { emptyTopicContent, type MindMapOperation, type MindMapTopic } from '@board/contracts';
+
+import { contentChanges } from '../model/topic-content';
 
 /*
  * Turns local edits into mind map operations (same model as the canvas `diffElement`): the difference between the
@@ -36,9 +38,11 @@ export function diffTopic(
   }
   if (!base) {
     const { id, parentId, orderKey, side, title } = current!;
+    // ADD_TOPIC carries the title only; other content (set before the add was sent) follows as an update.
+    const added = { ...current!, ...emptyTopicContent(), title };
     return {
       operation: { type: 'ADD_TOPIC', topicId: id, payload: { parentId, orderKey, side, title } },
-      partial: false,
+      partial: Object.keys(contentChanges(added, current!)).length > 0,
     };
   }
   const topicId = base.id;
@@ -53,7 +57,8 @@ export function diffTopic(
     base.parentId !== current.parentId ||
     base.orderKey !== current.orderKey ||
     base.side !== current.side;
-  const renamed = base.title !== current.title;
+  const changes = contentChanges(base, current);
+  const edited = Object.keys(changes).length > 0;
   if (moved) {
     const { parentId, orderKey, side } = current;
     return {
@@ -63,17 +68,12 @@ export function diffTopic(
         expectedVersion,
         payload: { parentId, orderKey, side },
       },
-      partial: renamed,
+      partial: edited,
     };
   }
-  if (renamed) {
+  if (edited) {
     return {
-      operation: {
-        type: 'UPDATE_TOPIC',
-        topicId,
-        expectedVersion,
-        payload: { changes: { title: current.title } },
-      },
+      operation: { type: 'UPDATE_TOPIC', topicId, expectedVersion, payload: { changes } },
       partial: false,
     };
   }

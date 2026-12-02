@@ -8,10 +8,17 @@ export interface NoteEditorProps {
   /** Called with the new text when it changed: on blur and on Mod+Enter. One call is one undo step. */
   onCommit: (value: string) => void;
   readOnly?: boolean;
+  /** Focuses the field when it mounts (the note was opened by its icon or shortcut). */
+  autoFocus?: boolean;
 }
 
 /** A Markdown note field with Edit / Preview tabs. */
-export function NoteEditor({ value, onCommit, readOnly = false }: NoteEditorProps) {
+export function NoteEditor({
+  value,
+  onCommit,
+  readOnly = false,
+  autoFocus = false,
+}: NoteEditorProps) {
   const [tab, setTab] = useState<'edit' | 'preview'>('edit');
   const [draft, setDraft] = useState(value);
   const [synced, setSynced] = useState(value);
@@ -61,6 +68,7 @@ export function NoteEditor({ value, onCommit, readOnly = false }: NoteEditorProp
           value={draft}
           maxLength={TOPIC_NOTE_MAX_LENGTH}
           readOnly={readOnly}
+          autoFocus={autoFocus}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {

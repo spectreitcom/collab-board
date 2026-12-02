@@ -1111,3 +1111,42 @@ pozostałe układy i motywy.
   Grafika markerów oryginalna (proste kształty SVG).
 - Web: `NoteView`, `NoteEditor` (zakładki Edit/Preview, commit na blur i Mod+Enter, tylko gdy tekst się zmienił).
 - Zweryfikowano: testy `note-view` (4), `note-editor` (2), `marker-svg` (2).
+
+## MM2 – Task 5: web – treść tematów, panel boczny, obrazy, motywy i układy
+
+- Rysowanie: `layoutTopic(topic, resolvedStyle, imageSize)` / `measureTopic(topic, style)` w `measure-topic.ts` —
+  obraz nad tytułem (szerokość `image.width`, wysokość z proporcji wczytanego obrazu, do tego czasu 0,75), wiersz
+  markerów (16 px + 4 px odstępu na marker), tytuł z czcionką stylu (rozmiar, pogrubienie, kursywa), ikony notatki i
+  linku za tytułem, wiersz etykiet pod spodem; `ELLIPSE` powiększa pudełko o √2. `measureTopic(title, level)` zostaje
+  dla wywołań tylko z tytułem (MM1). `TopicNode` rysuje dokładnie ten układ: kształty RECT/ROUNDED/ELLIPSE/UNDERLINE/
+  NONE, markery (`markerImage`), obraz (`useAssetImage`; brakujący obraz = szare pole z ikoną „broken image” w zapisanej
+  szerokości), klik w ikonę notatki otwiera notatkę w panelu, klik w ikonę linku otwiera URL w nowej karcie
+  (`noopener,noreferrer`).
+- Układ mapy: `computeMapLayout` rozwiązuje styl każdego tematu (`resolveTopicStyle` z motywem, poziomem,
+  `branchIndexOf` i `branchColoring`) i przekazuje do silnika faktyczny `layout` i `lineStyle`; gałęzie mają kolor i
+  grubość linii z motywu, tło mapy z motywu. Pomiar odświeża się po wczytaniu obrazu (`useAssetImagesVersion`).
+- Store: `updateTopics(ids, changes | fn)` i `updateSettings(changes)` — każde jedna zmiana i jeden krok cofania;
+  `setLayout` deleguje do `updateSettings` (przełączenie układu nigdy nie zmienia `side`).
+- Sync: `diffTopic` wysyła wszystkie zmienione pola treści w `UPDATE_TOPIC.changes` (równość: niezależna od kolejności
+  kluczy, `null` ≈ brak, tablice wrażliwe na kolejność); `ADD_TOPIC` z treścią poza tytułem jest `partial` (treść idzie
+  następnym `UPDATE_TOPIC`); `UPDATE_MAP` niesie zmienione `layout`/`theme`/`branchColoring`/`lineStyle`. Historia
+  porównuje i przywraca te same pola. Pomocnicze funkcje równości w `model/topic-content.ts`.
+- Panel boczny (przełącznik w pasku narzędzi, stan otwarcia w `localStorage` `board.mindmap.sidePanel`): zakładki
+  Format (kształt, wypełnienie, obramowanie, kolor tekstu – próbki, własny kolor zatwierdzany po zamknięciu pickera,
+  „Theme colour”; rozmiar czcionki, pogrubienie, kursywa, ostrzeżenie o kontraście < 4,5, `Reset style`; układ,
+  motyw, kolorowanie gałęzi, styl linii), Markers (siatka na grupę, marker z tej samej grupy zastępuje obecny), Notes
+  (`NoteEditor`/`NoteView`). Etykiety i hiperłącze w popoverach (z panelu lub skrótem), obraz tematu: dodaj/zamień,
+  szerokość, usuń.
+- Pasek narzędzi: wybór układu (5 opcji), motyw, przycisk panelu.
+- Skróty: Mod+1…9 priorytet, Mod+0 usuwa (dopasowanie też po `event.code` `DigitN`, np. AZERTY), Mod+Shift+N notatka,
+  Mod+L etykiety, Mod+K hiperłącze — handler wywołuje `preventDefault`, więc Mod+L (pasek adresu) i Mod+K (wyszukiwarka
+  w Firefoksie) nie trafiają do przeglądarki. Nowa sekcja „Content” w oknie skrótów. **Niezweryfikowane w
+  przeglądarkach:** Chrome rezerwuje Ctrl/⌘+Shift+N (okno incognito) i nie przekazuje go stronie; Firefox i Safari
+  mają pod nim własne akcje. Notatkę zawsze otwiera ikona na temacie lub zakładka Notes.
+- Odstępstwo (decyzja kontrolera M2): przeniesione do `apps/web/src/lib/assets/` — `asset-upload.ts`
+  (`isSupportedImage`, `readImageSize`, `uploadImageAsset`, `uploadErrorMessage`) i `asset-image.ts` (dawne
+  `features/canvas/hooks/use-asset-image.ts`, plus `assetImageSize`, `useAssetImagesVersion`); canvas i mapy myśli
+  importują stamtąd. Nowy `stores/side-panel-store.ts` i `model/map-options.ts` (poza listą plików briefu).
+- Zweryfikowano: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (web 38 plików / 310 testów),
+  `pnpm --filter @board/web build` (edytor jest ładowany leniwie tylko na kliencie — `react-markdown` trafia do chunku
+  `mindmap-editor` klienta, build SSR przechodzi).

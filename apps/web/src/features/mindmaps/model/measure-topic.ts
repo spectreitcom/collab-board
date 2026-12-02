@@ -1,9 +1,27 @@
-import { type TopicLevel, TOPIC_STYLES, topicFont } from './topic-theme';
+import type { MindMapTopic } from '@board/contracts';
+import type { ResolvedStyle } from '@board/mindmap-engine';
+
+import { TOPIC_FONT_FAMILY, type TopicLevel, TOPIC_STYLES, topicFont } from './topic-theme';
 
 /** Widest topic box (px, padding included); longer titles wrap at word boundaries, long words inside the word. */
 export const TOPIC_MAX_WIDTH = 320;
 /** Shown, and measured, for an empty title. It is never stored. */
 export const TOPIC_PLACEHOLDER = 'Topic';
+
+/** Marker icons before the title: size and gap (px). */
+export const MARKER_SIZE = 16;
+export const MARKER_GAP = 4;
+/** Note and link indicator icons after the title: size and gap (px). */
+export const INDICATOR_SIZE = 16;
+export const INDICATOR_GAP = 4;
+/** Label chips below the title. */
+export const LABEL_CHIP = { height: 18, fontSize: 11, paddingX: 6, gap: 4 } as const;
+/** Vertical gap between the image, the title row and the label row. */
+export const CONTENT_GAP = 6;
+/** Height / width of an image whose size is not known (loading, missing). */
+export const UNKNOWN_IMAGE_RATIO = 0.75;
+/** Narrowest wrap width of a title squeezed by markers and indicators. */
+const MIN_TITLE_WIDTH = 40;
 
 export interface TopicTitleLayout {
   /** The title broken into the lines drawn on the map (explicit line breaks kept). */
@@ -13,9 +31,17 @@ export interface TopicTitleLayout {
   readonly height: number;
 }
 
-/** Results are cached by `(title, level)`; the cache starts over when it grows past this many entries. */
+/** Results are cached by their inputs; a cache starts over when it grows past this many entries. */
 const CACHE_LIMIT = 20_000;
-const cache = new Map<string, TopicTitleLayout>();
+
+function cached<T>(cache: Map<string, T>, key: string, compute: () => T): T {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const result = compute();
+  if (cache.size >= CACHE_LIMIT) cache.clear();
+  cache.set(key, result);
+  return result;
+}
 
 let context: CanvasRenderingContext2D | null | undefined;
 
@@ -32,14 +58,13 @@ function canvasContext(): CanvasRenderingContext2D | null {
 
 type Measure = (text: string) => number;
 
-function measurer(level: TopicLevel): Measure {
+function measurer(font: string, fontSize: number): Measure {
   const ctx = canvasContext();
   if (!ctx) {
     // No canvas (SSR, tests): an average glyph is about 0.6 em wide.
-    const glyph = TOPIC_STYLES[level].fontSize * 0.6;
+    const glyph = fontSize * 0.6;
     return (text) => Array.from(text).length * glyph;
   }
-  const font = topicFont(level);
   return (text) => {
     ctx.font = font;
     return ctx.measureText(text).width;
@@ -81,29 +106,298 @@ function wrapParagraph(paragraph: string, maxWidth: number, measure: Measure): s
   return lines;
 }
 
-/** Lines and box size of a title at a level, laid out exactly as `TopicNode` draws it. */
-export function layoutTopicTitle(title: string, level: TopicLevel): TopicTitleLayout {
-  const key = `${level}\u0000${title}`;
-  const cached = cache.get(key);
-  if (cached) return cached;
+/** Lines of a text wrapped at `maxWidth` and the width of the widest one. */
+function wrapText(
+  text: string,
+  maxWidth: number,
+  measure: Measure,
+): { lines: string[]; width: number } {
+  const lines = text
+    .split('\n')
+    .flatMap((paragraph) => wrapParagraph(paragraph, maxWidth, measure));
+  return { lines, width: Math.ceil(Math.min(maxWidth, Math.max(...lines.map(measure)))) };
+}
 
-  const style = TOPIC_STYLES[level];
-  const measure = measurer(level);
-  const maxText = TOPIC_MAX_WIDTH - style.paddingX * 2;
-  const text = title === '' ? TOPIC_PLACEHOLDER : title;
-  const lines = text.split('\n').flatMap((paragraph) => wrapParagraph(paragraph, maxText, measure));
-  const textWidth = Math.min(maxText, Math.max(...lines.map(measure)));
-  const result: TopicTitleLayout = {
-    lines,
-    width: Math.ceil(textWidth) + style.paddingX * 2,
-    height: lines.length * style.lineHeight + style.paddingY * 2,
+const titleCache = new Map<string, TopicTitleLayout>();
+
+/** Lines and box size of a title at an MM1 level, with that level's built-in font and padding. */
+export function layoutTopicTitle(title: string, level: TopicLevel): TopicTitleLayout {
+  return cached(titleCache, `${level}\u0000${title}`, () => {
+    const style = TOPIC_STYLES[level];
+    const measure = measurer(topicFont(level), style.fontSize);
+    const maxText = TOPIC_MAX_WIDTH - style.paddingX * 2;
+    const { lines, width } = wrapText(title === '' ? TOPIC_PLACEHOLDER : title, maxText, measure);
+    return {
+      lines,
+      width: width + style.paddingX * 2,
+      height: lines.length * style.lineHeight + style.paddingY * 2,
+    };
+  });
+}
+
+/** Font of a topic title. */
+export interface TopicFont {
+  readonly size: number;
+  /** Line height in px. */
+  readonly lineHeight: number;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+export function topicFontOf(style: Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic'>): TopicFont {
+  return {
+    size: style.fontSize,
+    lineHeight: Math.round(style.fontSize * 1.3),
+    bold: style.bold,
+    italic: style.italic,
   };
-  if (cache.size >= CACHE_LIMIT) cache.clear();
-  cache.set(key, result);
-  return result;
+}
+
+/** CSS / canvas font shorthand. */
+export function cssFont(font: TopicFont): string {
+  return `${font.italic ? 'italic ' : ''}${font.bold ? 'bold' : 'normal'} ${font.size}px ${TOPIC_FONT_FAMILY}`;
+}
+
+/** Konva `fontStyle` of a font. */
+export function konvaFontStyle(font: TopicFont): string {
+  if (font.bold && font.italic) return 'italic bold';
+  return font.bold ? 'bold' : font.italic ? 'italic' : 'normal';
+}
+
+/** Padding between a topic's border and its content; grows with the font size. */
+export function topicPadding(fontSize: number): { x: number; y: number } {
+  return { x: Math.round(fontSize * 0.75), y: Math.round(fontSize * 0.5) };
+}
+
+const textCache = new Map<string, { lines: readonly string[]; width: number; height: number }>();
+
+/** Lines and text width of a title in a font, wrapped at `maxWidth` (the placeholder for an empty title). */
+export function layoutTitleText(
+  title: string,
+  font: TopicFont,
+  maxWidth: number,
+): { lines: readonly string[]; width: number; height: number } {
+  const css = cssFont(font);
+  return cached(textCache, `${css}\u0000${maxWidth}\u0000${title}`, () => {
+    const { lines, width } = wrapText(
+      title === '' ? TOPIC_PLACEHOLDER : title,
+      maxWidth,
+      measurer(css, font.size),
+    );
+    return { lines, width, height: lines.length * font.lineHeight };
+  });
+}
+export interface Box {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** Where everything inside a topic box is drawn (relative to the box), and the box size. */
+export interface TopicContentLayout {
+  readonly width: number;
+  readonly height: number;
+  readonly font: TopicFont;
+  readonly lines: readonly string[];
+  /** The title text area. */
+  readonly title: Box;
+  /** Width the title wraps at (the title editor grows up to it). */
+  readonly titleMaxWidth: number;
+  readonly markers: readonly {
+    readonly id: MindMapTopic['markers'][number];
+    readonly x: number;
+    readonly y: number;
+  }[];
+  readonly indicators: readonly {
+    readonly kind: 'note' | 'link';
+    readonly x: number;
+    readonly y: number;
+  }[];
+  readonly labels: readonly {
+    readonly text: string;
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+  }[];
+  readonly image: Box | null;
+}
+
+export type TopicContent = Pick<
+  MindMapTopic,
+  'title' | 'note' | 'markers' | 'labels' | 'hyperlink' | 'image'
+>;
+export type TopicContentStyle = Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic' | 'shape'>;
+/** Natural size of the topic image, when it is known (loaded). */
+export type ImageSize = { width: number; height: number } | null | undefined;
+
+const contentCache = new Map<string, TopicContentLayout>();
+
+/** Label chips flowed into rows of at most `maxWidth`. */
+function layoutLabels(
+  labels: readonly string[],
+  maxWidth: number,
+): {
+  chips: { text: string; x: number; row: number; width: number }[];
+  width: number;
+  rows: number;
+} {
+  const measure = measurer(
+    `normal ${LABEL_CHIP.fontSize}px ${TOPIC_FONT_FAMILY}`,
+    LABEL_CHIP.fontSize,
+  );
+  const chips: { text: string; x: number; row: number; width: number }[] = [];
+  let x = 0;
+  let row = 0;
+  let width = 0;
+  for (const text of labels) {
+    const chip = Math.min(maxWidth, Math.ceil(measure(text)) + LABEL_CHIP.paddingX * 2);
+    if (x > 0 && x + chip > maxWidth) {
+      row++;
+      x = 0;
+    }
+    chips.push({ text, x, row, width: chip });
+    x += chip + LABEL_CHIP.gap;
+    width = Math.max(width, x - LABEL_CHIP.gap);
+  }
+  return { chips, width, rows: labels.length > 0 ? row + 1 : 0 };
+}
+
+/**
+ * Layout of a topic box with its content, top to bottom: the image (at its stored width), the row of markers, title
+ * and note / link indicators, then the label chips — each centred. `ELLIPSE` boxes are enlarged so the content fits
+ * inside the ellipse. `TopicNode` draws exactly this layout.
+ */
+export function layoutTopic(
+  topic: TopicContent,
+  style: TopicContentStyle,
+  imageSize?: ImageSize,
+): TopicContentLayout {
+  const key = JSON.stringify([
+    topic.title,
+    topic.markers,
+    topic.labels,
+    topic.note !== '',
+    topic.hyperlink !== null,
+    topic.image?.width ?? null,
+    imageSize ? imageSize.height / imageSize.width : null,
+    style.fontSize,
+    style.bold,
+    style.italic,
+    style.shape,
+  ]);
+  return cached(contentCache, key, () => computeTopicLayout(topic, style, imageSize));
+}
+
+function computeTopicLayout(
+  topic: TopicContent,
+  style: TopicContentStyle,
+  imageSize: ImageSize,
+): TopicContentLayout {
+  const font = topicFontOf(style);
+  const padding = topicPadding(font.size);
+  const markersWidth = topic.markers.length * (MARKER_SIZE + MARKER_GAP);
+  const kinds = [
+    ...(topic.note !== '' ? (['note'] as const) : []),
+    ...(topic.hyperlink !== null ? (['link'] as const) : []),
+  ];
+  const indicatorsWidth = kinds.length * (INDICATOR_GAP + INDICATOR_SIZE);
+  const titleMaxWidth = Math.max(
+    MIN_TITLE_WIDTH,
+    TOPIC_MAX_WIDTH - padding.x * 2 - markersWidth - indicatorsWidth,
+  );
+  const text = layoutTitleText(topic.title, font, titleMaxWidth);
+  const rowWidth = markersWidth + text.width + indicatorsWidth;
+  const iconRow = topic.markers.length > 0 || kinds.length > 0;
+  const rowHeight = Math.max(text.height, iconRow ? MARKER_SIZE : 0);
+
+  const image = topic.image
+    ? {
+        width: topic.image.width,
+        height: Math.round(
+          topic.image.width *
+            (imageSize && imageSize.width > 0
+              ? imageSize.height / imageSize.width
+              : UNKNOWN_IMAGE_RATIO),
+        ),
+      }
+    : null;
+  const labels = layoutLabels(
+    topic.labels,
+    Math.max(rowWidth, image?.width ?? 0, TOPIC_MAX_WIDTH - padding.x * 2),
+  );
+  const labelsHeight =
+    labels.rows > 0 ? labels.rows * LABEL_CHIP.height + (labels.rows - 1) * LABEL_CHIP.gap : 0;
+
+  const contentWidth = Math.max(rowWidth, image?.width ?? 0, labels.width);
+  const contentHeight =
+    (image ? image.height + CONTENT_GAP : 0) +
+    rowHeight +
+    (labelsHeight > 0 ? CONTENT_GAP + labelsHeight : 0);
+  // An ellipse through the corners of the content box has semi-axes √2 times larger.
+  const scale = style.shape === 'ELLIPSE' ? Math.SQRT2 : 1;
+  const width = Math.ceil(contentWidth * scale + padding.x * 2);
+  const height = Math.ceil(contentHeight * scale + padding.y * 2);
+  const left = (width - contentWidth) / 2;
+  let y = (height - contentHeight) / 2;
+
+  const imageBox = image ? { x: (width - image.width) / 2, y, ...image } : null;
+  if (image) y += image.height + CONTENT_GAP;
+  const rowLeft = (width - rowWidth) / 2;
+  const iconY = y + (rowHeight - MARKER_SIZE) / 2;
+  const markers = topic.markers.map((id, i) => ({
+    id,
+    x: rowLeft + i * (MARKER_SIZE + MARKER_GAP),
+    y: iconY,
+  }));
+  const title = {
+    x: rowLeft + markersWidth,
+    y: y + (rowHeight - text.height) / 2,
+    width: text.width,
+    height: text.height,
+  };
+  const indicators = kinds.map((kind, i) => ({
+    kind,
+    x: title.x + title.width + INDICATOR_GAP + i * (INDICATOR_SIZE + INDICATOR_GAP),
+    y: iconY,
+  }));
+  y += rowHeight + CONTENT_GAP;
+  const labelsLeft = left + (contentWidth - labels.width) / 2;
+  const chips = labels.chips.map((chip) => ({
+    text: chip.text,
+    x: labelsLeft + chip.x,
+    y: y + chip.row * (LABEL_CHIP.height + LABEL_CHIP.gap),
+    width: chip.width,
+  }));
+
+  return {
+    width,
+    height,
+    font,
+    lines: text.lines,
+    title,
+    titleMaxWidth,
+    markers,
+    indicators,
+    labels: chips,
+    image: imageBox,
+  };
 }
 
 /** Box size of a topic (padding included) — the engine lays out these sizes. */
-export function measureTopic(title: string, level: TopicLevel): { width: number; height: number } {
-  return layoutTopicTitle(title, level);
+export function measureTopic(title: string, level: TopicLevel): { width: number; height: number };
+/** Box size of a topic with its content, drawn in `style` (see `layoutTopic`). */
+export function measureTopic(
+  topic: TopicContent,
+  style: TopicContentStyle,
+  imageSize?: ImageSize,
+): { width: number; height: number };
+export function measureTopic(
+  topic: string | TopicContent,
+  style: TopicLevel | TopicContentStyle,
+  imageSize?: ImageSize,
+): { width: number; height: number } {
+  if (typeof topic === 'string') return layoutTopicTitle(topic, style as TopicLevel);
+  const { width, height } = layoutTopic(topic, style as TopicContentStyle, imageSize);
+  return { width, height };
 }

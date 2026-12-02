@@ -213,4 +213,53 @@ describe('resolveMindMapShortcut', () => {
     expect(keys).toContain('Shift + Delete / Backspace');
     expect(keys).not.toContain('Mod + Shift + Backspace');
   });
+  it('sets priority markers with Mod + 1…9 and clears them with Mod + 0', () => {
+    expect(resolveMindMapShortcut(key('1', { ctrlKey: true, code: 'Digit1' }))).toEqual({
+      type: 'setPriority',
+      priority: 1,
+    });
+    expect(resolveMindMapShortcut(mac('9', { metaKey: true, code: 'Digit9' }))).toEqual({
+      type: 'setPriority',
+      priority: 9,
+    });
+    expect(resolveMindMapShortcut(key('0', { ctrlKey: true, code: 'Digit0' }))).toEqual({
+      type: 'setPriority',
+      priority: 0,
+    });
+    // AZERTY: the digit row reports symbols without Shift; matched by the physical key.
+    expect(resolveMindMapShortcut(key('&', { ctrlKey: true, code: 'Digit1' }))).toEqual({
+      type: 'setPriority',
+      priority: 1,
+    });
+    // Without Mod a digit types the title.
+    expect(resolveMindMapShortcut(key('1', { code: 'Digit1' }))).toEqual({
+      type: 'startEdit',
+      text: '1',
+    });
+  });
+
+  it('opens the note, labels and hyperlink with Mod + Shift + N, Mod + L and Mod + K', () => {
+    expect(
+      resolveMindMapShortcut(key('N', { ctrlKey: true, shiftKey: true, code: 'KeyN' })),
+    ).toEqual({ type: 'openNote' });
+    expect(resolveMindMapShortcut(key('l', { ctrlKey: true, code: 'KeyL' }))).toEqual({
+      type: 'editLabels',
+    });
+    expect(resolveMindMapShortcut(mac('k', { metaKey: true, code: 'KeyK' }))).toEqual({
+      type: 'editHyperlink',
+    });
+    // Non-Latin layout: matched by the key code.
+    expect(resolveMindMapShortcut(key('д', { ctrlKey: true, code: 'KeyL' }))).toEqual({
+      type: 'editLabels',
+    });
+    // Mod + N alone stays with the browser (new window).
+    expect(resolveMindMapShortcut(key('n', { ctrlKey: true, code: 'KeyN' }))).toBeNull();
+  });
+
+  it('lists the content shortcuts in the help dialog', () => {
+    const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
+    expect(keys).toEqual(
+      expect.arrayContaining(['Mod + 1…9', 'Mod + 0', 'Mod + Shift + N', 'Mod + L', 'Mod + K']),
+    );
+  });
 });

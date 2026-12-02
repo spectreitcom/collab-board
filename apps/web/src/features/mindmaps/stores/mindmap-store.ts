@@ -8,6 +8,8 @@ import {
 } from '@board/contracts';
 import type { TreeEdit } from '@board/mindmap-engine';
 import { enableMapSet } from 'immer';
+
+import { sameValue } from '../model/topic-content';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
@@ -28,6 +30,16 @@ export interface MindMapSelection {
 }
 
 export type MindMapView = 'map' | 'outline';
+
+/** Content fields edited from the side panel, markers and shortcuts (the title has `rename`). */
+export type TopicContentChanges = Partial<
+  Pick<MindMapTopic, 'note' | 'markers' | 'labels' | 'hyperlink' | 'image' | 'style'>
+>;
+
+/** Map settings the user edits (layout and appearance). */
+export type MapSettingsChanges = Partial<
+  Pick<MindMapSettings, 'layout' | 'theme' | 'branchColoring' | 'lineStyle'>
+>;
 
 interface MindMapState {
   session: MindMapSession | null;
@@ -51,6 +63,16 @@ interface MindMapState {
   stopEditing: () => void;
   toggleCollapsed: (id: string) => void;
   expandAll: () => void;
+  /**
+   * Changes content fields of several topics as one change (one undo step). `changes` may depend on the topic (e.g.
+   * toggling a marker); topics whose content would not change are skipped.
+   */
+  updateTopics: (
+    ids: readonly string[],
+    changes: TopicContentChanges | ((topic: MindMapTopic) => TopicContentChanges),
+  ) => void;
+  /** Changes the map settings as one change (one undo step). Never touches topics (a layout switch keeps `side`). */
+  updateSettings: (changes: MapSettingsChanges) => void;
   setLayout: (layout: MindMapLayout) => void;
   setView: (view: MindMapView) => void;
   /**
@@ -78,7 +100,7 @@ interface MindMapState {
 export interface MindMapChange {
   ids: readonly string[];
   previous: Readonly<Record<string, MindMapTopic>>;
-  /** Settings before the change, when they changed (layout). */
+  /** Settings before the change, when they changed (layout, appearance). */
   settingsPrevious?: MindMapSettings;
   /** Selection before the change (undo restores it). */
   selectionPrevious: MindMapSelection;
@@ -87,7 +109,7 @@ type ChangeListener = (change: MindMapChange) => void;
 const changeListeners = new Set<ChangeListener>();
 
 /**
- * Local edits (structure edits, renames, layout, history) are reported to subscribers — the mind map sync turns them
+ * Local edits (structure edits, renames, content, settings, history) are reported to subscribers — the mind map sync turns them
  * into operations, the undo history records them. Folding, selection and server state are not reported.
  */
 export function subscribeMindMapChanges(listener: ChangeListener): () => void {
@@ -304,15 +326,47 @@ export const useMindMapStore = create<MindMapState>()(
           state.collapsed.clear();
         }),
 
-      setLayout: (layout) => {
-        const settingsPrevious = get().settings;
-        if (!settingsPrevious || settingsPrevious.layout === layout) return;
+      updateTopics: (ids, changes) => {
+        const previous = get().topics;
+        const updates = new Map<string, TopicContentChanges>();
+        for (const id of new Set(ids)) {
+          const topic = previous[id];
+          if (!topic) continue;
+          const next = typeof changes === 'function' ? changes(topic) : changes;
+          const differs = (Object.keys(next) as (keyof TopicContentChanges)[]).some(
+            (field) => !sameValue(topic[field], next[field]),
+          );
+          if (differs) updates.set(id, next);
+        }
+        if (updates.size === 0) return;
         const selectionPrevious = selectionOf();
         set((state) => {
-          state.settings!.layout = layout;
+          const now = new Date().toISOString();
+          for (const [id, next] of updates) {
+            const topic = state.topics[id]!;
+            Object.assign(topic, next);
+            topic.updatedAt = now;
+            if (state.session) topic.updatedBy = state.session.userId;
+          }
+        });
+        changed({ ids: [...updates.keys()], previous, selectionPrevious });
+      },
+
+      updateSettings: (changes) => {
+        const settingsPrevious = get().settings;
+        if (!settingsPrevious) return;
+        const fields = (Object.keys(changes) as (keyof MapSettingsChanges)[]).filter(
+          (field) => changes[field] !== undefined && changes[field] !== settingsPrevious[field],
+        );
+        if (fields.length === 0) return;
+        const selectionPrevious = selectionOf();
+        set((state) => {
+          Object.assign(state.settings!, Object.fromEntries(fields.map((f) => [f, changes[f]])));
         });
         changed({ ids: [], previous: get().topics, settingsPrevious, selectionPrevious });
       },
+
+      setLayout: (layout) => get().updateSettings({ layout }),
 
       setView: (view) =>
         set((state) => {

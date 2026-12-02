@@ -1,10 +1,12 @@
 import { normalizeUserUrl } from '@board/contracts';
 import type { Point } from '@board/canvas-engine';
 
+import { isSupportedImage } from '~/lib/assets/asset-upload';
+
 import { parseClipboard, pasteElements, serializeSelection } from '../model/clipboard';
 import { addTextAt, canEdit } from '../model/editor-commands';
 import { useMediaStore } from '../stores';
-import { insertImages, insertionPoint, insertLink, isSupportedImage, pointerWorld } from './media';
+import { insertImages, insertionPoint, insertLink, pointerWorld } from './media';
 
 /**
  * Pasted text (spec 25): elements copied in the editor are pasted as elements, a URL becomes a link card (or a

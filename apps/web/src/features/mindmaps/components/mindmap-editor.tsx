@@ -9,12 +9,14 @@ import { navigateOutline } from '../model/outline-navigation';
 import { useMapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
+import { useSidePanelStore } from '../stores/side-panel-store';
 import { connectMindMapSync } from '../sync/connect-mindmap-sync';
 import { MapView } from './map-view';
 import { type MindMapConflict, MindMapNotices } from './mindmap-notices';
 import { MindMapShortcutsDialog } from './mindmap-shortcuts-dialog';
 import { MindMapToolbar } from './mindmap-toolbar';
 import { OutlineView } from './outline-view';
+import { SidePanel } from './side-panel/side-panel';
 
 export interface MindMapEditorProps {
   board: Board;
@@ -35,6 +37,7 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const ready = useMindMapStore((s) => s.session?.boardId === board.id);
   const view = useMindMapStore((s) => s.view);
+  const panelOpen = useSidePanelStore((s) => s.open);
   const map = useMapLayout();
 
   useViewState(board.id);
@@ -81,13 +84,16 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
   return (
     <div className="flex h-dvh flex-col">
       <MindMapToolbar board={board} onShowShortcuts={() => setShortcutsOpen(true)} />
-      <div className="relative flex-1 overflow-hidden">
-        {ready && map ? view === 'map' ? <MapView map={map} /> : <OutlineView map={map} /> : null}
-        <MindMapNotices
-          conflict={conflict}
-          onDismissConflict={() => setConflict(null)}
-          persistWarning={persistWarning}
-        />
+      <div className="flex flex-1 overflow-hidden">
+        <div className="relative flex-1 overflow-hidden">
+          {ready && map ? view === 'map' ? <MapView map={map} /> : <OutlineView map={map} /> : null}
+          <MindMapNotices
+            conflict={conflict}
+            onDismissConflict={() => setConflict(null)}
+            persistWarning={persistWarning}
+          />
+        </div>
+        {ready && panelOpen ? <SidePanel map={map} /> : null}
       </div>
       <MindMapShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>

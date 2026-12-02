@@ -3,8 +3,9 @@ import { boundingRect, type Rect, rectsIntersect, unionRects } from '@board/canv
 import type Konva from 'konva';
 import { createRoot } from 'react-dom/client';
 
+import { preloadAssetImages } from '~/lib/assets/asset-image';
+
 import { connectorLabelRects } from '../components/elements/connector-drawing';
-import { preloadAssetImages } from '../hooks/use-asset-image';
 import { toBox } from '../model/element-model';
 import { withDescendants } from '../model/hierarchy';
 import { useCanvasStore, useSelectionStore } from '../stores';

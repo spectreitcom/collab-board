@@ -85,4 +85,76 @@ describe('diffTopic', () => {
     expect(diff(undefined, { ...base, title: 'Changed' }, tombstone)?.partial).toBe(true);
     expect(diff(undefined, undefined, tombstone)).toBeNull();
   });
+  it('sends only the changed style with UPDATE_TOPIC', () => {
+    expect(diff(base, { ...base, style: { fill: '#ff0000', bold: true } })).toEqual({
+      operation: {
+        type: 'UPDATE_TOPIC',
+        topicId: ID,
+        expectedVersion: 3,
+        payload: { changes: { style: { fill: '#ff0000', bold: true } } },
+      },
+      partial: false,
+    });
+  });
+
+  it('sends every changed content field in one UPDATE_TOPIC', () => {
+    const current: MindMapTopic = {
+      ...base,
+      title: 'New',
+      note: '**note**',
+      markers: ['priority-1'],
+      labels: ['urgent'],
+      hyperlink: 'https://example.com/',
+      image: { assetId: OTHER, width: 120 },
+    };
+    expect(diff(base, current)?.operation).toEqual({
+      type: 'UPDATE_TOPIC',
+      topicId: ID,
+      expectedVersion: 3,
+      payload: {
+        changes: {
+          title: 'New',
+          note: '**note**',
+          markers: ['priority-1'],
+          labels: ['urgent'],
+          hyperlink: 'https://example.com/',
+          image: { assetId: OTHER, width: 120 },
+        },
+      },
+    });
+    // Clearing goes out as null / empty values.
+    expect(
+      diff(current, { ...current, hyperlink: null, image: null, labels: [] })?.operation,
+    ).toMatchObject({
+      payload: { changes: { hyperlink: null, image: null, labels: [] } },
+    });
+  });
+
+  it('ignores key order and null versus missing style keys, but not array order', () => {
+    const styled = { ...base, style: { fill: '#ff0000', bold: true } };
+    expect(diff(styled, { ...base, style: { bold: true, fill: '#ff0000' } })).toBeNull();
+    expect(diff(base, { ...base, style: { fill: null } })).toBeNull();
+    expect(
+      diff(
+        { ...base, image: { assetId: OTHER, width: 40 } },
+        { ...base, image: { width: 40, assetId: OTHER } },
+      ),
+    ).toBeNull();
+    const labelled = { ...base, labels: ['a', 'b'] };
+    expect(diff(labelled, { ...base, labels: ['b', 'a'] })?.operation).toMatchObject({
+      payload: { changes: { labels: ['b', 'a'] } },
+    });
+  });
+
+  it('adds a new topic with content and sends the content next', () => {
+    const result = diff(undefined, { ...base, markers: ['flag-red'] });
+    expect(result?.operation.type).toBe('ADD_TOPIC');
+    expect(result?.partial).toBe(true);
+  });
+
+  it('follows a move with the content changes', () => {
+    const result = diff(base, { ...base, orderKey: 'a1', note: 'moved' });
+    expect(result?.operation.type).toBe('MOVE_TOPIC');
+    expect(result?.partial).toBe(true);
+  });
 });

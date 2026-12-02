@@ -24,6 +24,7 @@ import {
   rejectedTitle,
   requestedParent,
 } from './rejections';
+import { settingsChanges } from '../model/topic-content';
 import { diffTopic } from './topic-diff';
 
 /** Batches stay well below the API limit (200 operations). */
@@ -379,11 +380,12 @@ export class MindMapSync {
     const local = this.currentSettings();
     if (this.settingsDirty && operations.length < MAX_BATCH_OPERATIONS) {
       this.settingsDirty = false;
-      if (local && local.layout !== this.server.settings.layout) {
+      const changes = local ? settingsChanges(this.server.settings, local) : {};
+      if (Object.keys(changes).length > 0) {
         operations.push({
           type: 'UPDATE_MAP',
           expectedVersion: this.adoption.expectedSettingsVersion(this.server.settings.version),
-          payload: { changes: { layout: local.layout } },
+          payload: { changes },
         });
       } else {
         this.adoption.forgetSettings();

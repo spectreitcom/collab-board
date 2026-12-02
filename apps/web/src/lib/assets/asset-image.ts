@@ -9,6 +9,13 @@ type Entry =
 /** One decoded image per asset, shared by every element that shows it. */
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
+/** Bumped whenever an image finished loading or failed. */
+let version = 0;
+
+function notifyAll(): void {
+  version++;
+  listeners.forEach((notify) => notify());
+}
 
 function load(assetId: string): Entry {
   const existing = cache.get(assetId);
@@ -18,11 +25,11 @@ function load(assetId: string): Entry {
   cache.set(assetId, entry);
   image.onload = () => {
     cache.set(assetId, { status: 'ready', image });
-    listeners.forEach((notify) => notify());
+    notifyAll();
   };
   image.onerror = () => {
     cache.set(assetId, { status: 'error', image: null });
-    listeners.forEach((notify) => notify());
+    notifyAll();
   };
   // Same-origin URL (API redirect to the /storage presigned URL), so the canvas is never tainted.
   image.src = assetContentUrl(assetId);
@@ -48,6 +55,28 @@ export function useAssetImage(
   if (!assetId || !entry) return { status: 'none', image: null };
   if (entry.status === 'ready') return entry;
   return { status: entry.status, image: null };
+}
+
+/**
+ * Natural size of a loaded asset image; starts loading it otherwise (undefined until it loaded, null when it failed).
+ * Browser only.
+ */
+export function assetImageSize(
+  assetId: string,
+): { width: number; height: number } | null | undefined {
+  const entry = load(assetId);
+  if (entry.status === 'error') return null;
+  if (entry.status === 'loading') return undefined;
+  return { width: entry.image.naturalWidth, height: entry.image.naturalHeight };
+}
+
+/** A number that changes whenever an asset image finished loading or failed (to re-measure what shows images). */
+export function useAssetImagesVersion(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => 0,
+  );
 }
 
 /** Resolves once these assets finished loading (or failed), e.g. before rendering an export. */

@@ -1,20 +1,71 @@
-import type { MindMapTopic } from '@board/contracts';
+import { DEFAULT_MAP_APPEARANCE, type MindMapSettings, type MindMapTopic } from '@board/contracts';
 import {
+  branchIndexOf,
   buildTree,
   childrenOf,
   layoutMindMap,
   type MindMapLayoutKind,
   type MindMapLayoutResult,
   type MindMapTree,
+  type ResolvedStyle,
+  resolveTopicStyle,
+  type Theme,
+  type ThemeLevel,
+  THEMES,
   type TopicNode,
   visibleTree,
 } from '@board/mindmap-engine';
 import { useMemo } from 'react';
 
+import { assetImageSize, useAssetImagesVersion } from '~/lib/assets/asset-image';
+
 import { useMindMapStore } from '../stores/mindmap-store';
 import { descendantCount } from './mindmap-commands';
-import { layoutTopicTitle } from './measure-topic';
+import { type ImageSize, layoutTopic, type TopicContentLayout } from './measure-topic';
 import { type TopicLevel, topicLevel } from './topic-theme';
+
+/** Map settings the drawing depends on. */
+export type MapAppearance = Pick<
+  MindMapSettings,
+  'layout' | 'theme' | 'branchColoring' | 'lineStyle'
+>;
+
+export const DEFAULT_APPEARANCE: MapAppearance = { layout: 'MAP', ...DEFAULT_MAP_APPEARANCE };
+
+/** Natural size of a topic image by asset id (undefined: not known yet, null: missing). */
+export type ImageSizeLookup = (assetId: string) => ImageSize;
+
+const THEME_LEVEL: Readonly<Record<TopicLevel, ThemeLevel>> = { 0: 'root', 1: 'main', 2: 'sub' };
+
+/** Resolved styles are shared between layouts while their inputs are equal (keeps `TopicNode` memoized). */
+const styleCache = new Map<string, ResolvedStyle>();
+function resolveStyle(
+  appearance: MapAppearance,
+  level: ThemeLevel,
+  branchIndex: number | null,
+  topic: MindMapTopic,
+): ResolvedStyle {
+  const key = JSON.stringify([
+    appearance.theme,
+    appearance.branchColoring,
+    level,
+    branchIndex,
+    topic.style,
+  ]);
+  let style = styleCache.get(key);
+  if (!style) {
+    if (styleCache.size >= 20_000) styleCache.clear();
+    style = resolveTopicStyle(
+      THEMES[appearance.theme],
+      level,
+      branchIndex,
+      appearance.branchColoring,
+      topic.style,
+    );
+    styleCache.set(key, style);
+  }
+  return style;
+}
 
 export interface MapLayout {
   /** The whole attached tree (folded branches included). */
@@ -23,7 +74,12 @@ export interface MapLayout {
   readonly visible: MindMapTree;
   readonly layout: MindMapLayoutResult;
   readonly kind: MindMapLayoutKind;
+  readonly theme: Theme;
   readonly levels: ReadonlyMap<string, TopicLevel>;
+  /** Style each topic is drawn with (theme, branch colouring, the topic's overrides). */
+  readonly styles: ReadonlyMap<string, ResolvedStyle>;
+  /** Content layout inside each topic box (what `TopicNode` draws). */
+  readonly contents: ReadonlyMap<string, TopicContentLayout>;
   /** Hidden descendants of each visible folded topic. */
   readonly hidden: ReadonlyMap<string, number>;
 }
@@ -54,31 +110,48 @@ function depths(
   return result;
 }
 
-/** Measures every topic at its level and lays out the visible tree (pure; memoized by `useMapLayout`). */
+/** Measures every topic with its content and style and lays out the visible tree (pure; memoized by `useMapLayout`). */
 export function computeMapLayout(
   topics: Readonly<Record<string, MindMapTopic>>,
   rootId: string,
   collapsed: ReadonlySet<string>,
-  kind: MindMapLayoutKind,
+  appearance: MapAppearance = DEFAULT_APPEARANCE,
+  imageSize: ImageSizeLookup = () => undefined,
 ): MapLayout | null {
   if (!topics[rootId]) return null;
   const levels = new Map<string, TopicLevel>();
   const nodes: TopicNode[] = [];
-  for (const [id, depth] of depths(topics, rootId)) {
+  const reachable = depths(topics, rootId);
+  for (const [id, depth] of reachable) {
     const topic = topics[id]!;
-    const level = topicLevel(depth);
-    levels.set(id, level);
-    const size = layoutTopicTitle(topic.title, level);
+    levels.set(id, topicLevel(depth));
     nodes.push({
       id,
       parentId: topic.parentId,
       orderKey: topic.orderKey,
       side: topic.side,
-      width: size.width,
-      height: size.height,
+      width: 0,
+      height: 0,
     });
   }
-  const tree = buildTree(nodes, rootId);
+  // Branch colours need the tree (the index of the root child a topic descends from), sizes need the colours' style.
+  const structure = buildTree(nodes, rootId);
+  const styles = new Map<string, ResolvedStyle>();
+  const contents = new Map<string, TopicContentLayout>();
+  const measured = nodes.map((node) => {
+    const topic = topics[node.id]!;
+    const style = resolveStyle(
+      appearance,
+      THEME_LEVEL[levels.get(node.id)!],
+      branchIndexOf(structure, node.id),
+      topic,
+    );
+    const content = layoutTopic(topic, style, topic.image ? imageSize(topic.image.assetId) : null);
+    styles.set(node.id, style);
+    contents.set(node.id, content);
+    return { ...node, width: content.width, height: content.height };
+  });
+  const tree = buildTree(measured, rootId);
   const visible = visibleTree(tree, collapsed);
   const hidden = new Map<string, number>();
   for (const id of collapsed) {
@@ -86,17 +159,44 @@ export function computeMapLayout(
       hidden.set(id, descendantCount(tree, id));
     }
   }
-  return { tree, visible, layout: layoutMindMap(visible, kind), kind, levels, hidden };
+  return {
+    tree,
+    visible,
+    layout: layoutMindMap(visible, appearance.layout, { lineStyle: appearance.lineStyle }),
+    kind: appearance.layout,
+    theme: THEMES[appearance.theme],
+    levels,
+    styles,
+    contents,
+    hidden,
+  };
 }
 
-/** The map as currently drawn, recomputed when topics, folding or the layout change. */
+/** The map as currently drawn, recomputed when topics, folding, the settings or a loaded image change. */
 export function useMapLayout(): MapLayout | null {
   const topics = useMindMapStore((s) => s.topics);
   const rootId = useMindMapStore((s) => s.session?.boardId ?? null);
   const collapsed = useMindMapStore((s) => s.collapsed);
-  const kind = useMindMapStore((s) => s.settings?.layout ?? 'MAP');
+  const layout = useMindMapStore((s) => s.settings?.layout ?? DEFAULT_APPEARANCE.layout);
+  const theme = useMindMapStore((s) => s.settings?.theme ?? DEFAULT_APPEARANCE.theme);
+  const branchColoring = useMindMapStore(
+    (s) => s.settings?.branchColoring ?? DEFAULT_APPEARANCE.branchColoring,
+  );
+  const lineStyle = useMindMapStore((s) => s.settings?.lineStyle ?? DEFAULT_APPEARANCE.lineStyle);
+  const images = useAssetImagesVersion();
   return useMemo(
-    () => (rootId ? computeMapLayout(topics, rootId, collapsed, kind) : null),
-    [topics, rootId, collapsed, kind],
+    () =>
+      rootId
+        ? computeMapLayout(
+            topics,
+            rootId,
+            collapsed,
+            { layout, theme, branchColoring, lineStyle },
+            assetImageSize,
+          )
+        : null,
+    // `images` changes when an image finished loading: its topic is measured again.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [topics, rootId, collapsed, layout, theme, branchColoring, lineStyle, images],
   );
 }

@@ -280,6 +280,43 @@ describe('MindMapSync', () => {
     });
   });
 
+  it('sends appearance changes and topic content as UPDATE_MAP and UPDATE_TOPIC', async () => {
+    const { sync } = connect();
+    store().updateSettings({ theme: 'dark', lineStyle: 'ELBOW' });
+    store().updateTopics([A], { markers: ['priority-2'], style: { bold: true } });
+    await vi.advanceTimersByTimeAsync(500);
+
+    const operations = server.sent.flatMap((batch) => batch.operations);
+    expect(operations).toEqual(
+      expect.arrayContaining([
+        {
+          type: 'UPDATE_MAP',
+          expectedVersion: 1,
+          payload: { changes: { theme: 'dark', lineStyle: 'ELBOW' } },
+        },
+        {
+          type: 'UPDATE_TOPIC',
+          topicId: A,
+          expectedVersion: 1,
+          payload: { changes: { markers: ['priority-2'], style: { bold: true } } },
+        },
+      ]),
+    );
+    expect(server.topics.get(A)).toMatchObject({ markers: ['priority-2'], style: { bold: true } });
+    expect(store().settings).toMatchObject({ theme: 'dark', lineStyle: 'ELBOW', version: 2 });
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('sends the content of a topic added and filled before the add was saved', async () => {
+    const { sync } = connect();
+    store().applyEdit(addChild(treeOf(store().topics), A, () => uuid(500)));
+    store().updateTopics([uuid(500)], { note: 'Remember' });
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(server.topics.get(uuid(500))).toMatchObject({ note: 'Remember' });
+    expect(sync.unsaved).toBe(false);
+  });
+
   it('re-sends a failed batch with the same operation id', async () => {
     connect();
     server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));

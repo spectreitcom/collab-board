@@ -1,4 +1,4 @@
-import type { MindMapTopic } from '@board/contracts';
+import type { MarkerId, MindMapTopic, TopicStyle } from '@board/contracts';
 import {
   addChild,
   addSibling,
@@ -18,7 +18,12 @@ import {
   type TreeEdit,
 } from '@board/mindmap-engine';
 
-import { useMindMapStore } from '../stores/mindmap-store';
+import {
+  type MapSettingsChanges,
+  type TopicContentChanges,
+  useMindMapStore,
+} from '../stores/mindmap-store';
+import { setPriorityMarker, toggleMarker } from './topic-content';
 
 /*
  * Editor commands shared by the keyboard, the mouse, the context menu and the toolbar: they read the store, run a
@@ -117,4 +122,37 @@ export function descendantCount(tree: MindMapTree, id: string): number {
     stack.push(...childrenOf(tree, stack.pop()!));
   }
   return count;
+}
+
+/** The topics content edits apply to: the selection (the primary topic last). */
+export function editTargets(): string[] {
+  const { selection, primary } = store();
+  return primary === null ? [...selection] : [...selection.filter((id) => id !== primary), primary];
+}
+
+/** Changes content of the selected topics as one undo step (refused on read-only maps). */
+export function updateSelectedTopics(
+  changes: TopicContentChanges | ((topic: MindMapTopic) => TopicContentChanges),
+): void {
+  if (canEditMap()) store().updateTopics(editTargets(), changes);
+}
+
+/** Toggles a marker on the selected topics; a marker of the same group is replaced. */
+export const toggleTopicMarker = (id: MarkerId) =>
+  updateSelectedTopics((topic) => ({ markers: toggleMarker(topic.markers, id) }));
+
+/** Priority 1–9 on the selected topics; 0 removes it. */
+export const setTopicPriority = (priority: number) =>
+  updateSelectedTopics((topic) => ({ markers: setPriorityMarker(topic.markers, priority) }));
+
+/** Merges style overrides into the selected topics' styles (`null` colours fall back to the theme). */
+export const updateTopicStyle = (changes: TopicStyle) =>
+  updateSelectedTopics((topic) => ({ style: { ...topic.style, ...changes } }));
+
+/** Drops every style override of the selected topics. */
+export const resetTopicStyle = () => updateSelectedTopics({ style: {} });
+
+/** Changes the map settings (layout, theme, branch colouring, line style) as one undo step. */
+export function updateMapSettings(changes: MapSettingsChanges): void {
+  if (canEditMap()) store().updateSettings(changes);
 }

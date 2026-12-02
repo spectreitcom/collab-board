@@ -1,6 +1,9 @@
+import type { ResolvedStyle } from '@board/mindmap-engine';
+
 /**
- * The built-in look of MM1 topics, per level (root, main topic, subtopic). MM2 replaces it with selectable themes and
- * per-topic styles (spec "Themes"); until then this is the only theme.
+ * Topic levels (root, main topic, subtopic) and the MM1 look per level. The map is drawn with the themes of
+ * `@board/mindmap-engine` and per-topic styles (spec "Themes"); `TOPIC_STYLES` only backs the title-only
+ * `measureTopic(title, level)` / `layoutTopicTitle` kept for MM1 callers.
  */
 export type TopicLevel = 0 | 1 | 2;
 
@@ -78,4 +81,12 @@ export function topicLevel(depth: number): TopicLevel {
 export function topicFont(level: TopicLevel): string {
   const style = TOPIC_STYLES[level];
   return `${style.fontWeight} ${style.fontSize}px ${TOPIC_FONT_FAMILY}`;
+}
+
+/** Corner radius of `ROUNDED` boxes. */
+export function cornerRadiusOf(
+  style: Pick<ResolvedStyle, 'shape' | 'fontSize'>,
+  height: number,
+): number {
+  return style.shape === 'ROUNDED' ? Math.min(Math.round(style.fontSize * 0.6), height / 2) : 0;
 }

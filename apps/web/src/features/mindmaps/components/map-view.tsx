@@ -19,16 +19,29 @@ import {
   commitTopicTitle,
   toggleTopicCollapsed,
 } from '../model/mindmap-commands';
-import { MAP_COLORS, TOPIC_STYLES } from '../model/topic-theme';
+import { topicPadding } from '../model/measure-topic';
+import { cornerRadiusOf, MAP_COLORS } from '../model/topic-theme';
 import type { MapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
+import { useSidePanelStore } from '../stores/side-panel-store';
 import { TopicContextMenu } from './topic-context-menu';
 import { TopicEditorOverlay } from './topic-editor-overlay';
 import { TopicNode } from './topic-node';
 
 /** Extra world margin (screen px) drawn around the visible area, so panning does not show popping boxes. */
 const CULL_MARGIN = 200;
+
+/** The note icon on a topic: selects the topic and opens its note in the side panel. */
+function openTopicNote(id: string): void {
+  useMindMapStore.getState().select([id], id);
+  useSidePanelStore.getState().openNote();
+}
+
+/** The link icon on a topic: the stored http(s) URL in a new tab, without access to this page. */
+function openTopicLink(url: string): void {
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
 
 function connectorBounds(points: readonly number[]): Rect {
   const xs = points.filter((_, i) => i % 2 === 0);
@@ -124,8 +137,11 @@ export function MapView({ map }: { map: MapLayout }) {
           tabIndex={-1}
           data-testid="mindmap-canvas"
           aria-label="Mind map"
-          className="absolute inset-0 touch-none bg-slate-50 outline-none select-none dark:bg-slate-900"
-          style={{ cursor: gesture.panning ? 'grabbing' : 'default' }}
+          className="absolute inset-0 touch-none outline-none select-none"
+          style={{
+            cursor: gesture.panning ? 'grabbing' : 'default',
+            background: map.theme.background,
+          }}
         >
           {ready ? (
             <Stage
@@ -162,6 +178,7 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
   const selected = new Set(selection);
   const drag = gesture.drag;
   const dragBox = drag ? map.layout.boxes.get(drag.id) : undefined;
+  const dragStyle = drag ? map.styles.get(drag.id) : undefined;
   const indicator = drag?.drop?.indicator;
 
   return (
@@ -174,14 +191,18 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
               key={connector.to}
               points={connector.points}
               bezier={connector.lineStyle === 'CURVED'}
-              stroke={MAP_COLORS.connector}
-              strokeWidth={map.levels.get(connector.from) === 0 ? 2.5 : 1.5}
+              stroke={map.styles.get(connector.to)?.lineColor ?? MAP_COLORS.connector}
+              strokeWidth={map.styles.get(connector.to)?.lineWidth ?? 1.5}
             />
           ))}
       </Layer>
       <Layer>
-        {[...map.layout.boxes].map(([id, box]) =>
-          rectsIntersect(box, view) ? (
+        {[...map.layout.boxes].map(([id, box]) => {
+          const topic = topics[id];
+          const style = map.styles.get(id);
+          const content = map.contents.get(id);
+          if (!topic || !style || !content || !rectsIntersect(box, view)) return null;
+          return (
             <TopicNode
               key={id}
               id={id}
@@ -190,17 +211,20 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
               width={box.width}
               height={box.height}
               side={box.side}
-              title={topics[id]?.title ?? ''}
-              level={map.levels.get(id) ?? 2}
+              topic={topic}
+              style={style}
+              content={content}
               selected={selected.has(id)}
               dimmed={drag?.id === id}
               hiddenCount={map.hidden.get(id) ?? 0}
               canEdit={canEdit}
               onExpand={toggleTopicCollapsed}
               onAddChild={addChildTopic}
+              onOpenNote={openTopicNote}
+              onOpenLink={openTopicLink}
             />
-          ) : null,
-        )}
+          );
+        })}
       </Layer>
       <Layer listening={false}>
         {indicator?.kind === 'child' ? (
@@ -229,10 +253,10 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
             y={drag.origin.y}
             width={dragBox.width}
             height={dragBox.height}
-            fill={TOPIC_STYLES[map.levels.get(drag.id) ?? 2].fill}
+            fill={dragStyle?.fill ?? '#ffffff'}
             stroke={MAP_COLORS.selection}
             strokeWidth={1.5}
-            cornerRadius={TOPIC_STYLES[map.levels.get(drag.id) ?? 2].cornerRadius}
+            cornerRadius={dragStyle ? cornerRadiusOf(dragStyle, dragBox.height) : 0}
             opacity={0.7}
           />
         ) : null}
@@ -250,25 +274,38 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
   );
 }
 
-/** The title textarea over the topic being edited; focus returns to the map when editing ends. */
+/** The title textarea over the title of the topic being edited; focus returns to the map when editing ends. */
 function TitleEditor({ map, onDone }: { map: MapLayout; onDone: () => void }) {
   const editing = useMindMapStore((s) => s.editing);
   const topic = useMindMapStore((s) => (editing ? s.topics[editing.id] : undefined));
   const viewport = useMapViewportStore((s) => s.viewport);
   const box = editing ? map.layout.boxes.get(editing.id) : undefined;
-  if (!editing || !topic || !box) return null;
-  const origin = worldToScreen(box, viewport);
+  const style = editing ? map.styles.get(editing.id) : undefined;
+  const content = editing ? map.contents.get(editing.id) : undefined;
+  if (!editing || !topic || !box || !style || !content) return null;
+  // The field covers the title with a margin of the box padding (markers, image and labels stay visible).
+  const padding = topicPadding(content.font.size);
+  const origin = worldToScreen(
+    { x: box.x + content.title.x - padding.x, y: box.y + content.title.y - padding.y },
+    viewport,
+  );
   return (
     <TopicEditorOverlay
       key={`${editing.id}:${editing.initialText ?? ''}`}
       title={topic.title}
       {...(editing.initialText === undefined ? {} : { initialText: editing.initialText })}
-      level={map.levels.get(editing.id) ?? 2}
+      font={content.font}
+      color={style.textColor}
+      background={
+        style.shape === 'NONE' || style.shape === 'UNDERLINE' ? map.theme.background : style.fill
+      }
+      padding={padding}
+      maxTextWidth={content.titleMaxWidth}
       rect={{
         x: origin.x,
         y: origin.y,
-        width: box.width * viewport.zoom,
-        height: box.height * viewport.zoom,
+        width: (content.title.width + padding.x * 2) * viewport.zoom,
+        height: (content.title.height + padding.y * 2) * viewport.zoom,
       }}
       zoom={viewport.zoom}
       onCommit={(title, then, source) => {
