@@ -1,4 +1,5 @@
 import {
+  emptyTopicContent,
   type MindMapLayout,
   type MindMapSettings,
   type MindMapSnapshot,
@@ -211,6 +212,7 @@ export const useMindMapStore = create<MindMapState>()(
               orderKey: add.orderKey,
               side: add.side,
               title: add.title,
+              ...emptyTopicContent(),
               version: 1,
               createdBy: userId,
               updatedBy: userId,

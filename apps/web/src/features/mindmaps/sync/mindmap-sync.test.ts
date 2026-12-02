@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 
-import type { MindMapTopic } from '@board/contracts';
+import { DEFAULT_MAP_APPEARANCE, type MindMapTopic } from '@board/contracts';
 import { ApiError } from '@board/api-client';
 import { addChild, removeTopics } from '@board/mindmap-engine';
 import { IDBFactory } from 'fake-indexeddb';
@@ -273,7 +273,11 @@ describe('MindMapSync', () => {
     expect(server.sent[0]!.operations).toEqual([
       { type: 'UPDATE_MAP', expectedVersion: 1, payload: { changes: { layout: 'ORG_DOWN' } } },
     ]);
-    expect(store().settings).toEqual({ layout: 'ORG_DOWN', version: 2 });
+    expect(store().settings).toEqual({
+      layout: 'ORG_DOWN',
+      ...DEFAULT_MAP_APPEARANCE,
+      version: 2,
+    });
   });
 
   it('re-sends a failed batch with the same operation id', async () => {

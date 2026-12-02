@@ -1,13 +1,16 @@
-import type {
-  CommittedMindMapOperation,
-  MindMapOperation,
-  MindMapSettings,
-  MindMapTopic,
+import {
+  type CommittedMindMapOperation,
+  type MindMapOperation,
+  type MindMapSettings,
+  MindMapSettingsSchema,
+  type MindMapTopic,
+  MindMapTopicSchema,
 } from '@board/contracts';
 import { Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
+import { journalSettingsToView, journalTopicsToViews } from '../application';
 import type { MindMapReadModel } from '../application/ports';
 import type { MindMapJournalResult } from '../domain';
 
@@ -27,7 +30,7 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
         if (!map) {
           return {
             revision: 0n,
-            settings: { layout: 'MAP' as const, version: 1 },
+            settings: MindMapSettingsSchema.parse({ layout: 'MAP', version: 1 }),
             topics: [await this.virtualRoot(db, boardId)],
           };
         }
@@ -37,14 +40,15 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
         });
         return {
           revision: map.revision,
-          settings: { layout: map.layout as MindMapSettings['layout'], version: map.version },
-          topics: rows.map((row): MindMapTopic => ({
-            ...row,
-            side: row.side as MindMapTopic['side'],
-            createdAt: row.createdAt.toISOString(),
-            updatedAt: row.updatedAt.toISOString(),
-            deletedAt: row.deletedAt?.toISOString() ?? null,
-          })),
+          settings: MindMapSettingsSchema.parse({ layout: map.layout, version: map.version }),
+          topics: rows.map((row) =>
+            MindMapTopicSchema.parse({
+              ...row,
+              createdAt: row.createdAt.toISOString(),
+              updatedAt: row.updatedAt.toISOString(),
+              deletedAt: row.deletedAt?.toISOString() ?? null,
+            }),
+          ),
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -74,8 +78,8 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
               actorId: row.actorId,
               clientId: row.clientId,
               operations: row.payload as MindMapOperation[],
-              topics: result.topics,
-              settings: result.settings,
+              topics: journalTopicsToViews(result.topics),
+              settings: journalSettingsToView(result.settings),
               createdAt: row.createdAt.toISOString(),
             };
           }),
@@ -92,7 +96,7 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
     const board = rows[0];
     if (!board) throw new Error(`Board ${boardId} not found`);
     const at = board.created_at.toISOString();
-    return {
+    return MindMapTopicSchema.parse({
       id: boardId,
       boardId,
       parentId: null,
@@ -105,6 +109,6 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
       createdAt: at,
       updatedAt: at,
       deletedAt: null,
-    };
+    });
   }
 }

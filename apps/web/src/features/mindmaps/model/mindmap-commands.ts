@@ -19,6 +19,7 @@ import {
 } from '@board/mindmap-engine';
 
 import { useMindMapStore } from '../stores/mindmap-store';
+import { engineLayoutKind } from './layout-kind';
 
 /*
  * Editor commands shared by the keyboard, the mouse, the context menu and the toolbar: they read the store, run a
@@ -42,7 +43,7 @@ export function structureTree(): MindMapTree | null {
 }
 
 export const canEditMap = (): boolean => store().session?.canEdit ?? false;
-const layoutKind = (): MindMapLayoutKind => store().settings?.layout ?? 'MAP';
+const layoutKind = (): MindMapLayoutKind => engineLayoutKind(store().settings?.layout);
 
 /** Unfolds the folded ancestors of `id`, so a topic just created or moved is on screen. */
 function reveal(tree: MindMapTree, id: string): void {

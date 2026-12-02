@@ -3,10 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_MINDMAP_OPERATIONS_PER_BATCH,
   MindMapLayoutSchema,
+  MindMapSettingsSchema,
   MindMapOperationRequestSchema,
   MindMapOperationSchema,
   MindMapTopicSchema,
   TOPIC_TITLE_MAX_LENGTH,
+  TopicLabelsSchema,
+  TopicMarkersSchema,
+  markerGroupOf,
 } from '../index.js';
 
 const id = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -94,7 +98,105 @@ describe('mind map contracts', () => {
     expect(MindMapTopicSchema.safeParse(topic).success).toBe(true);
   });
 
-  it('does not know post-MM1 layouts', () => {
-    expect(() => MindMapLayoutSchema.parse('TREE')).toThrow();
+  it('knows all layouts', () => {
+    expect(MindMapLayoutSchema.parse('TREE')).toBe('TREE');
+    expect(MindMapLayoutSchema.parse('LOGIC_LEFT')).toBe('LOGIC_LEFT');
+    expect(() => MindMapLayoutSchema.parse('RADIAL')).toThrow();
+  });
+});
+
+describe('mind map content contracts', () => {
+  const mm1Topic = {
+    id: id(1),
+    boardId: id(9),
+    parentId: id(9),
+    orderKey: 'a0',
+    side: null,
+    title: '',
+    version: 1,
+    createdBy: id(3),
+    updatedBy: id(3),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    deletedAt: null,
+  };
+  const updateTopic = (changes: unknown) => ({
+    type: 'UPDATE_TOPIC',
+    topicId: id(1),
+    expectedVersion: 1,
+    payload: { changes },
+  });
+
+  it('fills defaults for MM1-shaped topics and settings', () => {
+    expect(MindMapTopicSchema.parse(mm1Topic)).toMatchObject({
+      note: '',
+      markers: [],
+      labels: [],
+      hyperlink: null,
+      image: null,
+      style: {},
+    });
+    expect(MindMapSettingsSchema.parse({ layout: 'MAP', version: 1 })).toEqual({
+      layout: 'MAP',
+      theme: 'default',
+      branchColoring: 'NONE',
+      lineStyle: 'CURVED',
+      version: 1,
+    });
+  });
+
+  it('allows one marker per group only', () => {
+    expect(TopicMarkersSchema.safeParse(['priority-1', 'flag-red']).success).toBe(true);
+    expect(TopicMarkersSchema.safeParse(['priority-1', 'priority-2']).success).toBe(false);
+    expect(markerGroupOf('task-50')).toBe('task');
+  });
+
+  it('validates labels', () => {
+    const labels = (n: number): string[] => Array.from({ length: n }, (_, i) => `l${i}`);
+    expect(TopicLabelsSchema.safeParse(labels(10)).success).toBe(true);
+    expect(TopicLabelsSchema.safeParse(labels(11)).success).toBe(false);
+    expect(TopicLabelsSchema.safeParse(['A', 'a']).success).toBe(false);
+    expect(TopicLabelsSchema.safeParse(['']).success).toBe(false);
+  });
+
+  it('validates hyperlink, image and style', () => {
+    const parse = (patch: Record<string, unknown>): boolean =>
+      MindMapTopicSchema.safeParse({ ...mm1Topic, ...patch }).success;
+    expect(parse({ hyperlink: 'https://example.com' })).toBe(true);
+    expect(parse({ hyperlink: 'javascript:alert(1)' })).toBe(false);
+    expect(parse({ image: { assetId: id(5), width: 200 } })).toBe(true);
+    expect(parse({ image: { assetId: id(5), width: 0 } })).toBe(false);
+    expect(parse({ style: { fontSize: 48, bold: true, fillColor: '#ff0000' } })).toBe(true);
+    expect(parse({ style: { fontSize: 49 } })).toBe(false);
+    expect(parse({ style: { unknown: 1 } })).toBe(false);
+  });
+
+  it('accepts content changes in UPDATE_TOPIC', () => {
+    const changes = {
+      note: 'hi',
+      markers: ['star-red'],
+      labels: ['x'],
+      hyperlink: null,
+      image: null,
+      style: { italic: true },
+    };
+    expect(MindMapOperationSchema.safeParse(updateTopic(changes)).success).toBe(true);
+    expect(
+      MindMapOperationSchema.safeParse(updateTopic({ markers: ['flag-red', 'flag-blue'] })).success,
+    ).toBe(false);
+  });
+
+  it('accepts appearance changes in UPDATE_MAP', () => {
+    const op = (changes: unknown) => ({
+      type: 'UPDATE_MAP',
+      expectedVersion: 1,
+      payload: { changes },
+    });
+    expect(MindMapOperationSchema.safeParse(op({ theme: 'dark' })).success).toBe(true);
+    expect(
+      MindMapOperationSchema.safeParse(op({ branchColoring: 'RAINBOW', lineStyle: 'ELBOW' }))
+        .success,
+    ).toBe(true);
+    expect(MindMapOperationSchema.safeParse(op({ theme: 'neon' })).success).toBe(false);
   });
 });

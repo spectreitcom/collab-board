@@ -21,5 +21,12 @@ export {
   SaveMindMapViewStateCommand,
   SaveMindMapViewStateHandler,
 } from './view-state';
-export { MindMapConflictException, toJournalTopic, toSettingsView, toTopicView } from './views';
+export {
+  journalSettingsToView,
+  journalTopicsToViews,
+  MindMapConflictException,
+  toJournalTopic,
+  toSettingsView,
+  toTopicView,
+} from './views';
 export { MindMapOperationsAppliedEvent } from './events';

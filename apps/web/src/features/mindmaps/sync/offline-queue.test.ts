@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
 
+import { DEFAULT_MAP_APPEARANCE } from '@board/contracts';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 
@@ -36,12 +37,18 @@ describe('OfflineQueue', () => {
     await previous.save(entry('old-tab'));
     await previous.save(entry('other-board', { boardId: OTHER_BOARD }));
     await previous.save(entry('other-user', { userId: OTHER_USER }));
-    await previous.save({ ...entry('old-tab'), settings: { layout: 'ORG_DOWN', version: 2 } });
+    await previous.save({
+      ...entry('old-tab'),
+      settings: { layout: 'ORG_DOWN', ...DEFAULT_MAP_APPEARANCE, version: 2 },
+    });
 
     const next = queue();
     const adopted = await next.adoptable(BOARD, USER);
     expect(adopted).toEqual([
-      { ...entry('old-tab'), settings: { layout: 'ORG_DOWN', version: 2 } },
+      {
+        ...entry('old-tab'),
+        settings: { layout: 'ORG_DOWN', ...DEFAULT_MAP_APPEARANCE, version: 2 },
+      },
     ]);
     // The adopting tab keeps the lock until the queue is removed.
     expect(locks.isHeld(queueLockName('old-tab'))).toBe(true);

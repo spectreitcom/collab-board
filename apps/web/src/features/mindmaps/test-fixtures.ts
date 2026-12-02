@@ -1,9 +1,11 @@
-import type {
-  Board,
-  MindMapSnapshot,
-  MindMapTopic,
-  TopicSide,
-  UserProfile,
+import {
+  type Board,
+  DEFAULT_MAP_APPEARANCE,
+  emptyTopicContent,
+  type MindMapSnapshot,
+  type MindMapTopic,
+  type TopicSide,
+  type UserProfile,
 } from '@board/contracts';
 import { buildTree, type MindMapTree } from '@board/mindmap-engine';
 
@@ -27,6 +29,7 @@ export function topic(
     orderKey,
     side: null as TopicSide | null,
     title: id,
+    ...emptyTopicContent(),
     version: 1,
     createdBy: USER,
     updatedBy: USER,
@@ -42,7 +45,7 @@ export function snapshot(topics: MindMapTopic[] = []): MindMapSnapshot {
   return {
     boardId: BOARD,
     revision: '1',
-    settings: { layout: 'MAP', version: 1 },
+    settings: { layout: 'MAP', ...DEFAULT_MAP_APPEARANCE, version: 1 },
     topics: [topic(BOARD, null, 'a0', { title: 'Central' }), ...topics],
   };
 }

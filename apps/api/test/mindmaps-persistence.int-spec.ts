@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Board, Workspace } from '@board/contracts';
+import { type Board, DEFAULT_MAP_APPEARANCE, type Workspace } from '@board/contracts';
 
 import { Topic } from '../src/modules/mindmaps/domain';
 import { UserId } from '../src/shared/domain';
@@ -66,7 +66,7 @@ describe('Mind map persistence (PostgreSQL)', () => {
     const { board, ownerId } = await newBoard();
     const snapshot = await readModel.snapshot(board.id);
     expect(snapshot.revision).toBe(0n);
-    expect(snapshot.settings).toEqual({ layout: 'MAP', version: 1 });
+    expect(snapshot.settings).toEqual({ layout: 'MAP', ...DEFAULT_MAP_APPEARANCE, version: 1 });
     expect(snapshot.topics).toHaveLength(1);
     expect(snapshot.topics[0]).toMatchObject({
       id: board.id,

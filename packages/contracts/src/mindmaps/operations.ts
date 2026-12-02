@@ -1,10 +1,26 @@
 import { z } from 'zod';
 
+import { WebUrlSchema } from '../canvas/embeds.js';
 import { ClientIdSchema, MAX_OPERATIONS_PAGE, OrderKeySchema } from '../canvas/operations.js';
 import { ErrorResponseSchema } from '../common/errors.js';
 import { IdSchema, RevisionSchema } from '../common/ids.js';
-import { MindMapLayoutSchema, TopicSideSchema } from '../enums/mindmap.js';
-import { MindMapSettingsSchema, MindMapTopicSchema, TOPIC_TITLE_MAX_LENGTH } from './topics.js';
+import {
+  BranchColoringSchema,
+  LineStyleSchema,
+  MindMapLayoutSchema,
+  ThemeIdSchema,
+  TopicSideSchema,
+} from '../enums/mindmap.js';
+import { TopicMarkersSchema } from './markers.js';
+import {
+  MindMapSettingsSchema,
+  MindMapTopicSchema,
+  TOPIC_TITLE_MAX_LENGTH,
+  TopicImageSchema,
+  TopicLabelsSchema,
+  TopicNoteSchema,
+  TopicStyleSchema,
+} from './topics.js';
 
 /** Maximum operations in one mind map batch. */
 export const MAX_MINDMAP_OPERATIONS_PER_BATCH = 200;
@@ -13,15 +29,28 @@ const TitleSchema = z.string().max(TOPIC_TITLE_MAX_LENGTH);
 const VersionSchema = z.number().int().positive();
 const ExistingTopic = { topicId: IdSchema, expectedVersion: VersionSchema };
 
-/** Changed fields of a topic; MM2 adds fields. */
+/** Changed fields of a topic. `style` replaces the whole style object. */
 export const TopicChangesSchema = z
-  .strictObject({ title: TitleSchema })
+  .strictObject({
+    title: TitleSchema,
+    note: TopicNoteSchema,
+    markers: TopicMarkersSchema,
+    labels: TopicLabelsSchema,
+    hyperlink: WebUrlSchema.nullable(),
+    image: TopicImageSchema.nullable(),
+    style: TopicStyleSchema,
+  })
   .partial()
   .refine((changes) => Object.keys(changes).length > 0, { message: 'No changes' });
 export type TopicChanges = z.infer<typeof TopicChangesSchema>;
 
 export const MapChangesSchema = z
-  .strictObject({ layout: MindMapLayoutSchema })
+  .strictObject({
+    layout: MindMapLayoutSchema,
+    theme: ThemeIdSchema,
+    branchColoring: BranchColoringSchema,
+    lineStyle: LineStyleSchema,
+  })
   .partial()
   .refine((changes) => Object.keys(changes).length > 0, { message: 'No changes' });
 export type MapChanges = z.infer<typeof MapChangesSchema>;

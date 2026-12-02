@@ -44,7 +44,14 @@ import {
 } from '../domain';
 import { MindMapOperationsAppliedEvent } from './events';
 import { MindMapAccess } from './mindmap-access';
-import { MindMapConflictException, toJournalTopic, toSettingsView, toTopicView } from './views';
+import {
+  journalSettingsToView,
+  journalTopicsToViews,
+  MindMapConflictException,
+  toJournalTopic,
+  toSettingsView,
+  toTopicView,
+} from './views';
 
 export class ApplyMindMapOperationsCommand {
   constructor(
@@ -131,8 +138,8 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
             result: {
               operationId: batch.operationId,
               revision: existing.revision.toString(),
-              topics: existing.result.topics,
-              settings: existing.result.settings,
+              topics: journalTopicsToViews(existing.result.topics),
+              settings: journalSettingsToView(existing.result.settings),
               resolutions: existing.result.resolutions,
               duplicate: true,
             },
@@ -161,7 +168,7 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
           payload: batch.operations,
           result: {
             topics: journalTopics,
-            settings,
+            settings: settings && { layout: settings.layout, version: settings.version },
             resolutions: state.resolutions,
           } satisfies MindMapJournalResult,
           createdAt: now,

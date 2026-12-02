@@ -1,4 +1,4 @@
-import { TOPIC_TITLE_MAX_LENGTH } from '@board/contracts';
+import { DEFAULT_MAP_APPEARANCE, TOPIC_TITLE_MAX_LENGTH } from '@board/contracts';
 import { addChild, removeTopicKeepChildren, removeTopics } from '@board/mindmap-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -101,7 +101,10 @@ describe('useMindMapStore', () => {
 
     expect(store().settings?.layout).toBe('ORG_DOWN');
     expect(changes).toEqual([
-      expect.objectContaining({ ids: [], settingsPrevious: { layout: 'MAP', version: 1 } }),
+      expect.objectContaining({
+        ids: [],
+        settingsPrevious: { layout: 'MAP', ...DEFAULT_MAP_APPEARANCE, version: 1 },
+      }),
     ]);
   });
 
@@ -123,12 +126,16 @@ describe('useMindMapStore', () => {
         topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Server', version: 2 }),
         topic('a2', 'a1', 'a0', { deletedAt: '2026-12-02T11:00:00.000Z', version: 2 }),
       ],
-      { layout: 'LOGIC_RIGHT', version: 2 },
+      { layout: 'LOGIC_RIGHT', ...DEFAULT_MAP_APPEARANCE, version: 2 },
     );
 
     expect(store().topics.a?.title).toBe('Server');
     expect(store().topics.a2).toBeUndefined();
-    expect(store().settings).toEqual({ layout: 'LOGIC_RIGHT', version: 2 });
+    expect(store().settings).toEqual({
+      layout: 'LOGIC_RIGHT',
+      ...DEFAULT_MAP_APPEARANCE,
+      version: 2,
+    });
     expect(store().selection).toEqual([BOARD]);
     expect(changes).toEqual([]);
   });
@@ -141,12 +148,12 @@ describe('useMindMapStore', () => {
         topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Sent', version: 3, updatedBy: BOARD }),
         topic('gone', BOARD, 'a5', { version: 2 }),
       ],
-      { layout: 'ORG_DOWN', version: 4 },
+      { layout: 'ORG_DOWN', ...DEFAULT_MAP_APPEARANCE, version: 4 },
     );
 
     expect(store().topics.a).toMatchObject({ title: 'Local', version: 3, updatedBy: BOARD });
     expect(store().topics.gone).toBeUndefined();
-    expect(store().settings).toEqual({ layout: 'MAP', version: 4 });
+    expect(store().settings).toEqual({ layout: 'MAP', ...DEFAULT_MAP_APPEARANCE, version: 4 });
     expect(changes).toEqual([]);
   });
 

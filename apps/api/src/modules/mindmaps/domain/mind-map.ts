@@ -1,7 +1,7 @@
 import { AggregateRoot } from '../../../shared/domain';
 import { MindMapVersionConflictException } from './mindmap.exceptions';
 
-export type MindMapLayoutName = 'MAP' | 'LOGIC_RIGHT' | 'ORG_DOWN';
+export type MindMapLayoutName = 'MAP' | 'LOGIC_RIGHT' | 'LOGIC_LEFT' | 'ORG_DOWN' | 'TREE';
 
 export interface MindMapProps {
   boardId: string;

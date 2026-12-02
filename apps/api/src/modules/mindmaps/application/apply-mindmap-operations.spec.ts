@@ -1,4 +1,5 @@
 import {
+  DEFAULT_MAP_APPEARANCE,
   MAX_OPERATIONS_PAGE,
   type MindMapOperation,
   type MindMapOperationResult,
@@ -382,10 +383,14 @@ describe('ApplyMindMapOperationsHandler', () => {
     });
     const error = await apply(alice, [change(5)]).catch((e: unknown) => e);
     expect((error as MindMapConflictException).conflicts).toEqual([
-      { target: 'MAP', id: BOARD, current: { layout: 'MAP', version: 1 } },
+      {
+        target: 'MAP',
+        id: BOARD,
+        current: { layout: 'MAP', ...DEFAULT_MAP_APPEARANCE, version: 1 },
+      },
     ]);
     const result = await apply(alice, [change(1)]);
-    expect(result.settings).toEqual({ layout: 'ORG_DOWN', version: 2 });
+    expect(result.settings).toEqual({ layout: 'ORG_DOWN', ...DEFAULT_MAP_APPEARANCE, version: 2 });
     expect(maps.props).toMatchObject({ layout: 'ORG_DOWN', version: 2, revision: 1n });
   });
 

@@ -1,7 +1,13 @@
-import type { MindMapConflict, MindMapSettings, MindMapTopic } from '@board/contracts';
+import {
+  type MindMapConflict,
+  type MindMapSettings,
+  MindMapSettingsSchema,
+  type MindMapTopic,
+  MindMapTopicSchema,
+} from '@board/contracts';
 
 import { DomainException } from '../../../shared/domain';
-import type { JournalTopic, MindMap, Topic, TopicProps } from '../domain';
+import type { JournalTopic, MindMap, MindMapJournalResult, Topic, TopicProps } from '../domain';
 
 /** Maps a topic state to the journal / contract shape (ISO dates). */
 export function toJournalTopic(props: TopicProps): JournalTopic {
@@ -13,12 +19,24 @@ export function toJournalTopic(props: TopicProps): JournalTopic {
   };
 }
 
+// MM2 content and appearance are not persisted yet (a later MM2 task adds the columns): views carry the defaults.
 export function toTopicView(topic: Topic): MindMapTopic {
-  return toJournalTopic(topic.toSnapshot());
+  return MindMapTopicSchema.parse(toJournalTopic(topic.toSnapshot()));
 }
 
 export function toSettingsView(map: MindMap): MindMapSettings {
-  return { layout: map.layout, version: map.version };
+  return MindMapSettingsSchema.parse({ layout: map.layout, version: map.version });
+}
+
+/** Journal entries written before MM2 lack the content fields; parsing fills the defaults. */
+export function journalTopicsToViews(topics: JournalTopic[]): MindMapTopic[] {
+  return topics.map((topic) => MindMapTopicSchema.parse(topic));
+}
+
+export function journalSettingsToView(
+  settings: MindMapJournalResult['settings'],
+): MindMapSettings | null {
+  return settings ? MindMapSettingsSchema.parse(settings) : null;
 }
 
 /**

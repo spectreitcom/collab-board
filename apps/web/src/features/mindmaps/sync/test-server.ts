@@ -1,13 +1,14 @@
-import type {
-  CommittedMindMapOperation,
-  MindMapChangesResponse,
-  MindMapConflict,
-  MindMapOperationRequest,
-  MindMapOperationResult,
-  MindMapSettings,
-  MindMapSnapshot,
-  MindMapTopic,
-  TopicResolution,
+import {
+  type CommittedMindMapOperation,
+  emptyTopicContent,
+  type MindMapChangesResponse,
+  type MindMapConflict,
+  type MindMapOperationRequest,
+  type MindMapOperationResult,
+  type MindMapSettings,
+  type MindMapSnapshot,
+  type MindMapTopic,
+  type TopicResolution,
 } from '@board/contracts';
 import { ApiError } from '@board/api-client';
 import { vi } from 'vitest';
@@ -114,7 +115,11 @@ export class FakeMindMapServer {
         if (op.expectedVersion !== this.settings.version)
           conflicts.push({ target: 'MAP', id: BOARD, current: this.settings });
         else if (op.payload.changes.layout && op.payload.changes.layout !== this.settings.layout)
-          settings = { layout: op.payload.changes.layout, version: this.settings.version + 1 };
+          settings = {
+            ...this.settings,
+            layout: op.payload.changes.layout,
+            version: this.settings.version + 1,
+          };
         continue;
       }
       const title =
@@ -136,6 +141,7 @@ export class FakeMindMapServer {
           orderKey,
           side,
           title,
+          ...emptyTopicContent(),
           version: 1,
           createdBy: actor,
           updatedBy: actor,
