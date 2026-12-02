@@ -1,0 +1,295 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildTree, childrenOf } from '../tree.js';
+import type {
+  MindMapLayoutKind,
+  MindMapLayoutResult,
+  MindMapTree,
+  TopicBox,
+  TopicNode,
+} from '../types.js';
+import { layoutMindMap } from './index.js';
+
+const LAYOUTS: readonly MindMapLayoutKind[] = ['MAP', 'LOGIC_RIGHT', 'ORG_DOWN'];
+
+/** mulberry32: small seeded PRNG so generated trees are the same on every run. */
+function prng(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Random tree of `count` topics with sizes 20–600 × 20–400. Order keys come from a tiny alphabet so ties (broken
+ * by id) occur. With `tallBox`, one topic is as tall as a 2 000-character title wrapped at the maximum width.
+ */
+function randomNodes(count: number, seed: number, tallBox = false): TopicNode[] {
+  const random = prng(seed);
+  const int = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+  const nodes: TopicNode[] = [];
+  for (let i = 0; i < count; i++) {
+    const id = `t${i.toString().padStart(4, '0')}`;
+    // Bias towards recent topics so the trees get deep as well as wide.
+    const parentIndex =
+      i === 0 ? -1 : random() < 0.5 ? int(Math.max(0, i - 4), i - 1) : int(0, i - 1);
+    const parentId = parentIndex < 0 ? null : nodes[parentIndex]!.id;
+    nodes.push({
+      id,
+      parentId,
+      orderKey: `a${'0123'[int(0, 3)]}`,
+      side: parentIndex === 0 ? (random() < 0.5 ? 'LEFT' : 'RIGHT') : null,
+      width: int(20, 600),
+      height: int(20, 400),
+    });
+  }
+  if (tallBox && count > 1) {
+    const index = Math.floor(count / 2);
+    nodes[index] = { ...nodes[index]!, width: 600, height: 12_000 };
+  }
+  return nodes;
+}
+
+function overlaps(a: TopicBox, b: TopicBox): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+function expectNoOverlap(result: MindMapLayoutResult): void {
+  const boxes = [...result.boxes.entries()].sort((a, b) => a[1].x - b[1].x);
+  for (let i = 0; i < boxes.length; i++) {
+    const [idA, a] = boxes[i]!;
+    for (let j = i + 1; j < boxes.length; j++) {
+      const [idB, b] = boxes[j]!;
+      if (b.x >= a.x + a.width) break; // sorted by x: no later box can overlap `a`
+      if (overlaps(a, b)) throw new Error(`${idA} overlaps ${idB}`);
+    }
+  }
+}
+
+function expectChildrenOnTheirSide(
+  tree: MindMapTree,
+  layout: MindMapLayoutKind,
+  result: MindMapLayoutResult,
+): void {
+  const root = result.boxes.get(tree.rootId)!;
+  for (const [id, box] of result.boxes) {
+    if (id === tree.rootId) continue;
+    const node = tree.nodes.get(id)!;
+    const parent = result.boxes.get(node.parentId!)!;
+    const expected = layout === 'ORG_DOWN' ? 'DOWN' : layout === 'LOGIC_RIGHT' ? 'RIGHT' : null;
+    if (expected) expect(box.side).toBe(expected);
+    switch (box.side) {
+      case 'RIGHT':
+        expect(box.x).toBeGreaterThan(parent.x + parent.width);
+        expect(box.x).toBeGreaterThan(root.x + root.width);
+        break;
+      case 'LEFT':
+        expect(box.x + box.width).toBeLessThan(parent.x);
+        expect(box.x + box.width).toBeLessThan(root.x);
+        break;
+      case 'DOWN':
+        expect(box.y).toBeGreaterThan(parent.y + parent.height);
+        break;
+    }
+  }
+  if (layout === 'MAP') {
+    for (const childId of childrenOf(tree, tree.rootId)) {
+      expect(result.boxes.get(childId)!.side).toBe(tree.nodes.get(childId)!.side ?? 'RIGHT');
+    }
+  }
+}
+
+function expectSiblingsInOrder(
+  tree: MindMapTree,
+  layout: MindMapLayoutKind,
+  result: MindMapLayoutResult,
+): void {
+  for (const parentId of tree.nodes.keys()) {
+    const siblings = childrenOf(tree, parentId).map((id) => result.boxes.get(id)!);
+    const groups =
+      layout === 'MAP' && parentId === tree.rootId
+        ? [siblings.filter((b) => b.side === 'LEFT'), siblings.filter((b) => b.side === 'RIGHT')]
+        : [siblings];
+    for (const group of groups) {
+      for (let i = 1; i < group.length; i++) {
+        const previous = group[i - 1]!;
+        const current = group[i]!;
+        if (layout === 'ORG_DOWN')
+          expect(current.x).toBeGreaterThanOrEqual(previous.x + previous.width);
+        else expect(current.y).toBeGreaterThanOrEqual(previous.y + previous.height);
+      }
+    }
+  }
+}
+
+describe('layoutMindMap invariants', () => {
+  const cases = [
+    { count: 1, seed: 1 },
+    { count: 5, seed: 2 },
+    { count: 50, seed: 3 },
+    { count: 50, seed: 4, tallBox: true },
+    { count: 2_000, seed: 5 },
+    { count: 2_000, seed: 6, tallBox: true },
+  ];
+
+  for (const layout of LAYOUTS) {
+    for (const { count, seed, tallBox } of cases) {
+      it(`${layout}: ${count} topics (seed ${seed}${tallBox ? ', tall box' : ''})`, () => {
+        const tree = buildTree(randomNodes(count, seed, tallBox), 't0000');
+        const result = layoutMindMap(tree, layout);
+
+        expect(result.boxes.size).toBe(count);
+        expect(result.connectors).toHaveLength(count - 1);
+        const root = result.boxes.get('t0000')!;
+        expect(root.x + root.width / 2).toBeCloseTo(0);
+        expect(root.y + root.height / 2).toBeCloseTo(0);
+        for (const [id, box] of result.boxes) {
+          const node = tree.nodes.get(id)!;
+          expect([box.width, box.height]).toEqual([node.width, node.height]);
+        }
+
+        expectNoOverlap(result);
+        expectChildrenOnTheirSide(tree, layout, result);
+        expectSiblingsInOrder(tree, layout, result);
+
+        // Deterministic: a freshly built tree from the same input gives a deep-equal result.
+        const again = layoutMindMap(buildTree(randomNodes(count, seed, tallBox), 't0000'), layout);
+        expect(again).toEqual(result);
+      });
+    }
+  }
+
+  it('bounds contain every box', () => {
+    const tree = buildTree(randomNodes(50, 7), 't0000');
+    for (const layout of LAYOUTS) {
+      const { boxes, bounds } = layoutMindMap(tree, layout);
+      const xs = [...boxes.values()].flatMap((b) => [b.x, b.x + b.width]);
+      const ys = [...boxes.values()].flatMap((b) => [b.y, b.y + b.height]);
+      expect(bounds).toEqual({
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      });
+    }
+  });
+
+  it('applies custom gaps', () => {
+    const tree = buildTree(
+      [
+        { id: 'r', parentId: null, orderKey: 'a0', side: null, width: 100, height: 40 },
+        { id: 'a', parentId: 'r', orderKey: 'a0', side: null, width: 80, height: 20 },
+        { id: 'b', parentId: 'r', orderKey: 'a1', side: null, width: 80, height: 20 },
+      ],
+      'r',
+    );
+    const logic = layoutMindMap(tree, 'LOGIC_RIGHT', { vGap: 30, levelGap: { LOGIC_RIGHT: 100 } });
+    expect(logic.boxes.get('a')).toMatchObject({ x: 150, y: -35 });
+    expect(logic.boxes.get('b')).toMatchObject({ x: 150, y: 15 });
+    const org = layoutMindMap(tree, 'ORG_DOWN', { hGap: 10, levelGap: { ORG_DOWN: 20 } });
+    expect(org.boxes.get('a')).toMatchObject({ x: -85, y: 40 });
+    expect(org.boxes.get('b')).toMatchObject({ x: 5, y: 40 });
+  });
+});
+
+describe('layoutMindMap stability', () => {
+  it('MAP: adding a leaf under a right branch does not move any box on the left side', () => {
+    const nodes = randomNodes(300, 8);
+    const tree = buildTree(nodes, 't0000');
+    const before = layoutMindMap(tree, 'MAP');
+
+    const rightBranch = childrenOf(tree, 't0000').find(
+      (id) => before.boxes.get(id)!.side === 'RIGHT',
+    )!;
+    const withLeaf = buildTree(
+      [
+        ...nodes,
+        { id: 'new', parentId: rightBranch, orderKey: 'a2', side: null, width: 300, height: 300 },
+      ],
+      't0000',
+    );
+    const after = layoutMindMap(withLeaf, 'MAP');
+
+    let leftBoxes = 0;
+    for (const [id, box] of before.boxes) {
+      if (box.side !== 'LEFT') continue;
+      leftBoxes++;
+      expect(after.boxes.get(id)).toEqual(box);
+    }
+    expect(leftBoxes).toBeGreaterThan(0);
+    expect(after.boxes.get('t0000')).toEqual(before.boxes.get('t0000'));
+  });
+
+  it('LOGIC_RIGHT: a subtree keeps its shape when an unrelated branch grows', () => {
+    const nodes = randomNodes(300, 9);
+    const tree = buildTree(nodes, 't0000');
+    const [first, second] = childrenOf(tree, 't0000');
+    const before = layoutMindMap(tree, 'LOGIC_RIGHT');
+    const after = layoutMindMap(
+      buildTree(
+        [
+          ...nodes,
+          { id: 'new', parentId: first!, orderKey: 'a2', side: null, width: 50, height: 300 },
+        ],
+        't0000',
+      ),
+      'LOGIC_RIGHT',
+    );
+    // The second branch may shift as a whole, but its internal shape is unchanged.
+    const anchorBefore = before.boxes.get(second!)!;
+    const anchorAfter = after.boxes.get(second!)!;
+    const dx = anchorAfter.x - anchorBefore.x;
+    const dy = anchorAfter.y - anchorBefore.y;
+    const stack = [second!];
+    while (stack.length > 0) {
+      const id = stack.pop()!;
+      const b = before.boxes.get(id)!;
+      expect(after.boxes.get(id)).toEqual({ ...b, x: b.x + dx, y: b.y + dy });
+      stack.push(...childrenOf(tree, id));
+    }
+  });
+});
+
+describe.skipIf(Boolean(process.env.CI_SLOW))('layoutMindMap performance', () => {
+  it('relayout after one leaf insert on a 2 000-topic tree takes < 16 ms on average', () => {
+    const runs = 20;
+    const nodes = randomNodes(2_000, 10);
+    const base = buildTree(nodes, 't0000');
+    // A different leaf each run, so every relayout has its own dirty path. Trees are built outside the timing.
+    const edited = Array.from({ length: runs }, (_, run) =>
+      buildTree(
+        [
+          ...nodes,
+          {
+            id: `leaf${run}`,
+            parentId: nodes[(run * 97) % nodes.length]!.id,
+            orderKey: 'a9',
+            side: null,
+            width: 120,
+            height: 40,
+          },
+        ],
+        't0000',
+      ),
+    );
+
+    // Warm-up: JIT and the subtree cache.
+    for (let i = 0; i < 5; i++) {
+      layoutMindMap(base, 'MAP');
+      layoutMindMap(edited[i]!, 'MAP');
+    }
+
+    let total = 0;
+    for (const tree of edited) {
+      layoutMindMap(base, 'MAP');
+      const start = performance.now();
+      layoutMindMap(tree, 'MAP');
+      total += performance.now() - start;
+    }
+    expect(total / runs).toBeLessThan(16);
+  });
+});

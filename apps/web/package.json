@@ -23,6 +23,7 @@
     "@board/api-client": "workspace:*",
     "@board/canvas-engine": "workspace:*",
     "@board/contracts": "workspace:*",
+    "@board/mindmap-engine": "workspace:*",
     "@board/ui": "workspace:*",
     "@tanstack/react-form": "1.33.6",
     "@tanstack/react-query": "5.108.4",
