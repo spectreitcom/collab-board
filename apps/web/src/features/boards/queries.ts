@@ -31,3 +31,17 @@ export const boardPermissionsQuery = (boardId: string) =>
     queryKey: [...boardKeys.detail(boardId), 'permissions'] as const,
     queryFn: () => boardsApi.permissions(boardId),
   });
+
+/** Pending board invitations (managers only). */
+export const boardInvitationsQuery = (boardId: string) =>
+  queryOptions({
+    queryKey: [...boardKeys.detail(boardId), 'invitations'] as const,
+    queryFn: () => boardsApi.invitations(boardId),
+  });
+
+/** Active share links (managers only). */
+export const boardShareLinksQuery = (boardId: string) =>
+  queryOptions({
+    queryKey: [...boardKeys.detail(boardId), 'share-links'] as const,
+    queryFn: () => boardsApi.shareLinks(boardId),
+  });

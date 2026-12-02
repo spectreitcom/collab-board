@@ -71,7 +71,7 @@ test('invites a member who joins and gets view-only access to workspace boards',
   const workspaceId = await createWorkspace(page, 'Design team');
   await createBoard(page, 'Shared board');
   await open(page, `/workspaces/${workspaceId}`);
-  await createBoard(page, 'Private notes', 'Only me');
+  await createBoard(page, 'Private notes', 'Only people with access');
 
   const member = await newUser(browser, 'Member');
 

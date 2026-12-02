@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 
-import { WORKSPACE_DIRECTORY } from '../../shared/application';
+import { WORKSPACE_DIRECTORY, WORKSPACE_ENROLLMENT } from '../../shared/application';
 import { IdentityModule } from '../identity/identity.module';
 import {
   AcceptWorkspaceInvitationHandler,
@@ -17,6 +17,7 @@ import {
   RevokeWorkspaceInvitationHandler,
   TransferWorkspaceOwnershipHandler,
   WORKSPACE_READ_MODEL,
+  WorkspaceGuestEnrollment,
   WorkspaceLoader,
   WorkspaceUnitOfWork,
 } from './application';
@@ -28,7 +29,7 @@ import {
 import { PrismaWorkspaceReadModel } from './infrastructure/prisma-workspace.read-model';
 import { InvitationsController, WorkspacesController } from './presentation/workspaces.controller';
 
-/** Workspaces bounded context (spec section 8). Publishes WorkspaceDirectory to other modules. */
+/** Workspaces bounded context (spec section 8). Publishes WorkspaceDirectory and WorkspaceEnrollment. */
 @Module({
   imports: [IdentityModule],
   controllers: [WorkspacesController, InvitationsController],
@@ -40,6 +41,7 @@ import { InvitationsController, WorkspacesController } from './presentation/work
     { provide: WORKSPACE_DIRECTORY, useExisting: PrismaWorkspaceReadModel },
     WorkspaceLoader,
     WorkspaceUnitOfWork,
+    { provide: WORKSPACE_ENROLLMENT, useClass: WorkspaceGuestEnrollment },
     CreateWorkspaceHandler,
     RenameWorkspaceHandler,
     DeleteWorkspaceHandler,
@@ -54,6 +56,6 @@ import { InvitationsController, WorkspacesController } from './presentation/work
     GetWorkspaceMembersHandler,
     GetWorkspaceInvitationsHandler,
   ],
-  exports: [WORKSPACE_DIRECTORY],
+  exports: [WORKSPACE_DIRECTORY, WORKSPACE_ENROLLMENT],
 })
 export class WorkspacesModule {}

@@ -17,7 +17,7 @@ import {
   InvalidBoardRoleException,
   OwnerPermissionImmutableException,
   BoardVersionConflictException,
-  UnsupportedBoardVisibilityException,
+  LinkSharingDisabledException,
   type BoardStatus,
   type BoardVisibility,
 } from './index';
@@ -40,9 +40,32 @@ function board(visibility: BoardVisibility = 'WORKSPACE') {
 }
 
 describe('Board', () => {
-  it('rejects multi-line names and share-link visibility (Phase 8)', () => {
+  it('rejects multi-line names', () => {
     expect(() => BoardName.create('a\nb')).toThrow();
-    expect(() => board('SHARED_LINK')).toThrow(UnsupportedBoardVisibilityException);
+  });
+
+  it('enables share links only with SHARED_LINK visibility', () => {
+    expect(() => board('WORKSPACE').assertLinkSharingEnabled()).toThrow(
+      LinkSharingDisabledException,
+    );
+    expect(() => board('SHARED_LINK').assertLinkSharingEnabled()).not.toThrow();
+    expect(
+      BoardAccessPolicy.workspaceRole(
+        { ownerId: owner, visibility: 'SHARED_LINK', status: 'ACTIVE' },
+        'MEMBER',
+      ),
+    ).toBe('VIEWER');
+  });
+
+  it('grantAtLeast never lowers a role and ignores the owner', () => {
+    const b = board();
+    expect(b.grantAtLeast(other, 'COMMENTER', owner, now)).toBe(true);
+    expect(b.grantAtLeast(other, 'VIEWER', owner, now)).toBe(false);
+    expect(b.explicitRole(other)).toBe('COMMENTER');
+    expect(b.grantAtLeast(other, 'EDITOR', owner, now)).toBe(true);
+    expect(b.explicitRole(other)).toBe('EDITOR');
+    expect(b.grantAtLeast(owner, 'VIEWER', owner, now)).toBe(false);
+    expect(b.explicitRole(owner)).toBeNull();
   });
 
   it('updates metadata with optimistic concurrency', () => {

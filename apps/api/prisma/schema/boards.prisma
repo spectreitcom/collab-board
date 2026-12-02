@@ -44,6 +44,8 @@ model Board {
 
   favorites   BoardFavorite[]
   permissions BoardPermission[]
+  invitations BoardInvitation[]
+  shareLinks  ShareLink[]
   /// Canvas context (canvas.prisma); removed with the board.
   canvasState BoardCanvasState?
   elements    CanvasElement[]
@@ -83,4 +85,46 @@ model BoardPermission {
   /// Boards shared with a user (board lists).
   @@index([userId])
   @@map("board_permissions")
+}
+
+/// Invitation of an e-mail address to a board with a role (spec 12). Accepting makes a non-member a workspace guest.
+model BoardInvitation {
+  id         String    @id @db.Uuid
+  boardId    String    @map("board_id") @db.Uuid
+  email      String    @db.VarChar(254)
+  role       BoardRole
+  /// SHA-256 (hex) of the invitation token; the token is shown once to the inviter.
+  tokenHash  String    @unique @map("token_hash") @db.Char(64)
+  invitedBy  String    @map("invited_by") @db.Uuid
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt DateTime? @map("accepted_at") @db.Timestamptz(3)
+  acceptedBy String?   @map("accepted_by") @db.Uuid
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  /// Pending invitations of a board / of an address.
+  @@index([boardId, email])
+  @@index([email])
+  @@map("board_invitations")
+}
+
+/// Shareable link granting a role to authenticated users who open it (spec 12). Never grants ownership.
+model ShareLink {
+  id        String    @id @db.Uuid
+  boardId   String    @map("board_id") @db.Uuid
+  role      BoardRole
+  /// SHA-256 (hex) of the link token; the token is shown once to its creator.
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  createdBy String    @map("created_by") @db.Uuid
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  /// Null: the link does not expire.
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@index([boardId])
+  @@map("share_links")
 }

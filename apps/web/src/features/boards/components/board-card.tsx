@@ -1,6 +1,6 @@
 import type { Board } from '@board/contracts';
 import { Link } from '@tanstack/react-router';
-import { Archive, Lock } from 'lucide-react';
+import { Archive, Link2, Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { FavoriteButton } from './favorite-button';
@@ -40,6 +40,8 @@ export function BoardCard({
           <p className="flex items-center gap-1.5 truncate text-xs text-muted-foreground">
             {board.visibility === 'PRIVATE' ? (
               <Lock className="size-3" aria-label="Private" />
+            ) : board.visibility === 'SHARED_LINK' ? (
+              <Link2 className="size-3" aria-label="Shared by link" />
             ) : null}
             {board.status === 'ARCHIVED' ? (
               <Archive className="size-3" aria-label="Archived" />

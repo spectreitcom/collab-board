@@ -21,28 +21,58 @@ import {
   BoardName,
   BoardPermissionDeniedException,
   BOARD_FAVORITES,
+  BOARD_INVITATION_REPOSITORY,
   BOARD_REPOSITORY,
   type BoardFavorites,
+  type BoardInvitation,
+  type BoardInvitationRepository,
   type BoardRepository,
   type BoardVisibility,
+  SHARE_LINK_REPOSITORY,
+  type ShareLink,
+  type ShareLinkRepository,
 } from '../domain';
 import { BoardAccess } from './board-access';
 import { BoardViews } from './board-views';
 import type { BoardView } from './views';
 
-/** Saves boards and enqueues their lifecycle events (outbox) in one transaction. */
+/**
+ * Saves boards, invitations and share links and enqueues their domain events (outbox) in one transaction. Joins an
+ * active transaction (e.g. together with a workspace guest enrollment).
+ */
 @Injectable()
 export class BoardUnitOfWork {
   constructor(
     @Inject(BOARD_REPOSITORY) private readonly boards: BoardRepository,
+    @Inject(BOARD_INVITATION_REPOSITORY) private readonly invitations: BoardInvitationRepository,
+    @Inject(SHARE_LINK_REPOSITORY) private readonly links: ShareLinkRepository,
     @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
     @Inject(OUTBOX) private readonly outbox: Outbox,
   ) {}
 
-  async commit(...boards: Board[]): Promise<void> {
+  commit(...boards: Board[]): Promise<void> {
+    return this.commitAll({ boards });
+  }
+
+  async commitAll(changes: {
+    boards?: Board[];
+    invitations?: BoardInvitation[];
+    links?: ShareLink[];
+  }): Promise<void> {
     await this.tx.run(async () => {
-      for (const board of boards) await this.boards.save(board);
-      const events = boards.flatMap((b) => b.pullDomainEvents() as OutboxableDomainEvent[]);
+      const events: OutboxableDomainEvent[] = [];
+      for (const board of changes.boards ?? []) {
+        await this.boards.save(board);
+        events.push(...(board.pullDomainEvents() as OutboxableDomainEvent[]));
+      }
+      for (const invitation of changes.invitations ?? []) {
+        await this.invitations.save(invitation);
+        events.push(...(invitation.pullDomainEvents() as OutboxableDomainEvent[]));
+      }
+      for (const link of changes.links ?? []) {
+        await this.links.save(link);
+        events.push(...(link.pullDomainEvents() as OutboxableDomainEvent[]));
+      }
       await this.outbox.enqueue(events.map(toIntegrationEvent));
     });
   }

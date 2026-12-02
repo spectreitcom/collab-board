@@ -112,8 +112,8 @@ target), `TransferWorkspaceOwnership`. **Queries:** `GetUserWorkspaces`, `GetWor
 `update` (name/description/visibility with expected version), `archive`, `restore`, `delete`, `duplicate` (new id, copy
 owned by the actor; explicit permissions are not copied).
 
-**Value objects:** `BoardId`, `BoardName` (trimmed, 1–120), `BoardVisibility` (`PRIVATE`, `WORKSPACE`; `SHARED_LINK`
-rejected until share links exist in Phase 8), `BoardStatus` (`ACTIVE`, `ARCHIVED`, `DELETED`).
+**Value objects:** `BoardId`, `BoardName` (trimmed, 1–120), `BoardVisibility` (`PRIVATE`, `WORKSPACE`, `SHARED_LINK` =
+workspace visibility + share links redeemable, ADR-018), `BoardStatus` (`ACTIVE`, `ARCHIVED`, `DELETED`).
 
 **Policy:** `BoardAccessPolicy` (pure, spec section 12) resolves the caller's board role — board owner → OWNER; on
 workspace-visible boards workspace owners/admins → OWNER, members → VIEWER (default viewer access), guests → none; private
@@ -124,7 +124,14 @@ guests; the effective role is the stronger of the workspace-derived and the expl
 never without workspace membership. `grantPermission` / `revokePermission` raise `BoardPermissionGranted` / `Changed` /
 `Revoked` (outbox; Collaboration re-checks open connections). Managers (`canManage`) grant; the owner's access cannot be
 changed; archived boards cannot be shared further, but access can still be removed. Permission changes do not bump the
-metadata `version`.
+metadata `version`. `grantAtLeast` (invitations, share links) never lowers a role and ignores the owner.
+
+**Aggregates `BoardInvitation` and `ShareLink`** (spec 12, ADR-018): an invitation addresses an e-mail with a grantable
+role, expires after 7 days and is accepted once, only by the addressee; a share link has a grantable role, an optional
+expiry (1–365 days) and can be revoked. Both store only the SHA-256 of their token. Accepting/redeeming joins the user
+to the workspace as a `GUEST` if needed (`WorkspaceEnrollment` port) and grants the role in the same transaction; links
+are redeemable only on `SHARED_LINK` boards. Events: `boards.board-invitation-created|accepted`,
+`boards.share-link-created|revoked`.
 
 **Invariants**
 

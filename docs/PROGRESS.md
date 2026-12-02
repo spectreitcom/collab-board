@@ -835,3 +835,51 @@ rejestracji (`AUTH_RATE_LIMIT_PER_MINUTE=10`, 429 — konfiguracja uruchomienia,
 - Obrazy wklejone na tablicę z innego workspace'u pokazują placeholder dla osób bez dostępu do assetu.
 
 **Następny krok:** reszta Fazy 8 — zaproszenia do tablic, share linki, komentarze, wzmianki, powiadomienia.
+
+## Faza 8.1 – Zaproszenia do tablic i share linki — ukończona (2026-12-02)
+
+Gałąź `feat/board-invitations-share-links`. Fazę 8 podzielono na kroki: **8.1** zaproszenia + share linki, **8.2**
+powiadomienia, **8.3** komentarze i wzmianki.
+
+**Backend (moduł Boards, spec 12, ADR-018):**
+
+- Agregaty `BoardInvitation` (e-mail + rola, 7 dni, akceptuje tylko adresat, raz) i `ShareLink` (rola, opcjonalne
+  wygaśnięcie 1–365 dni, odwołanie); tokeny 32 B, w bazie tylko SHA-256, zwracane raz. Zdarzenia
+  `boards.board-invitation-created|accepted`, `boards.share-link-created|revoked` przez outbox (`BoardUnitOfWork.commitAll`).
+- Nowy port `WorkspaceEnrollment` (moduł Workspaces): akceptacja zaproszenia / użycie linku dodaje osobę spoza
+  workspace'u jako `GUEST` i nadaje rolę jawną (`Board.grantAtLeast` — nigdy nie obniża roli, nie dotyka właściciela)
+  w jednej transakcji (`BoardJoiner`). `BoardAccessPolicy` bez zmian (dostęp nadal wymaga członkostwa).
+- Widoczność `SHARED_LINK` odblokowana: = widoczność workspace'u + możliwość użycia linków; linki działają tylko przy
+  niej (`LINK_SHARING_DISABLED`). Nieznane, wygasłe i odwołane tokeny → `404`.
+- Komendy/zapytania: `CreateBoardInvitation`, `RevokeBoardInvitation`, `GetBoardInvitations`, `AcceptBoardInvitation`
+  (po tokenie lub po id — dla powiadomień), `CreateShareLink`, `RevokeShareLink`, `GetBoardShareLinks`,
+  `GetShareLinkPreview`, `JoinBoardViaShareLink`; 10 endpointów (`docs/API.md`).
+- Migracja `20261202114743_board_invitations_share_links` (tabele `board_invitations`, `share_links`).
+- Sprzątanie: zdublowane providery w `BoardsModule`.
+
+**Kontrakty / klient / UI:** schematy zaproszeń i linków w `@board/contracts`, metody w `boardsApi`. Sekcja „Sharing”
+w ustawieniach tablicy: „Invite by email” (link do skopiowania, lista oczekujących z odwołaniem) i „Share links”
+(„Turn on link sharing”, rola, wygaśnięcie, lista aktywnych z odwołaniem). Strony `/board-invitations/$token` i
+`/share/$token` (podgląd: nazwa tablicy, rola, wygaśnięcie, obecna rola). Wybór widoczności: „Workspace and anyone
+with a link”; ikona linku na karcie tablicy.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                     | Wynik                                                                               |
+| --------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6) | OK                                                                                  |
+| `pnpm test --force`                                             | OK — API 197, web 112, canvas-engine 80, contracts 52, api-client 13, ui 5, utils 6 |
+| `pnpm test:integration`                                         | OK — 72 (nowy `board-sharing` ×4)                                                   |
+| Playwright smoke                                                | OK — 5                                                                              |
+| Playwright full-stack, dev                                      | OK — 37/37 (nowe: zaproszenie gościa, share link z odwołaniem)                      |
+
+**Uwaga operacyjna:** stack dev przebudowany z `--renew-anon-volumes` (nowa migracja). Obrazy produkcyjne (`board-ci`)
+nie były uruchamiane w tym kroku.
+
+**Odstępstwa / odłożone:**
+
+- Share linki dają trwałe uprawnienie jawne (odwołanie linku blokuje nowe dołączenia, nie odbiera dostępu) — ADR-018.
+- Zaproszenia bez e-maili: link pokazywany raz zapraszającemu; powiadomienie w aplikacji — krok 8.2.
+- Moduł „Sharing” ze spec 6 nie jest wydzielony — zaproszenia i linki w module Boards (ADR-018).
+
+**Następny krok:** 8.2 — powiadomienia (moduł Notifications, outbox → PostgreSQL + WebSocket `user:{id}`).

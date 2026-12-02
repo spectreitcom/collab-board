@@ -65,3 +65,17 @@ export interface SessionAuthenticator {
   authenticate(accessToken: string): Promise<AuthenticatedSession | null>;
   isActive(sessionId: string): Promise<boolean>;
 }
+
+/**
+ * Implemented by the Workspaces module: lets board sharing (accepted board invitations, share links) bring people into
+ * a board's workspace as guests. Joins the caller's active transaction.
+ */
+export const WORKSPACE_ENROLLMENT = Symbol('WorkspaceEnrollment');
+export interface WorkspaceEnrollment {
+  /** Adds the user as a GUEST unless they already belong to the workspace; returns whether they joined. */
+  ensureMember(
+    workspaceId: string,
+    userId: string,
+    invitedBy: string,
+  ): Promise<{ joined: boolean }>;
+}

@@ -19,6 +19,12 @@ const MESSAGES: Record<string, string> = {
   BOARD_ARCHIVED: 'Archived boards are read-only. Restore the board first.',
   BOARD_VERSION_CONFLICT:
     'Someone else changed this board. Your view has been refreshed — please try again.',
+  OWNER_PERMISSION_IMMUTABLE: "The board owner's access cannot be changed.",
+  BOARD_INVITATION_NOT_FOUND: 'This invitation is no longer valid.',
+  BOARD_INVITATION_EXPIRED: 'This invitation has expired. Ask for a new one.',
+  BOARD_INVITATION_EMAIL_MISMATCH: 'This invitation was sent to a different email address.',
+  SHARE_LINK_NOT_FOUND: 'This link is invalid or has expired.',
+  LINK_SHARING_DISABLED: 'Link sharing is turned off for this board.',
   // Generic
   RATE_LIMITED: 'Too many attempts. Please wait a minute and try again.',
   NETWORK_ERROR: 'Cannot reach the server. Check your connection and try again.',

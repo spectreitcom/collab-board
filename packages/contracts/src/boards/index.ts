@@ -10,8 +10,8 @@ export const BOARD_SEARCH_MAX_LENGTH = 100;
 export const BoardNameSchema = z.string().trim().min(1).max(BOARD_NAME_MAX_LENGTH);
 export const BoardDescriptionSchema = z.string().trim().max(BOARD_DESCRIPTION_MAX_LENGTH);
 
-/** Visibilities available before share links exist (Phase 8). */
-export const SelectableBoardVisibilitySchema = z.enum(['PRIVATE', 'WORKSPACE']);
+/** Visibilities a board can be created with or changed to (SHARED_LINK: workspace + share links, ADR-018). */
+export const SelectableBoardVisibilitySchema = z.enum(['PRIVATE', 'WORKSPACE', 'SHARED_LINK']);
 
 // ---------------------------------------------------------------------------------------------
 // Requests
@@ -117,3 +117,75 @@ export const BoardAccessListSchema = z.object({
   items: z.array(BoardAccessEntrySchema),
 });
 export type BoardAccessList = z.infer<typeof BoardAccessListSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Board invitations and share links (spec 12, ADR-018)
+
+export const SHARE_LINK_MAX_TTL_DAYS = 365;
+
+export const CreateBoardInvitationRequestSchema = z.object({
+  email: z.string().trim().max(254).pipe(z.email()),
+  role: GrantableBoardRoleSchema,
+});
+export type CreateBoardInvitationRequest = z.infer<typeof CreateBoardInvitationRequestSchema>;
+
+export const BoardInvitationSchema = z.object({
+  id: IdSchema,
+  boardId: IdSchema,
+  email: z.string(),
+  role: GrantableBoardRoleSchema,
+  invitedBy: IdSchema,
+  createdAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+});
+export type BoardInvitation = z.infer<typeof BoardInvitationSchema>;
+
+/** Pending invitations only. */
+export const BoardInvitationListSchema = z.object({ items: z.array(BoardInvitationSchema) });
+export type BoardInvitationList = z.infer<typeof BoardInvitationListSchema>;
+
+/** Returned once, when the invitation is created: the inviter shares the link; only a hash is stored. */
+export const CreatedBoardInvitationSchema = z.object({
+  invitation: BoardInvitationSchema,
+  token: z.string().min(1),
+});
+export type CreatedBoardInvitation = z.infer<typeof CreatedBoardInvitationSchema>;
+
+/** Result of accepting an invitation or joining through a share link. */
+export const JoinedBoardSchema = z.object({ boardId: IdSchema });
+export type JoinedBoard = z.infer<typeof JoinedBoardSchema>;
+
+export const CreateShareLinkRequestSchema = z.object({
+  role: GrantableBoardRoleSchema,
+  /** Whole days; omitted or null for a link that does not expire. */
+  expiresInDays: z.number().int().min(1).max(SHARE_LINK_MAX_TTL_DAYS).nullable().optional(),
+});
+export type CreateShareLinkRequest = z.infer<typeof CreateShareLinkRequestSchema>;
+
+export const ShareLinkSchema = z.object({
+  id: IdSchema,
+  boardId: IdSchema,
+  role: GrantableBoardRoleSchema,
+  createdBy: IdSchema,
+  createdAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullable(),
+});
+export type ShareLink = z.infer<typeof ShareLinkSchema>;
+
+/** Active (not revoked, not expired) links, newest first. */
+export const ShareLinkListSchema = z.object({ items: z.array(ShareLinkSchema) });
+export type ShareLinkList = z.infer<typeof ShareLinkListSchema>;
+
+export const CreatedShareLinkSchema = z.object({ link: ShareLinkSchema, token: z.string().min(1) });
+export type CreatedShareLink = z.infer<typeof CreatedShareLinkSchema>;
+
+/** What an authenticated user sees before joining through a link. */
+export const ShareLinkPreviewSchema = z.object({
+  boardId: IdSchema,
+  boardName: z.string(),
+  role: GrantableBoardRoleSchema,
+  expiresAt: z.iso.datetime().nullable(),
+  /** The caller's current role on the board, if they can already open it. */
+  currentRole: BoardRoleSchema.nullable(),
+});
+export type ShareLinkPreview = z.infer<typeof ShareLinkPreviewSchema>;

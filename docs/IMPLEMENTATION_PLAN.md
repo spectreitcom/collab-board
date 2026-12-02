@@ -226,7 +226,9 @@ Spec umieszcza undo/redo i eksport PNG w fazach 7 i 10, ale wymaga ich w MVP. Wy
 
 - [x] Role tablicowe (`BoardPermission`: EDITOR / COMMENTER / VIEWER dla członków i gości workspace'u), endpointy `/boards/:id/permissions`, sekcja „Sharing” w ustawieniach tablicy — **wyciągnięte przed Fazę 7 (2026-12-02) na prośbę użytkownika**.
 - [x] `board:access:revoked` / `board:access:changed` w trakcie sesji WS (Faza 6, rozszerzone o zmiany uprawnień).
-- [ ] Zaproszenia do tablic (e-mail), share linki (tokeny jako hashe, wygasanie, bez własności), wątki komentarzy, odpowiedzi, wzmianki, powiadomienia (przez outbox).
+- [x] **8.1** Zaproszenia do tablic (e-mail; link pokazywany raz, akceptacja tylko przez adresata, goście workspace'u), share linki (tokeny jako hashe, wygasanie, bez własności, widoczność `SHARED_LINK`) — ADR-018.
+- [ ] **8.2** Powiadomienia (sekcja 17): moduł Notifications, zdarzenia z outboxa → PostgreSQL, dostarczanie przez WebSocket, zaproszenia (workspace, tablica), zmiany uprawnień.
+- [ ] **8.3** Wątki komentarzy (element / współrzędne), odpowiedzi, edycja/usuwanie, rozwiązywanie, wzmianki z powiadomieniami, narzędzie **C**.
 
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
@@ -259,5 +261,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-MVP ukończone (Fazy 1–6b), role tablicowe z Fazy 8 i Faza 7 (zaawansowany edytor). Dalej: reszta Fazy 8 (zaproszenia do
-tablic, share linki, komentarze, wzmianki, powiadomienia).
+MVP ukończone (Fazy 1–6b), Faza 7 i z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki). Dalej: 8.2
+(powiadomienia), potem 8.3 (komentarze i wzmianki).

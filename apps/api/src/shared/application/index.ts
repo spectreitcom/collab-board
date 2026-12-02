@@ -24,7 +24,9 @@ export {
   type UserDirectory,
   type UserSummary,
   WORKSPACE_DIRECTORY,
+  WORKSPACE_ENROLLMENT,
   type WorkspaceDirectory,
+  type WorkspaceEnrollment,
   type WorkspaceMembershipSummary,
   type WorkspaceRoleName,
 } from './module-ports';
