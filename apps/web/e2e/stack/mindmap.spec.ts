@@ -41,6 +41,34 @@ async function outline(page: Page): Promise<string[]> {
     );
 }
 
+/** Number of editor queues in IndexedDB (unsaved work of open or closed editors). */
+function queuedEditors(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        const request = indexedDB.open('board-mindmaps');
+        request.onerror = () => reject(request.error ?? new Error('IndexedDB failed'));
+        request.onsuccess = () => {
+          const db = request.result;
+          const count = db.transaction('queues').objectStore('queues').count();
+          count.onsuccess = () => {
+            db.close();
+            resolve(count.result);
+          };
+          count.onerror = () => reject(count.error ?? new Error('IndexedDB failed'));
+        };
+      }),
+  );
+}
+
+/** Titles of the live topics on the server (snapshot API, the caller's session). */
+async function serverTitles(page: Page, boardId: string): Promise<string[]> {
+  const response = await page.request.get(`/api/v1/boards/${boardId}/mindmap`);
+  expect(response.ok()).toBe(true);
+  const body = (await response.json()) as { topics: { title: string }[] };
+  return body.topics.map((topic) => topic.title).sort();
+}
+
 const treeItem = (page: Page, title: string) =>
   page.getByRole('tree', { name: 'Outline' }).getByRole('treeitem', { name: title, exact: true });
 
@@ -171,7 +199,11 @@ test('drag and drop reparents a topic and the fold badge unfolds it', async ({ p
   await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Goal', '3 Budget', '2 Risks']);
 });
 
-test('offline edits survive reload', async ({ page, context, browser }) => {
+test('edits made offline are saved after closing the tab and reopening the map', async ({
+  page,
+  context,
+  browser,
+}) => {
   const { email, url } = await openNewMindMap(page, 'Offline map');
   await page.keyboard.type('Trip');
   await page.keyboard.press('Enter');
@@ -196,9 +228,13 @@ test('offline edits survive reload', async ({ page, context, browser }) => {
   await context.setOffline(false);
   const reopened = await context.newPage();
   await open(reopened, url);
-  await expect(reopened.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', {
-    timeout: 15_000,
-  });
+  // The reopened editor adopts the queue: the topics appear on top of the server snapshot, and the queue is removed
+  // once the server acknowledged them (the save state is "Saved" right after mounting, so it proves nothing alone).
+  await showOutline(reopened);
+  await expect
+    .poll(() => outline(reopened), { timeout: 15_000 })
+    .toEqual(['1 Trip', '2 Tickets', '2 Hotel', '2 Packing']);
+  await expect.poll(() => queuedEditors(reopened), { timeout: 15_000 }).toBe(0);
   await expect(reopened.getByTestId('save-status')).toHaveText('Saved');
 
   const otherContext = await browser.newContext();
@@ -232,18 +268,32 @@ test('viewer can fold but not edit', async ({ page, browser }) => {
   await showOutline(viewer);
   await expect.poll(() => outline(viewer)).toEqual(PLAN);
 
-  // Tab (add a child) does nothing for a viewer.
+  const boardId = new URL(url).pathname.split('/boards/')[1]!;
+  const operations: string[] = [];
+  viewer.on('request', (request) => {
+    if (request.url().includes('/mindmap/operations')) operations.push(request.method());
+  });
+
+  // Tab (add a child), typing and Enter (add a sibling) do nothing for a viewer.
   await treeItem(viewer, 'Risks').locator(':scope > [data-outline-row]').click();
   await viewer.keyboard.press('Tab');
   await viewer.keyboard.type('x');
-  await expect.poll(() => outline(viewer)).toEqual(PLAN);
+  await viewer.keyboard.press('Enter');
   await expect(viewer.getByRole('tree', { name: 'Outline' }).locator('textarea')).toHaveCount(0);
+  await expect.poll(() => outline(viewer)).toEqual(PLAN);
 
-  // Folding is per user and allowed for viewers.
+  // Folding is per user and allowed for viewers: it is saved as the viewer's view state. That round trip also shows
+  // the editor's keyboard and saving work, so no operation was sent for the keys above.
   await treeItem(viewer, 'Risks').locator(':scope > [data-outline-row]').click();
+  const viewSaved = viewer.waitForResponse(
+    (response) => response.url().endsWith('/mindmap/view') && response.request().method() === 'PUT',
+  );
   await viewer.keyboard.press('ControlOrMeta+/');
+  expect((await viewSaved).status()).toBe(204);
   await expect(treeItem(viewer, 'Risks')).toHaveAttribute('aria-expanded', 'false');
   await expect.poll(() => outline(viewer)).toEqual(['1 Plan', '2 Goal', '2 Risks']);
+  expect(operations).toEqual([]);
+  expect(await serverTitles(viewer, boardId)).toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
 
   // The owner's map stays unfolded.
   await open(page, new URL(url).pathname);

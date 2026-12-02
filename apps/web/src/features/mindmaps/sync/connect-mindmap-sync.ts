@@ -20,11 +20,28 @@ export interface ConnectMindMapSyncOptions {
   onConflict?: (message: string, lostText?: string) => void;
 }
 
+/** Longest wait (ms) of a new editor for a disconnected one to release its queue locks. */
+export const RELEASE_WAIT_MS = 5_000;
+
 /**
- * Resolves when the last disconnected editor has released its queue locks. An editor that unmounts right after
- * mounting may still be adopting queues (holding their locks); the next editor waits for it, so it can adopt them.
+ * Resolves when every disconnected editor has released its queue locks (or `RELEASE_WAIT_MS` passed for it). An
+ * editor that unmounts right after mounting may still be adopting queues (holding their locks); the next editor waits
+ * for it, so it can adopt them. A hanging request of one editor delays adoption at most by the bounded wait.
  */
 let previousReleased: Promise<void> = Promise.resolve();
+
+/** Resolves when the editors disconnected so far have released their queue locks (bounded wait; for tests). */
+export function mindMapSyncReleased(): Promise<void> {
+  return previousReleased;
+}
+
+function boundedWait(released: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, RELEASE_WAIT_MS);
+  });
+  return Promise.race([released, timeout]).finally(() => clearTimeout(timer));
+}
 
 /**
  * Connects the mind map store to the server: local changes are saved automatically (spec "Saving model in the
@@ -101,10 +118,13 @@ export function connectMindMapSync(
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
       unsubscribe();
-      previousReleased = sync
+      const released = sync
         .dispose()
         .catch(() => undefined)
         .finally(() => queue.close());
+      previousReleased = Promise.all([previousReleased, boundedWait(released)]).then(
+        () => undefined,
+      );
     },
   };
 }

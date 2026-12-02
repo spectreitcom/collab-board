@@ -10,7 +10,12 @@ import { useSyncStore } from '~/lib/sync/sync-store';
 
 import { useMindMapStore } from '../stores/mindmap-store';
 import { BOARD, FakeLocks, SESSION, snapshot, topic, treeOf, USER, uuid } from '../test-fixtures';
-import { connectMindMapSync, type MindMapSyncConnection } from './connect-mindmap-sync';
+import {
+  connectMindMapSync,
+  mindMapSyncReleased,
+  type MindMapSyncConnection,
+  RELEASE_WAIT_MS,
+} from './connect-mindmap-sync';
 import { type MindMapQueue, OfflineQueue, type QueueEntry, type QueueKey } from './offline-queue';
 import { FakeMindMapServer } from './test-server';
 
@@ -87,8 +92,12 @@ beforeEach(() => {
   counter = 0;
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const connection of connections) connection.disconnect();
+  // The next test's editor waits for these to release their queues (bounded wait).
+  const released = mindMapSyncReleased();
+  await vi.advanceTimersByTimeAsync(RELEASE_WAIT_MS);
+  await released;
   vi.clearAllTimers();
   vi.useRealTimers();
   store().reset();
@@ -470,6 +479,49 @@ describe('offline queue', () => {
     connect(queue());
     await vi.waitFor(() => expect(server.topics.get(A)?.title).toBe('Left offline'));
     await vi.waitFor(async () => expect(await stored()).toEqual([]));
+  });
+
+  it('a new editor waits for every earlier editor to release its queues, not only the last one', async () => {
+    const slow = queue();
+    const slowClose = vi.spyOn(slow, 'close');
+    const a = connect(slow);
+    server.latencyMs = 3_000;
+    store().rename(A, 'Sent while closing');
+    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    connections.splice(connections.indexOf(a), 1);
+    a.disconnect(); // waits for its request in flight (≈ 2.9 s more)
+    server.latencyMs = 0;
+    const b = connect(queue());
+    connections.splice(connections.indexOf(b), 1);
+    b.disconnect(); // nothing to send: releases at once
+
+    const next = queue();
+    const adoptable = vi.spyOn(next, 'adoptable');
+    connect(next);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(adoptable).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1), { timeout: 5_000 });
+    expect(slowClose).toHaveBeenCalled();
+    expect(slowClose.mock.invocationCallOrder[0]!).toBeLessThan(
+      adoptable.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('a hanging request of a closed editor delays adoption only by the bounded wait', async () => {
+    const a = connect(queue());
+    server.latencyMs = 60_000;
+    store().rename(A, 'Hanging');
+    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    connections.splice(connections.indexOf(a), 1);
+    a.disconnect();
+
+    const next = queue();
+    const adoptable = vi.spyOn(next, 'adoptable');
+    connect(next);
+    await vi.advanceTimersByTimeAsync(RELEASE_WAIT_MS - 100);
+    expect(adoptable).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1));
+    server.latencyMs = 0;
   });
 
   it('queue locked by another live tab is not adopted', async () => {

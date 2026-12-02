@@ -1010,15 +1010,17 @@ Zrobione:
   przetrwają zamknięcie karty, viewer zwija, ale nie edytuje, whiteboard nadal otwiera edytor canvasu.
 - Poprawka znaleziona przez E2E: edytor montowany, odmontowany i od razu montowany ponownie (przy otwieraniu mapy)
   przejmował kolejkę w pierwszym, już rozłączonym połączeniu i ją porzucał — zmiany offline czekały do kolejnego
-  otwarcia. `connectMindMapSync` czeka teraz, aż poprzednie połączenie zwolni blokady kolejek (test jednostkowy w
-  `mindmap-sync.test.ts`).
+  otwarcia. `connectMindMapSync` czeka teraz, aż wszystkie wcześniej rozłączone edytory zwolnią blokady kolejek
+  (łańcuch obietnic, oczekiwanie na każdy ograniczone do 5 s, żeby zawieszone żądanie nie blokowało przejęcia do końca
+  sesji); testy jednostkowe w `mindmap-sync.test.ts`. Test E2E offline sprawdza, że temat pojawia się w ponownie
+  otwartym edytorze i kolejka w IndexedDB znika (bez poprawki test nie przechodzi — sprawdzone).
 
 Weryfikacja (uruchomione w worktree `feat/mind-maps`):
 
 | Sprawdzenie                                                                                                         | Wynik                                                                                                   |
 | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
 | `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`                                                    | OK                                                                                                      |
-| `pnpm test`                                                                                                         | OK — API 236, web 251, mindmap-engine 143, canvas-engine 97, contracts 66, api-client 15, utils 6, ui 5 |
+| `pnpm test`                                                                                                         | OK — API 236, web 253, mindmap-engine 143, canvas-engine 97, contracts 66, api-client 15, utils 6, ui 5 |
 | `pnpm test:integration`                                                                                             | OK — 89/89 (12 suites)                                                                                  |
 | Playwright full-stack (`playwright test --config playwright.stack.config.ts`, `E2E_BASE_URL=http://localhost:8088`) | OK — 48/48 (w tym nowe `mindmap` ×6); `mindmap` dodatkowo `--repeat-each=3`: 18/18                      |
 
@@ -1059,6 +1061,8 @@ Odstępstwa od planu / specyfikacji:
   `keydown`, czego prawdziwa klawiatura nie robi — klawisze są wysyłane przez CDP (`Input.dispatchKeyEvent` z
   `key: 'ą'`). Test „viewer” używa domyślnej roli VIEWER członka workspace'u (bez jawnego nadania roli).
 - Duplikowanie mapy nie kopiuje jej treści (MM4).
+- Liczby w tabeli: `pnpm test` / integracyjne / pełny E2E z pierwszego przebiegu; po poprawkach z review ponownie
+  uruchomione: testy web (253), `mindmap` E2E `--repeat-each=3` (18/18), lint, typecheck, format:check.
 
 Znane ograniczenia (widoczne dla użytkownika):
 
