@@ -1,0 +1,81 @@
+// Mind maps bounded context. Owned by apps/api/src/modules/mindmaps.
+// Rows belong to a board (foreign keys with cascade): mind map data has no meaning without its board.
+
+/// Mind map settings and the revision counter. Created lazily by the first commit (together with the root topic,
+/// whose id equals the board id); locked per commit (`SELECT … FOR UPDATE`) to serialize revisions of one board.
+model MindMap {
+  boardId   String   @id @map("board_id") @db.Uuid
+  revision  BigInt   @default(0)
+  /// MAP | LOGIC_RIGHT | ORG_DOWN
+  layout    String   @default("MAP") @db.VarChar(16)
+  /// Optimistic concurrency of the settings.
+  version   Int      @default(1)
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@map("mind_maps")
+}
+
+/// A mind map node. The root topic has id = board id.
+model MindMapTopic {
+  id        String    @id @db.Uuid
+  boardId   String    @map("board_id") @db.Uuid
+  parentId  String?   @map("parent_id") @db.Uuid
+  /// Fractional index among siblings; ties are broken by id.
+  orderKey  String    @map("order_key") @db.VarChar(128)
+  /// LEFT | RIGHT; only children of the root have a side.
+  side      String?   @db.VarChar(8)
+  title     String    @db.VarChar(2000)
+  /// Optimistic concurrency; incremented by every committed change.
+  version   Int       @default(1)
+  createdBy String    @map("created_by") @db.Uuid
+  updatedBy String    @map("updated_by") @db.Uuid
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @map("updated_at") @db.Timestamptz(3)
+  /// Soft deletion: deleted topics can be restored.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@index([boardId, deletedAt])
+  @@index([boardId, parentId])
+  @@map("mind_map_topics")
+}
+
+/// A committed mind map operation batch; one revision per batch.
+model MindMapOperation {
+  id           String   @id @db.Uuid
+  /// Client-generated id: idempotency key together with the board.
+  operationId  String   @map("operation_id") @db.Uuid
+  boardId      String   @map("board_id") @db.Uuid
+  revision     BigInt
+  baseRevision BigInt   @map("base_revision")
+  actorId      String   @map("actor_id") @db.Uuid
+  clientId     String   @map("client_id") @db.VarChar(64)
+  /// Operation type, or BATCH for mixed batches.
+  type         String   @db.VarChar(32)
+  payload      Json
+  result       Json
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@unique([boardId, operationId])
+  @@unique([boardId, revision])
+  @@index([boardId, createdAt])
+  @@map("mind_map_operations")
+}
+
+/// Per-user view state of a mind map (collapsed topics).
+model MindMapViewState {
+  boardId   String   @map("board_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  collapsed String[] @db.Uuid
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, userId])
+  @@map("mind_map_view_states")
+}

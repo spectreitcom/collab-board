@@ -58,6 +58,11 @@ model Board {
   canvasState BoardCanvasState?
   elements    CanvasElement[]
   operations  BoardOperation[]
+  /// Mind maps context (mindmaps.prisma); removed with the board.
+  mindMap           MindMap?
+  mindMapTopics     MindMapTopic[]
+  mindMapOperations MindMapOperation[]
+  mindMapViewStates MindMapViewState[]
 
   /// Workspace board lists filtered by status, newest first.
   @@index([workspaceId, status, updatedAt])
