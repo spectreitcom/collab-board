@@ -1,0 +1,76 @@
+import { useState } from 'react';
+
+import { NoteView } from './note-view';
+
+/** Mirrors the contract limit for a topic note. */
+export const NOTE_MAX_LENGTH = 20_000;
+
+export interface NoteEditorProps {
+  value: string;
+  /** Called with the new text when it changed: on blur and on Mod+Enter. One call is one undo step. */
+  onCommit: (value: string) => void;
+  readOnly?: boolean;
+}
+
+/** A Markdown note field with Edit / Preview tabs. */
+export function NoteEditor({ value, onCommit, readOnly = false }: NoteEditorProps) {
+  const [tab, setTab] = useState<'edit' | 'preview'>('edit');
+  const [draft, setDraft] = useState(value);
+  const [synced, setSynced] = useState(value);
+  if (value !== synced) {
+    // The note changed from outside (remote edit, undo): show it.
+    setSynced(value);
+    setDraft(value);
+  }
+
+  const commit = () => {
+    if (!readOnly && draft !== value) onCommit(draft);
+  };
+
+  const tabClass = (active: boolean) =>
+    `rounded px-2 py-1 text-xs font-medium ${active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground'}`;
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div role="tablist" className="flex gap-1">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'edit'}
+          className={tabClass(tab === 'edit')}
+          onClick={() => setTab('edit')}
+        >
+          Edit
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'preview'}
+          className={tabClass(tab === 'preview')}
+          onClick={() => setTab('preview')}
+        >
+          Preview
+        </button>
+      </div>
+      {tab === 'edit' ? (
+        <textarea
+          aria-label="Note"
+          className="min-h-32 w-full resize-y rounded border bg-background p-2 font-mono text-sm"
+          value={draft}
+          maxLength={NOTE_MAX_LENGTH}
+          readOnly={readOnly}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+              event.preventDefault();
+              commit();
+            }
+          }}
+        />
+      ) : (
+        <NoteView markdown={draft} />
+      )}
+    </div>
+  );
+}

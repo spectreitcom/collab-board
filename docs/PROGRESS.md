@@ -1098,3 +1098,16 @@ Poprawki po końcowym review całej gałęzi:
 
 **Następny krok:** MM2 — treść tematów (notatki, markery, etykiety, hiperłącza, obrazy, style), wyszukiwanie,
 pozostałe układy i motywy.
+
+## MM2 – Task 4: ikony markerów i renderowanie notatek
+
+- Zależność: `react-markdown` **10.1.0** (web, wersja przypięta). Sprawdzone `npm view`: peer `react >=18`, `@types/react >=18`
+  (mamy React 19.3.1), brak pola `engines` (Node 24 OK), czysty ESM (`type: module`) bez efektów ubocznych w DOM, więc
+  działa w SSR TanStack Start (`ssr.noExternal` przy `vite build`). Surowy HTML jest wyłączony (domyślnie, bez
+  `rehype-raw`) — wyświetlany jako tekst; `urlTransform` dopuszcza tylko `http(s):`, `mailto:` i adresy względne; linki
+  mają `target="_blank" rel="noopener noreferrer"`.
+- `@board/ui`: nowa zależność workspace `@board/contracts` (tylko typy `MarkerId`); `MarkerIcon`, `markerSvg`,
+  `markerDataUrl`, `markerImage(id, size)` (cache, błąd poza przeglądarką zamiast użycia `Image` na poziomie modułu).
+  Grafika markerów oryginalna (proste kształty SVG).
+- Web: `NoteView`, `NoteEditor` (zakładki Edit/Preview, commit na blur i Mod+Enter, tylko gdy tekst się zmienił).
+- Zweryfikowano: testy `note-view` (4), `note-editor` (2), `marker-svg` (2).
