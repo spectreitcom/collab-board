@@ -108,4 +108,8 @@ Decisions made while implementing topic content, recorded here rather than in a 
   Behaviour (invariants, no-op detection, versioning) stays in the domain; only vocabulary is shared.
 - **Offline queues saved by MM1 editors** lack the content fields and map appearance; adopting them fills in the
   defaults (`normaliseQueueEntry`), so they draw and send only their real changes. The IndexedDB schema version is
-  unchanged (no migration of stored entries is needed).
+  unchanged (no migration of stored entries is needed). If such a topic changed on the server meanwhile, its
+  `UPDATE_TOPIC` carries the default content fields next to the real change; it is sent with the version the user
+  edited, so the server answers with a version conflict instead of wiping the content. The current conflict handling
+  takes the server state and drops the local change (the lost title is reported); there is no "keep mine"
+  resolution. Any future one must not re-apply the filled-in defaults of an adopted MM1 entry.

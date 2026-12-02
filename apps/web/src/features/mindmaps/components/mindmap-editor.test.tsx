@@ -302,6 +302,40 @@ describe('MindMapEditor', () => {
     expect(useMindMapStore.getState().topics.a?.hyperlink).toBeNull();
   });
 
+  it('an untouched hyperlink popover does not revert a link changed elsewhere', () => {
+    renderEditor();
+    const setLink = (hyperlink: string | null) =>
+      act(() =>
+        useMindMapStore.getState().applyAuthoritative([
+          {
+            ...useMindMapStore.getState().topics.a!,
+            hyperlink,
+            version: useMindMapStore.getState().topics.a!.version + 1,
+          },
+        ]),
+      );
+    setLink('https://x.example/');
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    press('k', { code: 'KeyK', ctrlKey: true });
+    setLink('https://y.example/');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBe('https://y.example/');
+
+    // Removed elsewhere while open: closing keeps it removed.
+    press('k', { code: 'KeyK', ctrlKey: true });
+    setLink(null);
+    act(() => useMindMapStore.getState().select([BOARD], BOARD));
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBeNull();
+
+    // A typed change is still saved.
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link address' }), {
+      target: { value: 'z.example' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBe('https://z.example/');
+  });
+
   it('toggles the side panel from the toolbar and remembers it', () => {
     renderEditor();
     expect(screen.queryByRole('complementary', { name: 'Topic panel' })).toBeNull();

@@ -28,8 +28,12 @@ function saveLeftDraft(topicId: string, draft: string): void {
 export function HyperlinkEditor({ topic, onClose }: { topic: MindMapTopic; onClose: () => void }) {
   const [draft, setDraft] = useState(topic.hyperlink ?? '');
   const [error, setError] = useState<string | null>(null);
-  /** `done`: the draft was saved, removed or discarded (nothing is left to save when the popover goes away). */
-  const left = useRef({ draft, done: false });
+  /**
+   * `done`: the draft was saved, removed or discarded (nothing is left to save when the popover goes away).
+   * `opened`: the field's value when the popover opened — an untouched field saves nothing (a link changed elsewhere
+   * meanwhile is not reverted).
+   */
+  const left = useRef({ draft, opened: draft, done: false });
   const setHyperlink = (hyperlink: string | null) => {
     left.current.done = true;
     useMindMapStore.getState().updateTopics([topic.id], { hyperlink });
@@ -41,8 +45,8 @@ export function HyperlinkEditor({ topic, onClose }: { topic: MindMapTopic; onClo
   const topicId = topic.id;
   useEffect(
     () => () => {
-      if (!left.current.done && left.current.draft.trim() !== '')
-        saveLeftDraft(topicId, left.current.draft);
+      const { draft: last, opened, done } = left.current;
+      if (!done && last !== opened && last.trim() !== '') saveLeftDraft(topicId, last);
     },
     [topicId],
   );

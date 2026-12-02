@@ -1234,7 +1234,9 @@ pozostałe układy i motywy.
 - Popovery etykiet i hiperłącza: poprawny niedokończony szkic trafia do swojego tematu, gdy popover znika (zmiana
   zaznaczenia, kliknięcie poza, przycisk zamknięcia) — spójnie z poprawką z Task 5. Niepoprawne szkice (duplikat
   etykiety, adres nie-http(s), za długi) są cicho odrzucane; puste pole hiperłącza nie usuwa linku (to wymaga Save lub
-  „Remove link”). Escape odrzuca szkic (`PanelPopover.onCancel`).
+  „Remove link”). Escape odrzuca szkic (`PanelPopover.onCancel`). Re-review: nietknięte pole hiperłącza (szkic równy
+  wartości z chwili otwarcia) niczego nie zapisuje, więc nie cofa linku zmienionego lub usuniętego w międzyczasie przez
+  kogoś innego.
 - Benchmark `computeMapLayout` (web; `buildTree`, `branchIndexOf`, klucze pomiarów, układ) na 2 000 tematach: średnio
   ≈ 5,4 ms na edycję (rozgrzewka 5, średnia z 20, pomijany przy `CI_SLOW`), limit 16 ms — optymalizacja niepotrzebna.
 - Addendum ADR-020: domena mindmaps importuje typy (`import type`) z `@board/contracts` i dlaczego; normalizacja
