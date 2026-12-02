@@ -1,4 +1,4 @@
-import type { BoxDirection } from '@board/mindmap-engine';
+import { type BoxDirection, DEFAULT_LAYOUT_OPTIONS } from '@board/mindmap-engine';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { memo, useState } from 'react';
 import { Circle, Group, Rect, Text } from 'react-konva';
@@ -41,6 +41,9 @@ function controlCentre(
       return { x: box.width / 2, y: box.height };
     case 'RIGHT':
       return { x: box.width, y: box.height / 2 };
+    case 'INDENT':
+      // Where the children's connectors leave the bottom edge: the middle of the indent.
+      return { x: DEFAULT_LAYOUT_OPTIONS.levelGap.TREE / 2, y: box.height };
   }
 }
 

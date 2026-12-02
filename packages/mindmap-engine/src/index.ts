@@ -2,6 +2,7 @@ export type {
   BoxDirection,
   BranchConnector,
   LayoutOptions,
+  LineStyle,
   MindMapLayoutKind,
   MindMapLayoutResult,
   MindMapTree,
@@ -29,3 +30,16 @@ export {
 } from './structure.js';
 export type { NavigationDirection } from './navigation.js';
 export { navigate } from './navigation.js';
+export type { SearchableTopic } from './search.js';
+export { searchTopics } from './search.js';
+export type {
+  BranchColoring,
+  ResolvedStyle,
+  Theme,
+  ThemeId,
+  ThemeLevel,
+  ThemeLevelStyle,
+  TopicShape,
+  TopicStyleOverride,
+} from './themes.js';
+export { contrastRatio, resolveTopicStyle, THEME_IDS, THEME_LEVELS, THEMES } from './themes.js';

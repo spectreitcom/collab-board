@@ -12,7 +12,6 @@ import {
 import { useMemo } from 'react';
 
 import { useMindMapStore } from '../stores/mindmap-store';
-import { engineLayoutKind } from './layout-kind';
 import { descendantCount } from './mindmap-commands';
 import { layoutTopicTitle } from './measure-topic';
 import { type TopicLevel, topicLevel } from './topic-theme';
@@ -95,7 +94,7 @@ export function useMapLayout(): MapLayout | null {
   const topics = useMindMapStore((s) => s.topics);
   const rootId = useMindMapStore((s) => s.session?.boardId ?? null);
   const collapsed = useMindMapStore((s) => s.collapsed);
-  const kind = useMindMapStore((s) => engineLayoutKind(s.settings?.layout));
+  const kind = useMindMapStore((s) => s.settings?.layout ?? 'MAP');
   return useMemo(
     () => (rootId ? computeMapLayout(topics, rootId, collapsed, kind) : null),
     [topics, rootId, collapsed, kind],

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildTree, childrenOf } from '../tree.js';
+import { buildTree, childrenOf, visibleTree } from '../tree.js';
 import type {
   MindMapLayoutKind,
   MindMapLayoutResult,
@@ -8,9 +8,22 @@ import type {
   TopicBox,
   TopicNode,
 } from '../types.js';
-import { layoutMindMap } from './index.js';
+import { layoutMindMap, layoutWithCache } from './index.js';
+import { ShapeCache } from './logic.js';
 
-const LAYOUTS: readonly MindMapLayoutKind[] = ['MAP', 'LOGIC_RIGHT', 'ORG_DOWN'];
+const LAYOUTS: readonly MindMapLayoutKind[] = [
+  'MAP',
+  'LOGIC_RIGHT',
+  'LOGIC_LEFT',
+  'ORG_DOWN',
+  'TREE',
+];
+const EXPECTED_SIDE: Partial<Record<MindMapLayoutKind, TopicBox['side']>> = {
+  LOGIC_RIGHT: 'RIGHT',
+  LOGIC_LEFT: 'LEFT',
+  ORG_DOWN: 'DOWN',
+  TREE: 'INDENT',
+};
 
 /** mulberry32: small seeded PRNG so generated trees are the same on every run. */
 function prng(seed: number): () => number {
@@ -80,7 +93,7 @@ function expectChildrenOnTheirSide(
     if (id === tree.rootId) continue;
     const node = tree.nodes.get(id)!;
     const parent = result.boxes.get(node.parentId!)!;
-    const expected = layout === 'ORG_DOWN' ? 'DOWN' : layout === 'LOGIC_RIGHT' ? 'RIGHT' : null;
+    const expected = EXPECTED_SIDE[layout];
     if (expected) expect(box.side).toBe(expected);
     switch (box.side) {
       case 'RIGHT':
@@ -92,6 +105,10 @@ function expectChildrenOnTheirSide(
         expect(box.x + box.width).toBeLessThan(root.x);
         break;
       case 'DOWN':
+        expect(box.y).toBeGreaterThan(parent.y + parent.height);
+        break;
+      case 'INDENT':
+        expect(box.x).toBe(parent.x + 24);
         expect(box.y).toBeGreaterThan(parent.y + parent.height);
         break;
     }
@@ -193,6 +210,119 @@ describe('layoutMindMap invariants', () => {
     const org = layoutMindMap(tree, 'ORG_DOWN', { hGap: 10, levelGap: { ORG_DOWN: 20 } });
     expect(org.boxes.get('a')).toMatchObject({ x: -85, y: 40 });
     expect(org.boxes.get('b')).toMatchObject({ x: 5, y: 40 });
+  });
+});
+
+describe('layoutMindMap: LOGIC_LEFT and TREE', () => {
+  const small = buildTree(
+    [
+      { id: 'r', parentId: null, orderKey: 'a0', side: null, width: 100, height: 40 },
+      { id: 'a', parentId: 'r', orderKey: 'a0', side: 'RIGHT', width: 80, height: 20 },
+      { id: 'a1', parentId: 'a', orderKey: 'a0', side: null, width: 60, height: 20 },
+      { id: 'b', parentId: 'r', orderKey: 'a1', side: 'LEFT', width: 90, height: 30 },
+    ],
+    'r',
+  );
+
+  it('LOGIC_LEFT mirrors LOGIC_RIGHT on x and ignores the topics’ sides', () => {
+    const right = layoutMindMap(small, 'LOGIC_RIGHT');
+    const left = layoutMindMap(small, 'LOGIC_LEFT');
+    for (const [id, box] of right.boxes) {
+      expect(left.boxes.get(id)).toEqual({ ...box, x: -(box.x + box.width), side: 'LEFT' });
+    }
+  });
+
+  it('TREE stacks children below the parent, indented by 24, in order', () => {
+    const { boxes } = layoutMindMap(small, 'TREE');
+    expect(boxes.get('r')).toEqual({ x: -50, y: -20, width: 100, height: 40, side: 'INDENT' });
+    expect(boxes.get('a')).toEqual({ x: -26, y: 32, width: 80, height: 20, side: 'INDENT' });
+    expect(boxes.get('a1')).toEqual({ x: -2, y: 64, width: 60, height: 20, side: 'INDENT' });
+    expect(boxes.get('b')).toEqual({ x: -26, y: 96, width: 90, height: 30, side: 'INDENT' });
+  });
+
+  it('TREE takes the indent from levelGap and the vertical gap from vGap', () => {
+    const { boxes } = layoutMindMap(small, 'TREE', { vGap: 4, levelGap: { TREE: 10 } });
+    expect(boxes.get('a')).toMatchObject({ x: -40, y: 24 });
+    expect(boxes.get('a1')).toMatchObject({ x: -30, y: 48 });
+    expect(boxes.get('b')).toMatchObject({ x: -40, y: 72 });
+  });
+
+  it('switching MAP → TREE → MAP gives deep-equal boxes and leaves the sides alone', () => {
+    const nodes = randomNodes(300, 11);
+    const tree = buildTree(nodes, 't0000');
+    const sides = [...tree.nodes.values()].map((n) => n.side);
+    const before = layoutMindMap(tree, 'MAP');
+    layoutMindMap(tree, 'TREE');
+    const after = layoutMindMap(tree, 'MAP');
+    expect(after.boxes).toEqual(before.boxes);
+    expect([...tree.nodes.values()].map((n) => n.side)).toEqual(sides);
+  });
+});
+
+describe('layoutMindMap line styles', () => {
+  const tree = buildTree(randomNodes(30, 12), 't0000');
+
+  it('defaults to CURVED (cubic Bézier)', () => {
+    for (const connector of layoutMindMap(tree, 'MAP').connectors) {
+      expect(connector.lineStyle).toBe('CURVED');
+      expect(connector.points).toHaveLength(8);
+    }
+  });
+
+  it('STRAIGHT gives two points, ELBOW an orthogonal polyline', () => {
+    for (const layout of LAYOUTS) {
+      for (const connector of layoutMindMap(tree, layout, { lineStyle: 'STRAIGHT' }).connectors) {
+        expect(connector.lineStyle).toBe('STRAIGHT');
+        expect(connector.points).toHaveLength(4);
+      }
+      for (const connector of layoutMindMap(tree, layout, { lineStyle: 'ELBOW' }).connectors) {
+        expect(connector.lineStyle).toBe('ELBOW');
+        const p = connector.points;
+        for (let i = 2; i < p.length; i += 2) {
+          expect(p[i] === p[i - 2] || p[i + 1] === p[i - 1]).toBe(true);
+        }
+      }
+    }
+  });
+});
+
+describe('layoutMindMap shared cache', () => {
+  it('after edits, a layout through the warm cache equals one from a cold cache', () => {
+    const nodes = randomNodes(400, 13);
+    const rootChildren = nodes.filter((n) => n.parentId === 't0000');
+    const edits: Array<(list: TopicNode[]) => TopicNode[]> = [
+      // resize a topic
+      (list) => list.map((n) => (n.id === 't0100' ? { ...n, width: n.width + 77 } : n)),
+      // reorder: move a root child to the end
+      (list) => list.map((n) => (n.id === rootChildren[0]!.id ? { ...n, orderKey: 'a9' } : n)),
+      // flip a root child's side
+      (list) =>
+        list.map((n) =>
+          n.id === rootChildren[1]!.id
+            ? { ...n, side: n.side === 'LEFT' ? ('RIGHT' as const) : ('LEFT' as const) }
+            : n,
+        ),
+    ];
+    for (const layout of LAYOUTS) {
+      let current = nodes;
+      layoutMindMap(buildTree(current, 't0000'), layout);
+      for (const editFn of edits) {
+        current = editFn(current);
+        const tree = buildTree(current, 't0000');
+        expect(layoutMindMap(tree, layout)).toEqual(
+          layoutWithCache(tree, layout, {}, new ShapeCache()),
+        );
+      }
+      // collapse a branch and expand it again
+      const tree = buildTree(current, 't0000');
+      const collapsed = visibleTree(tree, new Set([rootChildren[2]!.id, 't0010']));
+      expect(layoutMindMap(collapsed, layout)).toEqual(
+        layoutWithCache(collapsed, layout, {}, new ShapeCache()),
+      );
+      expect(layoutMindMap(tree, layout)).toEqual(
+        layoutWithCache(tree, layout, {}, new ShapeCache()),
+      );
+    }
   });
 });
 

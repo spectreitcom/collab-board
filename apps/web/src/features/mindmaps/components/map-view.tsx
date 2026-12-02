@@ -173,7 +173,7 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
             <Line
               key={connector.to}
               points={connector.points}
-              bezier
+              bezier={connector.lineStyle === 'CURVED'}
               stroke={MAP_COLORS.connector}
               strokeWidth={map.levels.get(connector.from) === 0 ? 2.5 : 1.5}
             />

@@ -89,7 +89,9 @@ export function findDropTarget(query: DropQuery): DropTarget | null {
   const siblings = childrenOf(tree, parentId!).filter((sibling) => sibling !== dragged);
   const index = siblings.indexOf(id) + (position === 'after' ? 1 : 0);
   const side =
-    kind === 'MAP' && parentId === tree.rootId && box.side !== 'DOWN' ? box.side : undefined;
+    kind === 'MAP' && parentId === tree.rootId && (box.side === 'LEFT' || box.side === 'RIGHT')
+      ? box.side
+      : undefined;
   return {
     target: { parentId: parentId!, index, ...(side && { side }) },
     indicator: { kind: 'line', points: edgeLine(box, position, stackedHorizontally) },

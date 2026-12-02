@@ -3,7 +3,7 @@ import type { BoxDirection, MindMapLayoutResult, MindMapTree, TopicBox } from '.
 
 export type NavigationDirection = 'up' | 'down' | 'left' | 'right';
 
-/** The box direction a key points at (`up` is never a growth direction). */
+/** The box direction a key points at (`up` is never a growth direction; `INDENT` is handled apart). */
 const GROWTH_OF: Record<NavigationDirection, BoxDirection | null> = {
   up: null,
   down: 'DOWN',
@@ -15,6 +15,7 @@ const BACK_KEY: Record<BoxDirection, NavigationDirection> = {
   RIGHT: 'left',
   LEFT: 'right',
   DOWN: 'up',
+  INDENT: 'left',
 };
 
 const centreX = (box: TopicBox) => box.x + box.width / 2;
@@ -23,8 +24,9 @@ const centreY = (box: TopicBox) => box.y + box.height / 2;
 /**
  * Arrow-key navigation that follows the layout. Away from the parent goes to the child (the middle-most one),
  * towards the parent goes to the parent, and the perpendicular keys go to the nearest topic on that side of the
- * current one (of the same level). The root's keys lead to its children on that side. Stays on `from` when
- * there is nowhere to go.
+ * current one (of the same level). The root's keys lead to its children on that side. In the indented `TREE`
+ * layout, Up/Down go to the previous/next box vertically, Right to the first child and Left to the parent. Stays on
+ * `from` when there is nowhere to go.
  */
 export function navigate(
   tree: MindMapTree,
@@ -34,11 +36,42 @@ export function navigate(
 ): string {
   const box = layout.boxes.get(from);
   if (!box) return from;
+  if (box.side === 'INDENT') return navigateIndented(tree, layout, from, box, dir) ?? from;
   if (from === tree.rootId) return middleMostChild(tree, layout, from, box, GROWTH_OF[dir]) ?? from;
   if (GROWTH_OF[dir] === box.side)
     return middleMostChild(tree, layout, from, box, box.side) ?? from;
   if (dir === BACK_KEY[box.side]) return parentOf(tree, from) ?? from;
   return nearestAcross(tree, layout, from, box, dir) ?? from;
+}
+
+function navigateIndented(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  from: string,
+  box: TopicBox,
+  dir: NavigationDirection,
+): string | null {
+  switch (dir) {
+    case 'right':
+      return childrenOf(tree, from).find((id) => layout.boxes.has(id)) ?? null;
+    case 'left':
+      return parentOf(tree, from);
+    case 'up':
+    case 'down': {
+      // Indented boxes never share a row, so the nearest top edge in that direction is the neighbour.
+      const sign = dir === 'down' ? 1 : -1;
+      let best: string | null = null;
+      let bestDelta = Infinity;
+      for (const [id, candidate] of layout.boxes) {
+        const delta = (candidate.y - box.y) * sign;
+        if (delta > 0 && delta < bestDelta) {
+          best = id;
+          bestDelta = delta;
+        }
+      }
+      return best;
+    }
+  }
 }
 
 /** The child on `side` whose centre is closest to the parent's centre across the growth axis. */

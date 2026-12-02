@@ -16,6 +16,15 @@ import type { BoxDirection, MindMapTree, TopicBox } from '../types.js';
 /** `HORIZONTAL`: children grow along x (logic chart, map). `VERTICAL`: children grow along y (org chart). */
 export type GrowthAxis = 'HORIZONTAL' | 'VERTICAL';
 
+/**
+ * How a subtree is shaped: a tidy tree growing along an axis, or `INDENTED` (the `TREE` layout): main = x,
+ * cross = y, the children's bands stacked after the topic itself instead of centred beside it.
+ */
+export type ShapeMode = GrowthAxis | 'INDENTED';
+
+/** Directions of the tidy-tree layouts (`INDENT` is placed by `layoutTree`). */
+export type TidyDirection = Exclude<BoxDirection, 'INDENT'>;
+
 export interface Gaps {
   /** Between sibling bands on the cross axis. */
   readonly sibling: number;
@@ -83,7 +92,7 @@ export function stackShapes(
 export function shapeSubtree(
   tree: MindMapTree,
   rootId: string,
-  axis: GrowthAxis,
+  mode: ShapeMode,
   siblingGap: number,
   cache: ShapeCache,
 ): SubtreeShape {
@@ -96,18 +105,19 @@ export function shapeSubtree(
     stack.push(...childrenOf(tree, id));
   }
 
-  const prefix = `${axis}:${siblingGap}`;
+  const prefix = `${mode}:${siblingGap}`;
+  const build = mode === 'INDENTED' ? buildIndentedShape : buildShape;
   const shapes = new Map<string, SubtreeShape>();
   for (let i = order.length - 1; i >= 0; i--) {
     const id = order[i]!;
     const node = tree.nodes.get(id)!;
-    const main = axis === 'HORIZONTAL' ? node.width : node.height;
-    const cross = axis === 'HORIZONTAL' ? node.height : node.width;
+    const main = mode === 'VERTICAL' ? node.height : node.width;
+    const cross = mode === 'VERTICAL' ? node.width : node.height;
     const children = childrenOf(tree, id).map((child) => shapes.get(child)!);
     const key = `${prefix}|${id}|${main}|${cross}|${children.map((child) => child.serial).join(',')}`;
     shapes.set(
       id,
-      cache.lookup(key, (serial) => buildShape(id, main, cross, children, siblingGap, serial)),
+      cache.lookup(key, (serial) => build(id, main, cross, children, siblingGap, serial)),
     );
   }
   return shapes.get(rootId)!;
@@ -139,6 +149,32 @@ function buildShape(
   };
 }
 
+/** Indented: the topic at the top of its band, each child's band after it (and the previous child), gap first. */
+function buildIndentedShape(
+  id: string,
+  main: number,
+  cross: number,
+  children: readonly SubtreeShape[],
+  siblingGap: number,
+  serial: number,
+): SubtreeShape {
+  if (children.length === 0) {
+    return { id, main, cross, extent: cross, offset: 0, children, childOffsets: [], serial };
+  }
+  const { span, offsets } = stackShapes(children, siblingGap);
+  const childStart = cross + siblingGap;
+  return {
+    id,
+    main,
+    cross,
+    extent: childStart + span,
+    offset: 0,
+    children,
+    childOffsets: offsets.map((offset) => offset + childStart),
+    serial,
+  };
+}
+
 /**
  * Writes the boxes of a shaped subtree. `mainStart` is the distance of the topic's near edge from the origin along
  * the growth direction; `bandStart` is where its band starts on the cross axis.
@@ -147,7 +183,7 @@ export function placeSubtree(
   shape: SubtreeShape,
   mainStart: number,
   bandStart: number,
-  direction: BoxDirection,
+  direction: TidyDirection,
   levelGap: number,
   out: Map<string, TopicBox>,
 ): void {
@@ -173,7 +209,7 @@ function toBox(
   shape: SubtreeShape,
   main: number,
   cross: number,
-  direction: BoxDirection,
+  direction: TidyDirection,
 ): TopicBox {
   switch (direction) {
     case 'RIGHT':
@@ -201,11 +237,20 @@ export function layoutLogicRight(
   return layoutSingleTree(tree, 'HORIZONTAL', 'RIGHT', gaps, cache);
 }
 
+/** Logic chart (left): `LOGIC_RIGHT` mirrored on x. */
+export function layoutLogicLeft(
+  tree: MindMapTree,
+  gaps: Gaps,
+  cache: ShapeCache,
+): Map<string, TopicBox> {
+  return layoutSingleTree(tree, 'HORIZONTAL', 'LEFT', gaps, cache);
+}
+
 /** One tidy tree from the root, translated so the root's centre is at the origin. */
 export function layoutSingleTree(
   tree: MindMapTree,
   axis: GrowthAxis,
-  direction: BoxDirection,
+  direction: TidyDirection,
   gaps: Gaps,
   cache: ShapeCache,
 ): Map<string, TopicBox> {

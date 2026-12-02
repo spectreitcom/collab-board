@@ -1,11 +1,17 @@
 /** Side of a root child in the `MAP` layout (fixed at creation, so the map never flips). */
 export type TopicSide = 'LEFT' | 'RIGHT';
 
-/** Layouts implemented by the engine (MM1). `LOGIC_LEFT` and `TREE` come with MM2. */
-export type MindMapLayoutKind = 'MAP' | 'LOGIC_RIGHT' | 'ORG_DOWN';
+/** Automatic layouts (structurally equal to `MindMapLayout` of `@board/contracts`). */
+export type MindMapLayoutKind = 'MAP' | 'LOGIC_RIGHT' | 'LOGIC_LEFT' | 'ORG_DOWN' | 'TREE';
 
-/** Direction in which a box grows away from its parent. */
-export type BoxDirection = 'LEFT' | 'RIGHT' | 'DOWN';
+/** Branch line style (structurally equal to `LineStyle` of `@board/contracts`). */
+export type LineStyle = 'CURVED' | 'STRAIGHT' | 'ELBOW';
+
+/**
+ * Direction in which a box grows away from its parent. `INDENT` (the `TREE` layout): below the parent, shifted right
+ * by the indent.
+ */
+export type BoxDirection = 'LEFT' | 'RIGHT' | 'DOWN' | 'INDENT';
 
 /** A topic as the engine sees it. Sizes are measured by the web app; the engine never touches the DOM. */
 export interface TopicNode {
@@ -39,8 +45,12 @@ export interface TopicBox extends Rect {
 export interface BranchConnector {
   readonly from: string;
   readonly to: string;
-  /** Cubic Bézier `[x0, y0, c1x, c1y, c2x, c2y, x1, y1]`: start, control 1, control 2, end. */
+  /**
+   * Flat `[x, y, …]` list. `CURVED`: a cubic Bézier `[x0, y0, c1x, c1y, c2x, c2y, x1, y1]`; `STRAIGHT`: the two end
+   * points; `ELBOW`: an orthogonal polyline.
+   */
   readonly points: number[];
+  readonly lineStyle: LineStyle;
 }
 
 export interface MindMapLayoutResult {
@@ -53,8 +63,16 @@ export interface MindMapLayoutResult {
 export interface LayoutOptions {
   /** Gap between siblings stacked horizontally (`ORG_DOWN`). Default 40. */
   readonly hGap?: number;
-  /** Gap between siblings stacked vertically (`MAP`, `LOGIC_RIGHT`). Default 12. */
+  /**
+   * Gap between siblings stacked vertically (`MAP`, `LOGIC_RIGHT`, `LOGIC_LEFT`; in `TREE` also between a parent and
+   * its first child). Default 12.
+   */
   readonly vGap?: number;
-  /** Gap between a parent and its children, per layout. Defaults: `MAP` 56, `LOGIC_RIGHT` 56, `ORG_DOWN` 48. */
+  /**
+   * Gap between a parent and its children, per layout; in `TREE` the indent of children. Defaults: `MAP`,
+   * `LOGIC_RIGHT`, `LOGIC_LEFT` 56, `ORG_DOWN` 48, `TREE` 24.
+   */
   readonly levelGap?: Partial<Record<MindMapLayoutKind, number>>;
+  /** Branch line style. Default `CURVED`. */
+  readonly lineStyle?: LineStyle;
 }

@@ -36,6 +36,34 @@ function go(kind: MindMapLayoutKind, from: string, dir: 'up' | 'down' | 'left' |
 type Row = [from: string, dir: 'up' | 'down' | 'left' | 'right', to: string];
 
 const tables: Record<MindMapLayoutKind, Row[]> = {
+  LOGIC_LEFT: [
+    ['root', 'left', 'A'],
+    ['root', 'right', 'root'],
+    ['A', 'left', 'A2'],
+    ['A', 'right', 'root'],
+    ['A', 'down', 'B'],
+    ['B', 'up', 'A'],
+    ['A3', 'down', 'B1'],
+    ['A1', 'right', 'A'],
+    ['A1', 'left', 'A1'],
+  ],
+  TREE: [
+    ['root', 'right', 'A'], // first child
+    ['root', 'down', 'A'], // next box below
+    ['root', 'up', 'root'],
+    ['root', 'left', 'root'],
+    ['A', 'right', 'A1'],
+    ['A', 'left', 'root'],
+    ['A', 'down', 'A1'],
+    ['A1', 'up', 'A'],
+    ['A3', 'down', 'B'],
+    ['B', 'up', 'A3'],
+    ['B1', 'down', 'C'],
+    ['C', 'down', 'C'],
+    ['C', 'right', 'C'],
+    ['A2', 'left', 'A'],
+    ['A1', 'right', 'A1'],
+  ],
   LOGIC_RIGHT: [
     ['root', 'right', 'A'], // A and B are equally far from the centre: the earlier one wins
     ['root', 'left', 'root'],
