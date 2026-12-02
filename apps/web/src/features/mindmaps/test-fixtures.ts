@@ -53,3 +53,48 @@ export function ids(...values: string[]): () => string {
   let index = 0;
   return () => values[index++] ?? `generated-${index}`;
 }
+
+/** A UUID derived from a number (contract schemas require UUID ids). */
+export function uuid(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+type LockCallback = (lock: { name: string } | null) => unknown;
+
+/**
+ * In-memory `navigator.locks` (exclusive locks only): a lock is held until the callback's promise settles. Waiting for
+ * a held lock is not supported — tests use `ifAvailable` for foreign locks.
+ */
+export class FakeLocks {
+  private readonly held = new Set<string>();
+
+  request(
+    name: string,
+    options: { ifAvailable?: boolean },
+    callback: LockCallback,
+  ): Promise<unknown> {
+    if (this.held.has(name)) {
+      if (options.ifAvailable) return Promise.resolve().then(() => callback(null));
+      return Promise.reject(new Error(`FakeLocks: ${name} is held`));
+    }
+    this.held.add(name);
+    return Promise.resolve()
+      .then(() => callback({ name }))
+      .finally(() => this.held.delete(name));
+  }
+
+  isHeld(name: string): boolean {
+    return this.held.has(name);
+  }
+
+  /** Holds `name` until the returned function is called (another live tab). */
+  hold(name: string): () => void {
+    const released = new Promise<void>((resolve) => {
+      this.release.set(name, resolve);
+    });
+    void this.request(name, {}, () => released);
+    return () => this.release.get(name)?.();
+  }
+
+  private readonly release = new Map<string, () => void>();
+}

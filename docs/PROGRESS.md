@@ -979,3 +979,13 @@ Odstępstwa / ograniczenia:
 - Wklejanie z menu kontekstowego wymaga zgody przeglądarki na odczyt schowka; Ctrl/⌘ + V działa bez niej.
 - Naprawione przy okazji: klawisze wciśnięte w otwartym menu (Escape, strzałki) nie uruchamiają skrótów edytora.
 - Eksport PNG z pogrubionym tekstem nie był sprawdzany ręcznie (ten sam komponent `ElementBody`).
+
+## Mapy myśli MM1 — synchronizacja z kolejką offline (Task 10, w toku)
+
+- `apps/web/src/features/mindmaps/sync/`: `topic-diff.ts`, `mindmap-sync.ts` (wzorem `CanvasSync`), `offline-queue.ts`
+  (IndexedDB `board-mindmaps` / `queues`, Web Locks `mindmap-queue:<clientId>`), `connect-mindmap-sync.ts`.
+- Store: `acknowledge` (tylko metadane serwera) i `restoreStates(null)` usuwające też lokalnych potomków.
+- Nowa zależność dev: `fake-indexeddb` **6.2.8** (najnowsza; `engines.node: >=18`, brak zależności i peer deps —
+  zgodna z Node 24).
+- Odstępstwo od planu (zgodnie z briefem): odpowiedź commitu nie zawiera cudzych zmian; przy luce w rewizjach klient
+  pobiera `changes?afterRevision=`.

@@ -58,7 +58,12 @@ interface MindMapState {
    */
   applyAuthoritative: (topics: readonly MindMapTopic[], settings?: MindMapSettings | null) => void;
   /**
-   * Puts topics back into given states (null = absent) as a local change — used by undo and redo, which also restore
+   * Takes over server metadata (version, authors, timestamps) of committed topics and the settings version, keeping
+   * the local content (edits made while the batch was in flight). Not reported as a local change.
+   */
+  acknowledge: (topics: readonly MindMapTopic[], settings?: MindMapSettings | null) => void;
+  /**
+   * Puts topics back into given states (null = absent, together with the local descendants) as a local change — used by undo and redo, which also restore
    * the settings and the selection of the step.
    */
   restoreStates: (
@@ -311,14 +316,35 @@ export const useMindMapStore = create<MindMapState>()(
           repairSelection(state);
         }),
 
+      acknowledge: (topics, settings) =>
+        set((state) => {
+          for (const committed of topics) {
+            const topic = state.topics[committed.id];
+            if (!topic || committed.deletedAt !== null) continue;
+            topic.version = committed.version;
+            topic.createdBy = committed.createdBy;
+            topic.updatedBy = committed.updatedBy;
+            topic.createdAt = committed.createdAt;
+            topic.updatedAt = committed.updatedAt;
+          }
+          if (settings && state.settings) state.settings.version = settings.version;
+        }),
+
       restoreStates: (states, options = {}) => {
         const previous = get().topics;
         const settingsPrevious = get().settings;
         const selectionPrevious = selectionOf();
+        const ids = new Set(states.keys());
         set((state) => {
+          const absent: string[] = [];
           for (const [id, topic] of states) {
             if (topic) state.topics[id] = topic;
-            else delete state.topics[id];
+            else absent.push(id);
+          }
+          // Descendants (e.g. added by someone else under an added topic being undone) would be orphans.
+          for (const id of withDescendants(state.topics, absent)) {
+            delete state.topics[id];
+            ids.add(id);
           }
           if (options.settings) state.settings = options.settings;
           if (options.selection) {
@@ -329,7 +355,7 @@ export const useMindMapStore = create<MindMapState>()(
           repairSelection(state);
         });
         changed({
-          ids: [...states.keys()],
+          ids: [...ids],
           previous,
           ...(options.settings && settingsPrevious ? { settingsPrevious } : {}),
           selectionPrevious,

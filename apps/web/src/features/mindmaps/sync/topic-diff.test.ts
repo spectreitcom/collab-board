@@ -1,0 +1,88 @@
+import { type MindMapTopic, MindMapOperationSchema } from '@board/contracts';
+import { describe, expect, it } from 'vitest';
+
+import { BOARD, topic } from '../test-fixtures';
+import { diffTopic } from './topic-diff';
+
+const ID = '3f1e2d4c-5b6a-4789-8a0b-1c2d3e4f5a6b';
+const OTHER = '7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d';
+const base: MindMapTopic = topic(ID, BOARD, 'a0', { side: 'RIGHT', title: 'Idea', version: 3 });
+
+function diff(
+  b: MindMapTopic | undefined,
+  current: MindMapTopic | undefined,
+  tombstone?: MindMapTopic,
+) {
+  const result = diffTopic(b, current, tombstone);
+  if (result) expect(MindMapOperationSchema.safeParse(result.operation).success).toBe(true);
+  return result;
+}
+
+describe('diffTopic', () => {
+  it('returns null without a difference', () => {
+    expect(diff(base, { ...base, version: 3, updatedAt: '2026-12-03T00:00:00.000Z' })).toBeNull();
+    expect(diff(undefined, undefined)).toBeNull();
+  });
+
+  it('adds a new topic with its position and title', () => {
+    expect(diff(undefined, base)).toEqual({
+      operation: {
+        type: 'ADD_TOPIC',
+        topicId: ID,
+        payload: { parentId: BOARD, orderKey: 'a0', side: 'RIGHT', title: 'Idea' },
+      },
+      partial: false,
+    });
+  });
+
+  it('deletes a removed topic with the confirmed version', () => {
+    expect(diff(base, undefined)?.operation).toEqual({
+      type: 'DELETE_TOPIC',
+      topicId: ID,
+      expectedVersion: 3,
+      payload: {},
+    });
+  });
+
+  it('renames with UPDATE_TOPIC', () => {
+    expect(diff(base, { ...base, title: 'Better' })).toEqual({
+      operation: {
+        type: 'UPDATE_TOPIC',
+        topicId: ID,
+        expectedVersion: 3,
+        payload: { changes: { title: 'Better' } },
+      },
+      partial: false,
+    });
+  });
+
+  it('moves with MOVE_TOPIC when the parent, order key or side changed; a rename follows', () => {
+    expect(diff(base, { ...base, orderKey: 'a1' })?.operation).toEqual({
+      type: 'MOVE_TOPIC',
+      topicId: ID,
+      expectedVersion: 3,
+      payload: { parentId: BOARD, orderKey: 'a1', side: 'RIGHT' },
+    });
+    expect(diff(base, { ...base, side: 'LEFT' })?.operation.type).toBe('MOVE_TOPIC');
+    const both = diff(base, { ...base, parentId: OTHER, side: null, title: 'Moved' });
+    expect(both).toEqual({
+      operation: {
+        type: 'MOVE_TOPIC',
+        topicId: ID,
+        expectedVersion: 3,
+        payload: { parentId: OTHER, orderKey: 'a0', side: null },
+      },
+      partial: true,
+    });
+  });
+
+  it('restores a topic deleted on the server; further differences follow', () => {
+    const tombstone = { ...base, version: 4, deletedAt: '2026-12-02T11:00:00.000Z' };
+    expect(diff(undefined, { ...base, deletedAt: null }, tombstone)).toEqual({
+      operation: { type: 'RESTORE_TOPIC', topicId: ID, expectedVersion: 4, payload: {} },
+      partial: false,
+    });
+    expect(diff(undefined, { ...base, title: 'Changed' }, tombstone)?.partial).toBe(true);
+    expect(diff(undefined, undefined, tombstone)).toBeNull();
+  });
+});

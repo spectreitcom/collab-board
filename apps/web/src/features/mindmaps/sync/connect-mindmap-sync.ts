@@ -1,0 +1,101 @@
+import type { MindMapSnapshot } from '@board/contracts';
+
+import { useSyncStore } from '~/features/canvas/stores/sync-store';
+import { mindMapsApi } from '~/services/api-client';
+
+import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
+import { MindMapSync, type MindMapSyncApi } from './mindmap-sync';
+import { type MindMapQueue, OfflineQueue } from './offline-queue';
+
+export interface MindMapSyncConnection {
+  sync: MindMapSync;
+  /** Sends what is left and stops — call it before the editor store is reset. */
+  disconnect: () => void;
+}
+
+export interface ConnectMindMapSyncOptions {
+  api?: MindMapSyncApi;
+  queue?: MindMapQueue;
+  /** A batch was rejected because of others' changes; `lostText` holds the user's dropped titles. */
+  onConflict?: (message: string, lostText?: string) => void;
+}
+
+/**
+ * Connects the mind map store to the server: local changes are saved automatically (spec "Saving model in the
+ * editor") and mirrored to the offline queue; queues left by earlier sessions of this user are adopted; others'
+ * changes are pulled when the window becomes visible; closing the tab with unsaved changes asks for confirmation.
+ * The store must have been started with the same snapshot. The save state is reported through `useSyncStore`.
+ */
+export function connectMindMapSync(
+  boardId: string,
+  snapshot: MindMapSnapshot,
+  userId: string,
+  options: ConnectMindMapSyncOptions = {},
+): MindMapSyncConnection {
+  const store = useMindMapStore.getState;
+  const queue = options.queue ?? new OfflineQueue();
+  const clientId = crypto.randomUUID();
+  // This tab's queue is ours while the editor is open; other tabs never adopt it.
+  queue.hold(clientId);
+  const status = useSyncStore.getState();
+  status.reset();
+  status.setRevision(snapshot.revision);
+
+  const sync = new MindMapSync({
+    boardId,
+    userId,
+    clientId,
+    revision: snapshot.revision,
+    confirmed: snapshot,
+    api: options.api ?? mindMapsApi,
+    queue,
+    topics: () => store().topics,
+    settings: () => store().settings,
+    applyAuthoritative: (topics, settings) => store().applyAuthoritative(topics, settings),
+    acknowledge: (topics, settings) => store().acknowledge(topics, settings),
+    restoreLocal: (states, settings) => store().restoreStates(states, settings ? { settings } : {}),
+    onStatus: (next, message) => useSyncStore.getState().setStatus(next, message),
+    onConflict: (message, lostText) => options.onConflict?.(message, lostText),
+    onRevision: (revision) => useSyncStore.getState().setRevision(revision),
+  });
+  const unsubscribe = subscribeMindMapChanges(({ ids, settingsPrevious }) =>
+    sync.markChanged(ids, settingsPrevious !== undefined),
+  );
+
+  let connected = true;
+  void queue
+    .adoptable(boardId, userId)
+    .then((entries) => (connected ? sync.adopt(entries) : undefined))
+    .catch(() => undefined);
+
+  const beforeUnload = (event: BeforeUnloadEvent) => {
+    if (!sync.unsaved) return;
+    void sync.flush();
+    event.preventDefault();
+  };
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      void sync.persist();
+      void sync.flush();
+    } else {
+      void sync.pull();
+    }
+  };
+  // The last pending queue write is started while the page can still run code.
+  const onPageHide = () => void sync.persist();
+  window.addEventListener('beforeunload', beforeUnload);
+  window.addEventListener('pagehide', onPageHide);
+  document.addEventListener('visibilitychange', onVisibility);
+
+  return {
+    sync,
+    disconnect: () => {
+      connected = false;
+      window.removeEventListener('beforeunload', beforeUnload);
+      window.removeEventListener('pagehide', onPageHide);
+      document.removeEventListener('visibilitychange', onVisibility);
+      unsubscribe();
+      void sync.dispose().finally(() => queue.close());
+    },
+  };
+}

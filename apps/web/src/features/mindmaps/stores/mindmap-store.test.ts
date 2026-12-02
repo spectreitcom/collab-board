@@ -121,6 +121,33 @@ describe('useMindMapStore', () => {
     expect(changes).toEqual([]);
   });
 
+  it('acknowledges server metadata without replacing local content', () => {
+    store().rename('a', 'Local');
+    changes = [];
+    store().acknowledge(
+      [
+        topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Sent', version: 3, updatedBy: BOARD }),
+        topic('gone', BOARD, 'a5', { version: 2 }),
+      ],
+      { layout: 'ORG_DOWN', version: 4 },
+    );
+
+    expect(store().topics.a).toMatchObject({ title: 'Local', version: 3, updatedBy: BOARD });
+    expect(store().topics.gone).toBeUndefined();
+    expect(store().settings).toEqual({ layout: 'MAP', version: 4 });
+    expect(changes).toEqual([]);
+  });
+
+  it('removes local descendants when restoring a topic as absent and reports them', () => {
+    const before = store().topics;
+    store().restoreStates(new Map([['a1', null]]));
+
+    expect(store().topics.a1).toBeUndefined();
+    expect(store().topics.a2).toBeUndefined();
+    expect([...changes[0]!.ids].sort()).toEqual(['a1', 'a2']);
+    expect(changes[0]!.previous.a2).toBe(before.a2);
+  });
+
   it('selects, edits and switches views', () => {
     store().select(['a', 'b', 'missing'], 'b');
     expect(store().selection).toEqual(['a', 'b']);
