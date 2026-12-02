@@ -3,12 +3,14 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** The XMind structural elements:
+
 - **relationships**: labelled curved arrows between any two topics
 - **boundaries**: an outline with a title around consecutive sibling branches
 - **summaries**: a bracket over consecutive siblings, with a summary topic that can have its own children
 - **floating topics**: free-positioned topics with their own subtrees
 
 **Architecture:**
+
 - New objects in the mindmaps context, each with its own version and soft delete, and the same add / update /
   delete / restore operation set.
 - The layout engine reserves space for summaries and draws boundaries and relationships.
@@ -63,6 +65,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 ### Task 1: Contracts
 
 **Files:**
+
 - Create: `packages/contracts/src/mindmaps/structure.ts`
 - Modify: `packages/contracts/src/mindmaps/topics.ts`
 - Modify: `packages/contracts/src/mindmaps/operations.ts`
@@ -70,6 +73,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 - Modify: `packages/contracts/src/mindmaps/mindmaps.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - Topic fields:
     - `MindMapTopicSchema` adds `summaryId: Id|null = null` and `floatingPosition: { x: finite, y: finite } | null = null`.
@@ -121,6 +125,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 ### Task 2: API – domain, persistence, handler
 
 **Files:**
+
 - Create: `apps/api/src/modules/mindmaps/domain/relationship.ts`
 - Create: `apps/api/src/modules/mindmaps/domain/topic-range.ts` (Boundary and Summary share `TopicRange`)
 - Create: `apps/api/src/modules/mindmaps/domain/range-rules.ts` (+ `.spec.ts`)
@@ -137,6 +142,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 - Test: `apply-mindmap-operations.spec.ts`, `mindmaps.int-spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `normalizeRange(memberIds, orderedLiveChildIds): string[]`: the longest contiguous run, with the first run
     winning a tie.
@@ -180,6 +186,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 ### Task 3: Engine – layout and edits for structure
 
 **Files:**
+
 - Modify: `packages/mindmap-engine/src/types.ts`
 - Modify: `packages/mindmap-engine/src/tree.ts`
 - Modify: `packages/mindmap-engine/src/layout/*`
@@ -190,6 +197,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 - Tests next to each file
 
 **Interfaces:**
+
 - Produces:
   - Tree input:
     - `buildTree(nodes, rootId, extras: { ranges: Array<{ id; kind; parentTopicId; memberIds; topicId? }> })`
@@ -234,6 +242,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 ### Task 4: Web – sync and store for new objects
 
 **Files:**
+
 - Modify: `apps/web/src/features/mindmaps/stores/mindmap-store.ts` (`relationships`, `boundaries`, `summaries` records)
 - Modify: `apps/web/src/features/mindmaps/sync/topic-diff.ts`
 - Create: `apps/web/src/features/mindmaps/sync/structure-diff.ts`
@@ -243,6 +252,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 - Tests next to each file
 
 **Interfaces:**
+
 - Produces:
   - Diff functions: `diffRelationship`, `diffBoundary` and `diffSummary`, with the same shape as `diffTopic`
     (tombstone → `RESTORE_*`).
@@ -269,6 +279,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
 ### Task 5: Web – rendering and interaction; E2E; docs
 
 **Files:**
+
 - Create: `apps/web/src/features/mindmaps/components/{relationship-layer,boundary-layer,summary-layer}.tsx`
 - Modify: `apps/web/src/features/mindmaps/components/map-view.tsx`
 - Modify: `apps/web/src/features/mindmaps/components/topic-node.tsx`
@@ -281,6 +292,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
   `docs/PROGRESS.md`
 
 **Interfaces:**
+
 - Behaviour:
   - Relationships:
     - Mod+R, or the toolbar, starts relationship mode from the primary selection. The next click on a topic creates

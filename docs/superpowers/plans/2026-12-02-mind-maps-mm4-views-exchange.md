@@ -6,6 +6,7 @@
 subtree, copy/paste of branches within and across maps, and duplicating a mind-map board with its content.
 
 **Architecture:**
+
 - Mostly web-side and engine-side. The engine gains pure Markdown import/export and branch (de)serialisation.
 - Board duplication copies content **synchronously in the duplicate transaction** through a new application port:
   the boards module owns a `BoardContentCopier` registry and mindmaps registers a copier. This is not an outbox
@@ -45,7 +46,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
    - An over-indented line becomes a child of the previous line.
    - Tabs count as one level.
    - The space unit is the smallest non-zero indent.
-   Tested in Task 1 (`markdown-import.test.ts`).
+     Tested in Task 1 (`markdown-import.test.ts`).
 2. **Copy a branch from map A, paste into map B (another tab).** It arrives with fresh ids, its internal
    relationships and ranges, and no relationship pointing outside the branch. Pasting it twice gives two independent
    copies. Tested in Task 1 (`branch-clipboard.test.ts`) and Task 4.
@@ -63,12 +64,14 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
 ### Task 1: Engine – Markdown import/export and branch clipboard
 
 **Files:**
+
 - Create: `packages/mindmap-engine/src/markdown-export.ts` (+ `.test.ts`)
 - Create: `packages/mindmap-engine/src/markdown-import.ts` (+ `.test.ts`)
 - Create: `packages/mindmap-engine/src/branch-clipboard.ts` (+ `.test.ts`)
 - Modify: `packages/mindmap-engine/src/index.ts`
 
 **Interfaces:**
+
 - Produces:
   - `exportMarkdown(input: { topics; relationships; rootId; collapsedIncluded: true }): string`:
     - Depth 0 is `# title` and depths 1–2 are `##` / `###`. Deeper levels are nested `- ` list items (2-space
@@ -119,6 +122,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
 ### Task 2: API – duplicate copies mind-map content
 
 **Files:**
+
 - Modify: `apps/api/src/shared/application/module-ports.ts`
 - Modify: `apps/api/src/modules/boards/application/commands.ts` (`DuplicateBoardHandler`)
 - Create: `apps/api/src/modules/boards/application/content-copiers.ts` (registry implementation)
@@ -129,6 +133,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
 - Test: `apps/api/src/modules/mindmaps/application/copy-mindmap-content.spec.ts`, `apps/api/test/mindmaps.int-spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - The port and registry:
     - `BOARD_CONTENT_COPIERS = Symbol('BoardContentCopiers')`.
@@ -164,6 +169,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
 ### Task 3: Web – PNG and Markdown export
 
 **Files:**
+
 - Create: `apps/web/src/features/mindmaps/export/export-mindmap-png.tsx` (+ `.test.ts`)
 - Create: `apps/web/src/features/mindmaps/export/export-markdown.ts`
 - Create: `apps/web/src/features/mindmaps/components/export-dialog.tsx`
@@ -173,6 +179,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
 - Modify: `mindmap-toolbar.tsx` (an `Export` item in the `⋯` menu)
 
 **Interfaces:**
+
 - Produces:
   - PNG export:
     - `MindMapPngOptions { scope: 'map' | 'branch'; scale: 1|2|3; transparent: boolean; expandAll: boolean }`.
@@ -192,18 +199,20 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
   - Run: `pnpm --filter @board/web test -- export-mindmap`
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run and confirm pass.** Also run `pnpm --filter @board/web test -- export-png` (the canvas export
-  still passes after the helper move).
+      still passes after the helper move).
 - [ ] **Step 5: Commit.** `git commit -m "feat(web): mind map PNG and Markdown export"`
 
 ### Task 4: Web – clipboard (copy, cut, paste, duplicate) and text paste
 
 **Files:**
+
 - Create: `apps/web/src/features/mindmaps/model/mindmap-clipboard.ts` (+ `.test.ts`)
 - Modify: `apps/web/src/features/mindmaps/hooks/use-mindmap-keyboard.ts`
 - Modify: `apps/web/src/features/mindmaps/hooks/mindmap-shortcuts.ts` (+ test: Mod+C / X / V / D)
 - Modify: `apps/web/src/features/mindmaps/components/topic-context-menu.tsx`
 
 **Interfaces:**
+
 - Consumes: Task 1 functions; the store's `applyEdit`.
 - Produces:
   - `writeBranches(data: DataTransfer, state, ids)`: sets the mind-map MIME type (JSON) and `text/plain`
@@ -236,6 +245,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
 ### Task 5: Web – focus (drill down) and zen mode; E2E; docs
 
 **Files:**
+
 - Modify: `apps/web/src/features/mindmaps/stores/mindmap-store.ts` (`focusId: string | null`, `zen: boolean`, not
   in history)
 - Modify: `apps/web/src/features/mindmaps/model/use-layout.ts`
@@ -249,6 +259,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
   `docs/IMPLEMENTATION_PLAN.md` (tick MM4, Phase 8c done, update "Następny krok"), `docs/PROGRESS.md`
 
 **Interfaces:**
+
 - Produces:
   - Focus:
     - `enterFocus(id)` and `exitFocus()`. The layout treats `focusId` as the root: its ancestors and other branches

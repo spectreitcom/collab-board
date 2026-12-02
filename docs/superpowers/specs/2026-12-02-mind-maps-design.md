@@ -92,7 +92,7 @@ later** (option B), over full live collaboration from the start (option A, rough
   so a new map is never empty.
 - Board deletion removes mind-map rows by cascade, as canvas rows do today.
 - **Duplicating** a mind-map board copies its topics and relationships (cheap, and expected by the user even though
-  whiteboard content copying is deferred to Phase 9). *Agent's call.*
+  whiteboard content copying is deferred to Phase 9). _Agent's call._
 
 ### Domain model (mindmaps)
 
@@ -113,7 +113,7 @@ theme), `floatingPosition` (only for floating topics), `version`.
 `Summary`: `id`, `parentTopicId`, contiguous child range, `summaryTopicId` (a topic that renders beside the bracket and
 can have its own children), `version`.
 
-**Folding is per-user view state, not document content** (*agent's call*): each user's collapsed topic ids (and
+**Folding is per-user view state, not document content** (_agent's call_): each user's collapsed topic ids (and
 last viewport) are stored server-side in `mind_map_view_states` (board, user), unversioned, outside the journal and
 undo history. Viewers, commenters and archived maps can fold too. One person folding never hides a branch for others
 nor conflicts with their edits. A new viewer sees the map fully expanded except deeper than level 3 on maps over 300
@@ -138,7 +138,7 @@ be contiguous siblings; limits (10 000 topics, 1 000 relationships per map).
   `version` of what it touches. One batch = one map revision, idempotent by `operationId`.
 - Conflict rule: a batch is rejected only if it touches something whose version changed since the client read it
   (same rule as ADR-009). Edits by two people to different topics both succeed.
-- Structural rules (*agent's call*, no keyboard work may be silently lost):
+- Structural rules (_agent's call_, no keyboard work may be silently lost):
   - Adding, moving or reordering children does **not** bump the parent's version, so two people adding children under
     the same topic both succeed. Structure is validated against current server state instead.
   - `ADD_TOPIC` / `MOVE_TOPIC` whose target parent was deleted meanwhile is **re-attached to the nearest surviving
@@ -224,32 +224,32 @@ Screen sketch:
 
 ### Keyboard (XMind-like; final map in the shortcuts dialog `?`)
 
-| Key                          | Action                                                    |
-| ---------------------------- | --------------------------------------------------------- |
-| Tab                          | Add child topic and start editing                         |
-| Enter                        | Add sibling below (on root: add child) and start editing  |
-| Shift + Enter                | Add sibling above                                         |
-| ⌘/Ctrl + Enter               | Insert a parent between the topic and its parent          |
-| Any printable key / F2 / Space | Start editing (printable key replaces the title)        |
-| Enter / Esc (while editing)  | Commit / cancel; Shift + Enter inserts a line break       |
-| Tab (while editing)          | Commit and add a child                                    |
-| Arrow keys                   | Move selection spatially (layout-aware)                   |
-| Alt + ↑ / ↓                  | Move topic among siblings                                 |
-| Alt + ← / →                  | Outdent / indent (become sibling of parent / child of previous sibling) |
-| ⌘/Ctrl + /                   | Fold / unfold branch; ⌘/Ctrl + Alt + / unfold all         |
-| Delete / Backspace           | Delete topic (with subtree)                               |
-| ⌘/Ctrl + Shift + Delete?     | Delete topic only, promoting children — builder may pick a non-conflicting key |
-| ⌘/Ctrl + 1…9                 | Priority marker 1–9 (0 removes)                           |
-| ⌘/Ctrl + Shift + N           | Open note of the topic                                    |
-| ⌘/Ctrl + L                   | Add / edit labels                                         |
-| ⌘/Ctrl + K                   | Hyperlink                                                 |
-| ⌘/Ctrl + R                   | Relationship from the selected topic (then click target)  |
-| ⌘/Ctrl + B / Shift + B?      | Boundary / summary around selected siblings — builder picks keys not clashing with bold |
-| F6 / Esc                     | Focus on branch / back                                    |
-| ⌘/Ctrl + Shift + O           | Toggle Map / Outline view                                 |
-| ⌘/Ctrl + Z, ⌘/Ctrl + Shift + Z | Undo / redo                                             |
-| ⌘/Ctrl + C / X / V, ⌘/Ctrl + D | Copy / cut / paste branch, duplicate                    |
-| Home                         | Select the root and centre it                             |
+| Key                            | Action                                                                                  |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| Tab                            | Add child topic and start editing                                                       |
+| Enter                          | Add sibling below (on root: add child) and start editing                                |
+| Shift + Enter                  | Add sibling above                                                                       |
+| ⌘/Ctrl + Enter                 | Insert a parent between the topic and its parent                                        |
+| Any printable key / F2 / Space | Start editing (printable key replaces the title)                                        |
+| Enter / Esc (while editing)    | Commit / cancel; Shift + Enter inserts a line break                                     |
+| Tab (while editing)            | Commit and add a child                                                                  |
+| Arrow keys                     | Move selection spatially (layout-aware)                                                 |
+| Alt + ↑ / ↓                    | Move topic among siblings                                                               |
+| Alt + ← / →                    | Outdent / indent (become sibling of parent / child of previous sibling)                 |
+| ⌘/Ctrl + /                     | Fold / unfold branch; ⌘/Ctrl + Alt + / unfold all                                       |
+| Delete / Backspace             | Delete topic (with subtree)                                                             |
+| ⌘/Ctrl + Shift + Delete?       | Delete topic only, promoting children — builder may pick a non-conflicting key          |
+| ⌘/Ctrl + 1…9                   | Priority marker 1–9 (0 removes)                                                         |
+| ⌘/Ctrl + Shift + N             | Open note of the topic                                                                  |
+| ⌘/Ctrl + L                     | Add / edit labels                                                                       |
+| ⌘/Ctrl + K                     | Hyperlink                                                                               |
+| ⌘/Ctrl + R                     | Relationship from the selected topic (then click target)                                |
+| ⌘/Ctrl + B / Shift + B?        | Boundary / summary around selected siblings — builder picks keys not clashing with bold |
+| F6 / Esc                       | Focus on branch / back                                                                  |
+| ⌘/Ctrl + Shift + O             | Toggle Map / Outline view                                                               |
+| ⌘/Ctrl + Z, ⌘/Ctrl + Shift + Z | Undo / redo                                                                             |
+| ⌘/Ctrl + C / X / V, ⌘/Ctrl + D | Copy / cut / paste branch, duplicate                                                    |
+| Home                           | Select the root and centre it                                                           |
 
 Browser-reserved shortcuts must not be shadowed in a way that breaks the browser (the builder verifies each in Chrome,
 Firefox and Safari and adjusts, documenting changes in the shortcuts dialog).
@@ -269,8 +269,8 @@ COMMENTER therefore acts as VIEWER on mind maps until comments exist.
 1. **MM1 – Foundation and keyboard writing.** Board `kind`, ADR-020, mindmaps module (topics, map settings, operations,
    journal, concurrency, per-user view state), `@board/mindmap-engine` with `MAP`, `LOGIC_RIGHT`, `ORG_DOWN` layouts,
    editor with keyboard model, editing overlay, drag to reparent/reorder, folding, undo/redo, autosave with the
-   IndexedDB offline queue, **outliner view** (moved here by the user), dashboard entry, read-only roles. *After MM1
-   the user can already write maps from the keyboard, in the map or the outline.*
+   IndexedDB offline queue, **outliner view** (moved here by the user), dashboard entry, read-only roles. _After MM1
+   the user can already write maps from the keyboard, in the map or the outline._
 2. **MM2 – Content.** Notes, markers, labels, hyperlinks, images, topic styles, Format/Markers/Notes panel, search,
    remaining layouts (`LOGIC_LEFT`, `TREE`), themes, branch colouring, line styles.
 3. **MM3 – Structure.** Relationships, boundaries, summaries, floating topics.

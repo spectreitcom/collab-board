@@ -7,6 +7,7 @@ layouts (`LOGIC_LEFT`, `TREE`), themes, branch colouring and line styles. A Form
 search make it usable for learning and planning.
 
 **Architecture:**
+
 - The MM1 contracts are extended with new optional topic fields. Defaults keep stored MM1 rows valid, so no data
   rewrite is needed.
 - `UPDATE_TOPIC.changes` and `UPDATE_MAP.changes` gain the new fields.
@@ -61,6 +62,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 ### Task 1: Contracts – topic content, style, map appearance
 
 **Files:**
+
 - Modify: `packages/contracts/src/enums/mindmap.ts`
 - Modify: `packages/contracts/src/mindmaps/topics.ts`
 - Modify: `packages/contracts/src/mindmaps/operations.ts`
@@ -68,6 +70,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 - Create: `packages/contracts/src/mindmaps/markers.ts`
 
 **Interfaces:**
+
 - Produces:
   - `MindMapLayoutSchema` adds `LOGIC_LEFT` and `TREE`.
   - New enums:
@@ -109,6 +112,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 ### Task 2: API – persist and validate content
 
 **Files:**
+
 - Modify: `apps/api/prisma/schema/mindmaps.prisma`:
   - `note text default ''`
   - `markers varchar(32)[] default []`
@@ -127,6 +131,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 - Test: `apps/api/test/mindmaps.int-spec.ts`
 
 **Interfaces:**
+
 - Consumes: Task 1 schemas.
 - Produces:
   - `Topic.update(changes: TopicChanges, actorId, now)` replaces `rename`, and `rename` delegates to it.
@@ -155,6 +160,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 ### Task 3: Engine – layouts LOGIC_LEFT and TREE, line styles, themes, search
 
 **Files:**
+
 - Modify: `packages/mindmap-engine/src/layout/logic.ts`
 - Create: `packages/mindmap-engine/src/layout/tree.ts`
 - Modify: `packages/mindmap-engine/src/layout/index.ts`
@@ -164,6 +170,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 - Tests next to each file
 
 **Interfaces:**
+
 - Produces:
   - `layoutMindMap` accepts the 5 layouts plus `options.lineStyle`.
     - `TREE`: children are stacked below the parent, indented by `indent = 24`. The connector is an elbow from the
@@ -202,12 +209,14 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 ### Task 4: UI – marker icons and note rendering
 
 **Files:**
+
 - Create: `packages/ui/src/components/marker-icon.tsx` (SVG paths per `MarkerId`, original artwork; `size` prop)
 - Create: `apps/web/src/features/mindmaps/components/note-view.tsx` (+ `.test.tsx`)
 - Create: `apps/web/src/features/mindmaps/components/note-editor.tsx`
 - Modify: `apps/web/package.json` (Markdown renderer, pinned, after the checks in Tech Stack)
 
 **Interfaces:**
+
 - Produces:
   - `MarkerIcon({ id: MarkerId; size?: number })`: an SVG.
   - `markerImage(id, size): HTMLImageElement`: cached, built from the same SVG, for Konva.
@@ -228,6 +237,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 ### Task 5: Web – topic rendering with content, Format panel, images
 
 **Files:**
+
 - Modify: `apps/web/src/features/mindmaps/components/topic-node.tsx`
 - Modify: `apps/web/src/features/mindmaps/model/measure-topic.ts`
 - Create: `apps/web/src/features/mindmaps/components/side-panel/{side-panel,format-tab,markers-tab,notes-tab,labels-editor,hyperlink-editor}.tsx`
@@ -238,6 +248,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 - Tests: `measure-topic.test.ts`, `mindmap-store.test.ts`, `mindmap-history.test.ts`, `topic-diff.test.ts`
 
 **Interfaces:**
+
 - Consumes: Tasks 1, 3, 4. The asset upload helpers already used by the canvas image tool (find them in
   `features/canvas/hooks/use-media-input.ts` / `services/media.ts`; reuse them, do not duplicate).
 - Produces:
@@ -281,6 +292,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
 ### Task 6: Web – search; E2E; docs
 
 **Files:**
+
 - Create: `apps/web/src/features/mindmaps/components/search-bar.tsx` (+ `.test.tsx`)
 - Modify: the keyboard hook (Mod+F opens search; Enter / Shift+Enter go next / previous; Esc closes)
 - Modify: `apps/web/e2e/stack/mindmap.spec.ts`
@@ -288,6 +300,7 @@ lists, bold/italic, code, links) and record the choice in `PROGRESS.md`.
   `docs/PROGRESS.md`
 
 **Interfaces:**
+
 - Search behaviour:
   - It uses `searchTopics` and shows `n / total`.
   - Going to a hit selects it and centres the viewport on it.

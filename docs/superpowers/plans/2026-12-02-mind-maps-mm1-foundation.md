@@ -7,6 +7,7 @@ keyboard, in a map view (three automatic layouts) or an outline view. Saving is 
 works, and unsaved work survives going offline and closing the tab.
 
 **Architecture:**
+
 - `Board` gets an immutable `kind`. A new NestJS module `mindmaps` (domain / application / infrastructure /
   presentation) owns the topic tree, the map settings, the operation journal and per-user view state. It authorizes
   through the shared `BoardDirectory` port.
@@ -88,6 +89,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 ### Task 1: Board kind in contracts, boards and canvas
 
 **Files:**
+
 - Modify: `packages/contracts/src/enums/board.ts`
 - Modify: `packages/contracts/src/boards/index.ts`
 - Modify: `packages/contracts/src/boards/boards.test.ts`
@@ -110,6 +112,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 - Test: `apps/api/test/boards.int-spec.ts` (or the existing boards int-spec; new cases)
 
 **Interfaces:**
+
 - Produces:
   - `BoardKindSchema = z.enum(['WHITEBOARD', 'MIND_MAP'])`, `type BoardKind`, `const BoardKind`.
   - `Board.kind: BoardKind` in the contract.
@@ -143,13 +146,14 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
   - `CanvasAccess.requireViewable` throws `CanvasWrongBoardKindException` when `access.kind !== 'WHITEBOARD'`, after
     the view check so there is no existence leak.
 - [ ] **Step 4: Run tests and confirm they pass.** Run the same commands. Expected: PASS. Then run
-  `pnpm --filter @board/web typecheck`: it fails wherever web code builds `Board` fixtures; add `kind: 'WHITEBOARD'`
-  to those fixtures until it passes.
+      `pnpm --filter @board/web typecheck`: it fails wherever web code builds `Board` fixtures; add `kind: 'WHITEBOARD'`
+      to those fixtures until it passes.
 - [ ] **Step 5: Commit.** `git commit -m "feat(boards): board kind (whiteboard / mind map)"`
 
 ### Task 2: Mind-map contracts
 
 **Files:**
+
 - Create: `packages/contracts/src/enums/mindmap.ts` (and re-export it from `enums/index.ts`)
 - Create: `packages/contracts/src/mindmaps/topics.ts`
 - Create: `packages/contracts/src/mindmaps/operations.ts`
@@ -159,6 +163,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 - Modify: `packages/contracts/src/index.ts`
 
 **Interfaces:**
+
 - Produces (exact names; later parts extend these schemas):
   - Enums and limits:
     - `MindMapLayoutSchema = z.enum(['MAP','LOGIC_RIGHT','ORG_DOWN'])`. MM2 adds `LOGIC_LEFT` and `TREE`.
@@ -166,8 +171,8 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
     - `TOPIC_TITLE_MAX_LENGTH = 2000`, `MAX_TOPICS_PER_MAP = 10000`, `MAX_MINDMAP_OPERATIONS_PER_BATCH = 200`.
   - Snapshot types:
     - `MindMapTopicSchema` fields: `id, boardId, parentId: Id|null, orderKey: OrderKeySchema,
-      side: TopicSide|null, title: string ≤ 2000, version: int ≥ 1, createdBy, updatedBy,
-      createdAt, updatedAt (iso), deletedAt: iso|null`.
+side: TopicSide|null, title: string ≤ 2000, version: int ≥ 1, createdBy, updatedBy,
+createdAt, updatedAt (iso), deletedAt: iso|null`.
     - `MindMapSettingsSchema { layout, version }`.
     - `MindMapSnapshotSchema { boardId, revision: RevisionSchema, settings, topics }` (live topics only).
   - Operations (each `z.strictObject`; existing-object operations carry `topicId` and `expectedVersion`):
@@ -205,13 +210,14 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
   - Run: `pnpm --filter @board/contracts test -- mindmaps`
   - Expected: FAIL (module missing).
 - [ ] **Step 3: Implement the schemas** listed in Interfaces. Reuse `IdSchema`, `RevisionSchema`, `OrderKeySchema`,
-  `ClientIdSchema` and `ErrorResponseSchema`; move them to `common` if they are not exported from there yet.
+      `ClientIdSchema` and `ErrorResponseSchema`; move them to `common` if they are not exported from there yet.
 - [ ] **Step 4: Run and confirm pass.** Then run `pnpm --filter @board/contracts build` (consumers use `dist`).
 - [ ] **Step 5: Commit.** `git commit -m "feat(contracts): mind map topics, operations and view state"`
 
 ### Task 3: Mindmaps domain
 
 **Files:**
+
 - Create: `apps/api/src/modules/mindmaps/domain/topic.ts`
 - Create: `apps/api/src/modules/mindmaps/domain/topic.spec.ts`
 - Create: `apps/api/src/modules/mindmaps/domain/topic-tree.ts`
@@ -222,6 +228,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 - Create: `apps/api/src/modules/mindmaps/domain/index.ts`
 
 **Interfaces:**
+
 - Produces:
   - `Topic` entity:
     - `Topic.create({ id, boardId, parentId, orderKey, side, title, actorId, now })` and
@@ -270,13 +277,14 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
   - Run: `pnpm --filter @board/api test -- mindmaps/domain`
   - Expected: FAIL.
 - [ ] **Step 3: Implement** the domain files (no framework imports; follow `canvas-element.ts` for the
-  `create` / `restore` / props style).
+      `create` / `restore` / props style).
 - [ ] **Step 4: Run and confirm pass.**
 - [ ] **Step 5: Commit.** `git commit -m "feat(mindmaps): topic domain and tree rules"`
 
 ### Task 4: Persistence (Prisma schema, repositories, read model)
 
 **Files:**
+
 - Create: `apps/api/prisma/schema/mindmaps.prisma`
 - Create: migration via `pnpm --filter @board/api exec prisma migrate dev --name mindmaps`
 - Modify: `apps/api/prisma/schema/boards.prisma` (back-relations)
@@ -285,6 +293,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 - Create: `apps/api/src/modules/mindmaps/application/ports.ts`
 
 **Interfaces:**
+
 - Consumes: the Task 3 ports. Uses `PrismaTransactionManager.executor` as `PrismaBoardRevisions` does.
 - Produces:
   - Tables (snake_case, `@db.Uuid`, `Timestamptz(3)`, `onDelete: Cascade` to `Board`):
@@ -311,8 +320,8 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
   - `SELECT … FOR UPDATE`.
   - Throw if not in a transaction.
 - [ ] **Step 3: Implement `ancestorChain`** as a recursive CTE over `mind_map_topics` (deleted rows included, depth cap
-  10 000), returning rows from the topic upward. The other repository methods follow
-  `prisma-canvas.repositories.ts`.
+      10 000), returning rows from the topic upward. The other repository methods follow
+      `prisma-canvas.repositories.ts`.
 - [ ] **Step 4: Typecheck.**
   - Run: `pnpm --filter @board/api typecheck`
   - Expected: PASS. Repository behaviour is covered by the Task 6 integration tests.
@@ -321,6 +330,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 ### Task 5: Apply operations, queries and view state (application layer)
 
 **Files:**
+
 - Create: `apps/api/src/modules/mindmaps/application/mindmap-access.ts`
 - Create: `apps/api/src/modules/mindmaps/application/apply-mindmap-operations.ts`
 - Create: `apps/api/src/modules/mindmaps/application/apply-mindmap-operations.spec.ts`
@@ -331,6 +341,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 - Create: `apps/api/src/modules/mindmaps/application/index.ts`
 
 **Interfaces:**
+
 - Consumes: Task 3 ports, Task 4 read model, `BOARD_DIRECTORY`, `TRANSACTION_MANAGER`, `CLOCK`, `EventBus`.
 - Produces:
   - `MindMapAccess`:
@@ -352,6 +363,7 @@ docs/adr/ADR-020-mind-maps.md, docs/API.md, docs/DATABASE.md, docs/DOMAIN_MODEL.
 
 Handler algorithm (mirrors `ApplyBoardOperationsHandler`). Operations are applied **in order**, against an in-memory
 working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earlier ones in the same batch.
+
 1. Check access, then check that `batch.boardId` matches the board.
 2. `tx.run`:
    1. `map = maps.lock(boardId, now)`.
@@ -385,7 +397,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 5. Save, `map.revision + 1n`, append to the journal, publish the event after commit.
 
 - [ ] **Step 1: Write failing unit tests** (in-memory fakes of the ports; no Nest) in
-  `apply-mindmap-operations.spec.ts`:
+      `apply-mindmap-operations.spec.ts`:
   - `adds child and sibling in one batch (second ADD's parent is the first ADD)`
   - `re-attaches ADD under nearest live ancestor when parent was deleted` → `resolutions[0] = { kind: 'REATTACHED', parentId: root }`
   - `rejects only the cycling MOVE` (A→child of its own descendant). The other operation in the batch commits; the
@@ -408,12 +420,14 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 ### Task 6: Controller, module wiring, integration tests
 
 **Files:**
+
 - Create: `apps/api/src/modules/mindmaps/presentation/mindmaps.controller.ts`
 - Create: `apps/api/src/modules/mindmaps/mindmaps.module.ts`
 - Modify: `apps/api/src/app.module.ts` (add `MindMapsModule` after `CanvasModule`)
 - Create: `apps/api/test/mindmaps.int-spec.ts`
 
 **Interfaces:**
+
 - Produces REST routes (`@Controller('boards/:boardId/mindmap')`, `ZodValidationPipe`, `@CurrentAuth()`):
   - `GET /` → `MindMapSnapshot`
   - `POST /operations` (200) → `MindMapOperationResult`. A conflict gives 409 `MindMapConflictResponse`.
@@ -441,6 +455,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 ### Task 7: `@board/mindmap-engine` – package, ordering, layouts
 
 **Files:**
+
 - Create: `packages/mindmap-engine/package.json`, copying `packages/canvas-engine`'s shape:
   - name `@board/mindmap-engine`
   - dependency `fractional-indexing: 4.0.0`
@@ -453,6 +468,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 - Modify: `apps/web/package.json` (`"@board/mindmap-engine": "workspace:*"`)
 
 **Interfaces:**
+
 - Produces:
   - Types and tree helpers:
     - `TopicNode { id; parentId: string|null; orderKey; side: 'LEFT'|'RIGHT'|null; width; height }`. Sizes come
@@ -501,6 +517,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 ### Task 8: Engine – structure edits and spatial navigation
 
 **Files:**
+
 - Create: `packages/mindmap-engine/src/structure.ts`
 - Create: `packages/mindmap-engine/src/structure.test.ts`
 - Create: `packages/mindmap-engine/src/navigation.ts`
@@ -508,6 +525,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 - Modify: `packages/mindmap-engine/src/index.ts`
 
 **Interfaces:**
+
 - Produces pure functions that return a `TreeEdit`. The web store applies it; the server is never asked.
   - `TreeEdit`:
     - `{ add?: Array<{ id; parentId; orderKey; side; title }>; move?: Array<{ id; parentId; orderKey; side }>; remove?: string[]; select: string; edit: boolean }`
@@ -553,6 +571,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 ### Task 9: Web – API client, store, undo history, shortcuts
 
 **Files:**
+
 - Modify: `packages/api-client/src/endpoints.ts`
 - Modify: `packages/api-client/src/index.ts`
 - Modify: `apps/web/src/services/api-client.ts`
@@ -562,6 +581,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 - Create: `apps/web/src/features/mindmaps/hooks/mindmap-shortcuts.ts` (+ `.test.ts`)
 
 **Interfaces:**
+
 - Produces:
   - `createMindMapsApi(http)` → `{ snapshot(boardId, signal?), apply(batch), changes(boardId, afterRevision, limit?), viewState(boardId), saveViewState(boardId, state) }`.
     Also `type MindMapsApi` and `mindMapConflictsOf(error)`.
@@ -630,6 +650,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 ### Task 10: Web – sync with offline queue
 
 **Files:**
+
 - Create: `apps/web/src/features/mindmaps/sync/topic-diff.ts` (+ `.test.ts`)
 - Create: `apps/web/src/features/mindmaps/sync/mindmap-sync.ts` (+ `.test.ts`)
 - Create: `apps/web/src/features/mindmaps/sync/offline-queue.ts` (+ `.test.ts`)
@@ -638,6 +659,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
   before adding and record the version in `PROGRESS.md`.
 
 **Interfaces:**
+
 - Consumes: the store's `subscribeMindMapChanges` and `applyAuthoritative`; `MindMapsApi`.
 - Produces:
   - `diffTopic(base?, current?, tombstone?)`: an operation like `diffElement`. A missing base plus a tombstone gives
@@ -672,7 +694,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
     4. A 403 / 404 on adopt discards the queue with the notice `"Unsaved changes to this map could not be saved because you no longer have access."`.
 
 - [ ] **Step 1: Write failing tests** (Vitest, `fake-indexeddb/auto`, a fake `navigator.locks`, fake timers, a fake
-  API with controllable latency):
+      API with controllable latency):
   - `20 rapid addChild/rename edits while one batch is in flight are all committed in order, parents before children`
   - `server REATTACHED resolution updates local parent without conflict notice`
   - `409 on UPDATE_TOPIC reports lost title via onConflict and keeps server title`
@@ -689,6 +711,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 ### Task 11: Web – map view (Konva), editing overlay, drag and drop, folding
 
 **Files:**
+
 - Create: `apps/web/src/features/mindmaps/model/measure-topic.ts` (+ `.test.ts`)
 - Create: `apps/web/src/features/mindmaps/model/use-layout.ts`
 - Create: `apps/web/src/features/mindmaps/components/mindmap-editor.tsx`
@@ -701,6 +724,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 - Create: `apps/web/src/features/mindmaps/hooks/use-view-state.ts`
 
 **Interfaces:**
+
 - Consumes: Tasks 7–10.
 - Produces:
   - `MindMapEditor({ board, user, snapshot, viewState })`: the default export, lazy-loaded client-only.
@@ -755,12 +779,14 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 ### Task 12: Web – outline view, route by kind, dashboard
 
 **Files:**
+
 - Create: `apps/web/src/features/mindmaps/components/outline-view.tsx` (+ `.test.tsx`)
 - Modify: `apps/web/src/routes/_authenticated/boards/$boardId/index.tsx`
 - Modify: `apps/web/src/features/boards/components/create-board-dialog.tsx`
 - Modify: `apps/web/src/features/boards/components/board-card.tsx`
 
 **Interfaces:**
+
 - Consumes: the store and keyboard hook from Tasks 9–11 (the same `resolveMindMapShortcut`).
 - Produces:
   - `OutlineView`:
@@ -785,12 +811,13 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 - [ ] **Step 2: Run and confirm failure.**
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run and confirm pass.** Then `pnpm --filter @board/web build` (the route tree regenerates; commit
-  `routeTree.gen.ts` only if the plugin changed it).
+      `routeTree.gen.ts` only if the plugin changed it).
 - [ ] **Step 5: Commit.** `git commit -m "feat(web): outline view and mind map boards in dashboard"`
 
 ### Task 13: E2E, docs, plan bookkeeping
 
 **Files:**
+
 - Create: `apps/web/e2e/stack/mindmap.spec.ts`
 - Create: `docs/adr/ADR-020-mind-maps.md`
 - Modify: `docs/adr/README.md`
@@ -802,7 +829,7 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
 - Modify: `docs/PROGRESS.md`
 
 - [ ] **Step 1: Write the E2E spec** (helpers: `register`, `createWorkspace`, `open`; create a mind map via the
-  dialog's `Mind map` option). Tests:
+      dialog's `Mind map` option). Tests:
   - `writes a map from the keyboard`: on the root, type `Plan`, Enter, Tab `Goal`, Enter `Risks`, Tab `Budget`. The
     outline shows the hierarchy; after a reload it is the same.
   - `polish characters start editing`: select a topic, `page.keyboard.type('ąść')`, Enter. The title is `ąść`.
@@ -816,10 +843,10 @@ working set loaded lazily from `TOPIC_REPOSITORY`, so later operations see earli
   - Run: `docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build --renew-anon-volumes -d && pnpm --filter @board/web test:e2e:stack -- mindmap`
   - Expected: PASS. Fix what fails, then re-run.
 - [ ] **Step 3: Write ADR-020** (Context: spec 10.1 / 36; Decision: board kind plus a mindmaps context, root id = board
-  id, per-user folding, structural rules, IndexedDB queue as a limited deviation from ADR-016; Alternatives: the
-  three approaches from the spec; Consequences). Then the API rows (`Done (ADR-020)`), the DATABASE tables, the
-  DOMAIN_MODEL section, and the Polish IMPLEMENTATION_PLAN and PROGRESS notes listing the commands run and their
-  results.
+      id, per-user folding, structural rules, IndexedDB queue as a limited deviation from ADR-016; Alternatives: the
+      three approaches from the spec; Consequences). Then the API rows (`Done (ADR-020)`), the DATABASE tables, the
+      DOMAIN_MODEL section, and the Polish IMPLEMENTATION_PLAN and PROGRESS notes listing the commands run and their
+      results.
 - [ ] **Step 4: Run the full check.**
   - Run: `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:integration`
   - Expected: all PASS. Report any failure in `PROGRESS.md` rather than hiding it.
