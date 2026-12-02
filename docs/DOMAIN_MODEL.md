@@ -16,6 +16,7 @@
 | Comments            | Supporting     | Threads, replies, mentions                  | `modules/comments`      | 8     | Planned                  |
 | Notifications       | Supporting     | User notifications                          | `modules/notifications` | 8     | Planned                  |
 | Assets              | Supporting     | Uploaded files (S3), link previews          | `modules/assets`        | 4b/9  | Partial (images)         |
+| Mindmaps            | Core           | Mind map topics, operations, view state     | `modules/mindmaps`      | 8c    | MM1 done (ADR-020)       |
 | Templates           | Supporting     | Reusable board templates                    | `modules/templates`     | 9     | Planned                  |
 | History             | Supporting     | Operation history, snapshots                | `modules/history`       | 10    | Planned                  |
 | Export              | Supporting     | PNG / JSON export                           | `modules/export`        | 10    | Planned                  |
@@ -108,7 +109,7 @@ target), `TransferWorkspaceOwnership`. **Queries:** `GetUserWorkspaces`, `GetWor
 ### Boards (`apps/api/src/modules/boards`)
 
 **Aggregate:** `Board` — metadata only (`id`, `workspaceId`, `ownerId`, `name`, `description`, `thumbnailUrl`, `visibility`,
-`status`, `version`, timestamps, `archivedAt`, `deletedAt`). Canvas elements are never loaded into it. Behaviour: `create`,
+`status`, `kind` (`WHITEBOARD` | `MIND_MAP`, set at creation and kept by `duplicate`, ADR-020), `version`, timestamps, `archivedAt`, `deletedAt`). Canvas elements are never loaded into it. Behaviour: `create`,
 `update` (name/description/visibility with expected version), `archive`, `restore`, `delete`, `duplicate` (new id, copy
 owned by the actor; explicit permissions are not copied).
 
@@ -209,6 +210,47 @@ Transient collaboration state only (spec 11); canvas changes always go through t
   commit) and emits `board:operation:committed` to the room.
 - Domain: `presenceColor` (stable colour per user), `TokenBucket`, exceptions (`BOARD_NOT_FOUND`, `SESSION_ENDED`,
   `NOT_IN_BOARD_ROOM`).
+
+### Mindmaps (`apps/api/src/modules/mindmaps`) — Phase 8c (ADR-020)
+
+Content of `MIND_MAP` boards. Access follows the board through `BoardDirectory` (`MindMapAccess`, like `CanvasAccess`):
+view for snapshots, changes and the own view state, edit for operations; whiteboards are rejected
+(`WRONG_BOARD_KIND`). COMMENTER acts as VIEWER until comments exist.
+
+**Aggregates:**
+
+- `MindMap` (per board) — `layout` (`MAP`, `LOGIC_RIGHT`, `ORG_DOWN`), settings `version`, board-level `revision`.
+  Behaviour: `initial`, `changeLayout(layout, expectedVersion)`, `advanceRevision` (one revision per committed batch).
+- `Topic` — `parentId`, `orderKey` (fractional index), `side` (`LEFT` | `RIGHT`, root children only), `title` (plain
+  text, ≤ 2 000 characters), `version`, `deletedAt`. `isRoot` is `id === boardId`. Behaviour: `create`, `rename`,
+  `move`, `delete`, `undelete`, `requireVersion`; the root cannot be deleted or moved (`ROOT_TOPIC_IMMUTABLE`).
+
+**Domain service:** `TopicTree` (pure) — `resolveParent` (nearest live ancestor of a requested parent, for
+re-attachment), `createsCycle`, `sideFor`.
+
+**Invariants**
+
+- Exactly one root per map, id = board id; a map is never empty (virtual root "Central Topic" before the first commit).
+- No cycles; a move that would create one is skipped and reported (`MOVE_REJECTED`), the rest of the batch commits.
+- Adding, moving or reordering children does not change the parent's version; an add or move under a deleted parent
+  is re-attached to the nearest surviving ancestor (`REATTACHED`).
+- Deleting a topic soft-deletes its subtree; `RESTORE_TOPIC` restores it (undo).
+- At most 10 000 live topics per map (`TOPIC_LIMIT_EXCEEDED`); batches of at most 200 operations, atomic and
+  idempotent by `operationId`; a stale `expectedVersion` rejects the whole batch (`VERSION_CONFLICT`).
+- Folding is per-user view state (`collapsed` topic ids), not document content: unversioned, outside the journal and
+  undo history, allowed for viewers and on archived maps.
+
+**Commands:** `ApplyMindMapOperations`, `SaveMindMapViewState`. **Queries:** `GetMindMapSnapshot`,
+`GetMindMapChanges`, `GetMindMapViewState`.
+
+**Events:** `MindMapOperationsAppliedEvent` (in-process, after commit; for the later live co-editing step — the
+journal `mind_map_operations` is the durable record).
+
+**Client side:** `@board/mindmap-engine` (pure TS) builds the tree, orders siblings, computes the layouts and
+implements structure edits and spatial navigation; the server stores only the tree and the layout setting.
+
+**Deferred (MM2–MM4):** notes, markers, labels, hyperlinks, images, styles, themes, `LOGIC_LEFT` / `TREE` layouts,
+relationships, boundaries, summaries, floating topics, export, copying content when a board is duplicated.
 
 ### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
 

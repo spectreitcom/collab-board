@@ -254,6 +254,23 @@ diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Ka�
       narzędzia i w panelu właściwości.
 - [x] Wklejanie zwykłego tekstu jako pola tekstowego.
 
+### Faza 8c – Mapy myśli — dodana 2026-12-02 na prośbę użytkownika (przed 8.2, 8.3 i 8b.2)
+
+Osobny dokument w workspace (rodzaj tablicy `MIND_MAP`), wzorowany na XMind, z naciskiem na szybkie pisanie z
+klawiatury. Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, decyzje: ADR-020 (rozszerzenie spec
+10.1 / 36, ograniczone odstępstwo od ADR-016). COMMENTER działa jak VIEWER, dopóki nie ma komentarzy.
+
+- [x] **MM1** Fundament i pisanie z klawiatury: `Board.kind`, moduł `mindmaps` (tematy, ustawienia mapy, operacje,
+      dziennik, współbieżność, zwijanie per użytkownik), `@board/mindmap-engine` (układy `MAP`, `LOGIC_RIGHT`,
+      `ORG_DOWN`), edytor z modelem klawiatury, edycja tytułów, przeciąganie (zmiana rodzica / kolejności), zwijanie,
+      undo/redo, autozapis z kolejką offline w IndexedDB, widok konspektu, wpis w dashboardzie, role tylko do odczytu
+      — plan `docs/superpowers/plans/2026-12-02-mind-maps-mm1-foundation.md`.
+- [ ] **MM2** Treść: notatki, markery, etykiety, hiperłącza, obrazy, style tematów, panel Format/Markery/Notatki,
+      wyszukiwanie, pozostałe układy (`LOGIC_LEFT`, `TREE`), motywy, kolorowanie gałęzi, style linii.
+- [ ] **MM3** Struktura: relacje, granice (boundaries), podsumowania (summaries), tematy swobodne.
+- [ ] **MM4** Widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego tekstu /
+      list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.
+
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
 Szablony + galeria, tworzenie tablic z szablonu, kopiowanie treści przy duplikowaniu tablicy (przeniesione z Fazy 5), miniatury tablic, lista assetów workspace'u, sprzątanie nieużywanych assetów, SVG/PDF. (MinIO z presigned URL, walidacja i element Image — zrobione w Fazie 4b, ADR-013.)
@@ -285,5 +302,6 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-MVP ukończone (Fazy 1–6b), Faza 7 i z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki). Dalej: 8.2
-(powiadomienia), potem 8.3 (komentarze i wzmianki). Równolegle Faza 8b (narzędzia diagramowe): 8b.1 gotowe, dalej 8b.2.
+MVP ukończone (Fazy 1–6b), Faza 7 i z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki). Faza 8c
+(mapy myśli): MM1 gotowe — dalej **MM2** (treść tematów: notatki, markery, style, wyszukiwanie, pozostałe układy i
+motywy), potem MM3 i MM4. Po Fazie 8c: 8.2 (powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).

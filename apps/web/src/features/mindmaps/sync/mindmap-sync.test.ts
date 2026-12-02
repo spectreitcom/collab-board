@@ -455,6 +455,23 @@ describe('offline queue', () => {
     await vi.waitFor(async () => expect(await stored()).toEqual([]));
   });
 
+  it('an editor remounted right after opening still adopts the queue of a closed tab', async () => {
+    const tab = connect(queue());
+    server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));
+    store().rename(A, 'Left offline');
+    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(100);
+    await closeOffline(tab);
+
+    // The editor mounts, unmounts at once (its adoption still pending) and mounts again.
+    const first = connect(queue());
+    connections.splice(connections.indexOf(first), 1);
+    first.disconnect();
+    connect(queue());
+    await vi.waitFor(() => expect(server.topics.get(A)?.title).toBe('Left offline'));
+    await vi.waitFor(async () => expect(await stored()).toEqual([]));
+  });
+
   it('queue locked by another live tab is not adopted', async () => {
     const other = queue();
     other.hold('live-tab');

@@ -21,6 +21,12 @@ export interface ConnectMindMapSyncOptions {
 }
 
 /**
+ * Resolves when the last disconnected editor has released its queue locks. An editor that unmounts right after
+ * mounting may still be adopting queues (holding their locks); the next editor waits for it, so it can adopt them.
+ */
+let previousReleased: Promise<void> = Promise.resolve();
+
+/**
  * Connects the mind map store to the server: local changes are saved automatically (spec "Saving model in the
  * editor") and mirrored to the offline queue; queues left by earlier sessions of this user are adopted; others'
  * changes are pulled when the window becomes visible; closing the tab with unsaved changes asks for confirmation.
@@ -63,8 +69,8 @@ export function connectMindMapSync(
   );
 
   let connected = true;
-  void queue
-    .adoptable(boardId, userId)
+  void previousReleased
+    .then(() => (connected ? queue.adoptable(boardId, userId) : []))
     .then((entries) => (connected ? sync.adopt(entries) : undefined))
     .catch(() => undefined);
 
@@ -95,7 +101,10 @@ export function connectMindMapSync(
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibility);
       unsubscribe();
-      void sync.dispose().finally(() => queue.close());
+      previousReleased = sync
+        .dispose()
+        .catch(() => undefined)
+        .finally(() => queue.close());
     },
   };
 }

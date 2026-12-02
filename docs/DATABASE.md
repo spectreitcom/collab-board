@@ -31,20 +31,21 @@ docker compose exec api pnpm db:seed         # seed
 
 ## Models
 
-| Model                                           | Context       | Phase | Status  |
-| ----------------------------------------------- | ------------- | ----- | ------- |
-| User, Session                                   | Identity      | 2     | Done    |
-| PasswordResetToken                              | Identity      | 8     | Planned |
-| Workspace, WorkspaceMember, WorkspaceInvitation | Workspaces    | 3     | Done    |
-| Board, BoardFavorite, BoardPermission           | Boards        | 3, 8  | Done    |
-| OutboxEvent                                     | Shared        | 3     | Done    |
-| BoardCanvasState, CanvasElement, BoardOperation | Canvas        | 5     | Done    |
-| BoardInvitation, ShareLink                      | Sharing       | 8     | Planned |
-| CommentThread, Comment                          | Comments      | 8     | Planned |
-| Notification                                    | Notifications | 8     | Planned |
-| Asset                                           | Assets        | 4b    | Done    |
-| Template, TemplateCategory                      | Templates     | 9     | Planned |
-| BoardSnapshot                                   | History       | 10    | Planned |
+| Model                                                     | Context       | Phase    | Status  |
+| --------------------------------------------------------- | ------------- | -------- | ------- |
+| User, Session                                             | Identity      | 2        | Done    |
+| PasswordResetToken                                        | Identity      | 8        | Planned |
+| Workspace, WorkspaceMember, WorkspaceInvitation           | Workspaces    | 3        | Done    |
+| Board, BoardFavorite, BoardPermission                     | Boards        | 3, 8     | Done    |
+| OutboxEvent                                               | Shared        | 3        | Done    |
+| BoardCanvasState, CanvasElement, BoardOperation           | Canvas        | 5        | Done    |
+| MindMap, MindMapTopic, MindMapOperation, MindMapViewState | Mindmaps      | 8c (MM1) | Done    |
+| BoardInvitation, ShareLink                                | Sharing       | 8        | Planned |
+| CommentThread, Comment                                    | Comments      | 8        | Planned |
+| Notification                                              | Notifications | 8        | Planned |
+| Asset                                                     | Assets        | 4b       | Done    |
+| Template, TemplateCategory                                | Templates     | 9        | Planned |
+| BoardSnapshot                                             | History       | 10       | Planned |
 
 ## Identity (`prisma/schema/identity.prisma`)
 
@@ -66,13 +67,13 @@ resolved by the unique index (`P2002` → `409 EMAIL_ALREADY_TAKEN`).
 
 ## Boards (`prisma/schema/boards.prisma`)
 
-| Table               | Key columns                                                                                                                                                                                                                                                                          | Constraints / indexes                                                                     |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `boards`            | `id uuid`, `workspace_id` (no FK — deletion propagates through the outbox), `owner_id`, `name varchar(120)`, `description varchar(1000)`, `thumbnail_url`, `visibility`, `status`, `version` (metadata, independent of the canvas revision), timestamps, `archived_at`, `deleted_at` | index `(workspace_id, status, updated_at)` (workspace lists), index `owner_id`            |
-| `board_favorites`   | `user_id`, `board_id`, `created_at`                                                                                                                                                                                                                                                  | PK `(user_id, board_id)`, FK `board_id` (cascade)                                         |
-| `board_permissions` | `board_id` (FK cascade), `user_id` (no FK — Identity context), `role` (enum `board_role`: EDITOR/COMMENTER/VIEWER), `granted_by`, `created_at`, `updated_at`                                                                                                                         | PK `(board_id, user_id)`, index `user_id` (boards shared with a user)                     |
-| `board_invitations` | `id`, `board_id` (FK cascade), `email`, `role` (`board_role`), `token_hash` (SHA-256), `invited_by`, `created_at`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at`                                                                                                          | unique `token_hash`, index `(board_id, email)` (pending per board/address), index `email` |
-| `share_links`       | `id`, `board_id` (FK cascade), `role` (`board_role`), `token_hash` (SHA-256), `created_by`, `created_at`, `expires_at` (null: never), `revoked_at`                                                                                                                                   | unique `token_hash`, index `board_id`                                                     |
+| Table               | Key columns                                                                                                                                                                                                                                                                                                                                                                          | Constraints / indexes                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| `boards`            | `id uuid`, `workspace_id` (no FK — deletion propagates through the outbox), `owner_id`, `name varchar(120)`, `description varchar(1000)`, `thumbnail_url`, `visibility`, `status`, `kind` (enum `board_kind`: `WHITEBOARD`/`MIND_MAP`, default `WHITEBOARD`, immutable — ADR-020), `version` (metadata, independent of the canvas revision), timestamps, `archived_at`, `deleted_at` | index `(workspace_id, status, updated_at)` (workspace lists), index `owner_id`            |
+| `board_favorites`   | `user_id`, `board_id`, `created_at`                                                                                                                                                                                                                                                                                                                                                  | PK `(user_id, board_id)`, FK `board_id` (cascade)                                         |
+| `board_permissions` | `board_id` (FK cascade), `user_id` (no FK — Identity context), `role` (enum `board_role`: EDITOR/COMMENTER/VIEWER), `granted_by`, `created_at`, `updated_at`                                                                                                                                                                                                                         | PK `(board_id, user_id)`, index `user_id` (boards shared with a user)                     |
+| `board_invitations` | `id`, `board_id` (FK cascade), `email`, `role` (`board_role`), `token_hash` (SHA-256), `invited_by`, `created_at`, `expires_at`, `accepted_at`, `accepted_by`, `revoked_at`                                                                                                                                                                                                          | unique `token_hash`, index `(board_id, email)` (pending per board/address), index `email` |
+| `share_links`       | `id`, `board_id` (FK cascade), `role` (`board_role`), `token_hash` (SHA-256), `created_by`, `created_at`, `expires_at` (null: never), `revoked_at`                                                                                                                                                                                                                                   | unique `token_hash`, index `board_id`                                                     |
 
 ## Outbox (`prisma/schema/outbox.prisma`, ADR-015)
 
@@ -98,3 +99,15 @@ File contents live in MinIO (bucket `S3_BUCKET`, private); PostgreSQL holds meta
 | `board_canvas_states` | `board_id` (PK, FK cascade), `revision bigint`, `updated_at` — created lazily by the first commit; locked with `SELECT … FOR UPDATE` per commit                                                                                                                                                                                    | check `revision >= 0`                                                                                                                                                                               |
 | `canvas_elements`     | `id uuid`, `board_id` (FK cascade), `type`, `x`, `y`, `width`, `height`, `rotation`, `order_key varchar(128)` (fractional index), `opacity`, `locked`, `visible`, `parent_id` (Phase 7), `properties jsonb` (per type), `version int` (optimistic concurrency), `created_by`, `updated_by`, timestamps, `deleted_at` (soft delete) | indexes `(board_id, deleted_at)` (snapshot), `(board_id, order_key)`, `(board_id, parent_id)`; checks: opacity in [0, 1], positive size, rotation in [0, 360), version ≥ 1, properties is an object |
 | `board_operations`    | `id uuid`, `operation_id` (client id), `board_id` (FK cascade), `revision bigint`, `base_revision`, `actor_id`, `client_id`, `type` (operation type or `BATCH`), `payload jsonb` (operations), `result jsonb` (element states after the batch), `created_at`                                                                       | unique `(board_id, operation_id)` (idempotency), unique `(board_id, revision)`, index `(board_id, created_at)`; check `revision >= 1`                                                               |
+
+## Mindmaps (`prisma/schema/mindmaps.prisma`, ADR-020)
+
+| Table                  | Key columns                                                                                                                                                                                                                                                                                                                                                                         | Constraints / indexes                                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `mind_maps`            | `board_id` (PK, FK cascade), `revision bigint`, `layout varchar(16)` (`MAP`/`LOGIC_RIGHT`/`ORG_DOWN`), `version int` (optimistic concurrency of the settings), `updated_at` — created lazily by the first commit together with the root topic; locked with `SELECT … FOR UPDATE` per commit                                                                                         |                                                                                                                |
+| `mind_map_topics`      | `id uuid` (the root topic's id = board id), `board_id` (FK cascade), `parent_id` (null for the root), `order_key varchar(128)` (fractional index among siblings, ties broken by id), `side varchar(8)` (`LEFT`/`RIGHT`, root children only), `title varchar(2000)`, `version int`, `created_by`, `updated_by`, timestamps, `deleted_at` (soft delete of whole subtrees, restorable) | indexes `(board_id, deleted_at)` (snapshot, live count), `(board_id, parent_id)` (children, subtree walks)     |
+| `mind_map_operations`  | `id uuid`, `operation_id` (client id), `board_id` (FK cascade), `revision bigint`, `base_revision`, `actor_id`, `client_id`, `type` (operation type or `BATCH`), `payload jsonb` (operations), `result jsonb` (topic states, settings and resolutions after the batch), `created_at`                                                                                                | unique `(board_id, operation_id)` (idempotency), unique `(board_id, revision)`, index `(board_id, created_at)` |
+| `mind_map_view_states` | `board_id` (FK cascade), `user_id` (no FK — Identity context), `collapsed uuid[]` (folded topics), `updated_at` — per-user, unversioned, outside the journal                                                                                                                                                                                                                        | PK `(board_id, user_id)`                                                                                       |
+
+Before the first commit a map has no rows: the read model returns a virtual root topic "Central Topic" (id = board
+id, order key `a0`, timestamps of the board).

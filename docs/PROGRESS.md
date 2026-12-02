@@ -980,16 +980,99 @@ Odstępstwa / ograniczenia:
 - Naprawione przy okazji: klawisze wciśnięte w otwartym menu (Escape, strzałki) nie uruchamiają skrótów edytora.
 - Eksport PNG z pogrubionym tekstem nie był sprawdzany ręcznie (ten sam komponent `ElementBody`).
 
-## Mapy myśli MM1 — synchronizacja z kolejką offline (Task 10, w toku)
+## Faza 8c MM1 – Mapy myśli: fundament i pisanie z klawiatury — ukończone (2026-12-02)
 
-- `apps/web/src/features/mindmaps/sync/`: `topic-diff.ts`, `mindmap-sync.ts` (wzorem `CanvasSync`), `offline-queue.ts`
-  (IndexedDB `board-mindmaps` / `queues`, Web Locks `mindmap-queue:<clientId>`), `connect-mindmap-sync.ts`.
-- Store: `acknowledge` (tylko metadane serwera) i `restoreStates(null)` usuwające też lokalnych potomków.
-- Nowa zależność dev: `fake-indexeddb` **6.2.8** (najnowsza; `engines.node: >=18`, brak zależności i peer deps —
-  zgodna z Node 24).
-- Odstępstwo od planu (zgodnie z briefem): odpowiedź commitu nie zawiera cudzych zmian; przy luce w rewizjach klient
-  pobiera `changes?afterRevision=`.
-- Poprawki po review: odrzucona operacja nie cofa całej paczki (paczka wysyłana połówkami aż do izolacji; porzucone
-  tytuły raportowane przez `onConflict`), odzyskiwanie `TOPIC_EXISTS` przez `RESTORE_TOPIC`, utracone tytuły przy
-  konfliktach MOVE + rename, podział `mindmap-sync.ts` (`confirmed-state`, `mindmap-adoption`, `queue-persister`,
-  `rejections`), wspólne `lib/sync/retry.ts` i `lib/sync/sync-store.ts` (przeniesione z canvas).
+Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, plan:
+`docs/superpowers/plans/2026-12-02-mind-maps-mm1-foundation.md`, decyzje: ADR-020.
+
+Zrobione:
+
+- Boards: `Board.kind` (`WHITEBOARD` | `MIND_MAP`, enum `board_kind`, migracja `20261202134308_board_kind`, istniejące
+  tablice = `WHITEBOARD`), `kind` w `BoardAccessSummary`; canvas i bramka WebSocket odrzucają mapy myśli
+  (`409 WRONG_BOARD_KIND`).
+- Kontrakty `@board/contracts/mindmaps`: tematy, ustawienia, operacje (`ADD_TOPIC`, `UPDATE_TOPIC`, `MOVE_TOPIC`,
+  `DELETE_TOPIC`, `RESTORE_TOPIC`, `UPDATE_MAP`), wyniki z `resolutions`, zmiany, stan widoku.
+- Moduł `apps/api/src/modules/mindmaps` (pełne warstwy): `MindMap`, `Topic`, `TopicTree`; Prisma
+  (`mindmaps.prisma`, migracja `20261202135328_mindmaps`), dziennik `mind_map_operations`, read model z wirtualnym
+  korzeniem „Central Topic” (id = id tablicy); reguły strukturalne (ponowne podpięcie do najbliższego żywego przodka,
+  odrzucenie tylko ruchu tworzącego cykl); REST `/v1/boards/:boardId/mindmap` (snapshot, operations, changes, view).
+- `@board/mindmap-engine` (czysty TS): drzewo, kolejność (klucze ułamkowe, ponowne kluczowanie remisów), układy
+  `MAP` / `LOGIC_RIGHT` / `ORG_DOWN`, edycje struktury, nawigacja przestrzenna.
+- Web `features/mindmaps`: store (Zustand) z historią undo/redo, widok mapy na Konva (culling, przeciąganie do zmiany
+  rodzica / kolejności, zaznaczanie prostokątem, plakietka zwiniętych potomków, uchwyt „+”, menu kontekstowe), nakładka
+  edycji tytułu, model klawiatury w stylu XMind (okno skrótów z przycisku w pasku), widok konspektu (DOM, ta sama
+  klawiatura), zwijanie per użytkownik zapisywane na serwerze, synchronizacja z kolejką offline (IndexedDB
+  `board-mindmaps` / `queues`, Web Locks `mindmap-queue:<clientId>`, przejmowanie kolejek zamkniętych kart).
+- Dashboard: wybór „Type” (Whiteboard | Mind map) w oknie „New board”, ikona mapy na karcie tablicy.
+- Nowa zależność dev: `fake-indexeddb` **6.2.8** (`engines.node: >=18`, bez zależności i peer deps).
+- E2E `apps/web/e2e/stack/mindmap.spec.ts` (6 testów): pisanie z klawiatury + przeładowanie, polskie znaki rozpoczynają
+  edycję, przeciągnięcie tematu na inny (zmiana rodzica) i kliknięcie plakietki zwinięcia na mapie, edycje offline
+  przetrwają zamknięcie karty, viewer zwija, ale nie edytuje, whiteboard nadal otwiera edytor canvasu.
+- Poprawka znaleziona przez E2E: edytor montowany, odmontowany i od razu montowany ponownie (przy otwieraniu mapy)
+  przejmował kolejkę w pierwszym, już rozłączonym połączeniu i ją porzucał — zmiany offline czekały do kolejnego
+  otwarcia. `connectMindMapSync` czeka teraz, aż poprzednie połączenie zwolni blokady kolejek (test jednostkowy w
+  `mindmap-sync.test.ts`).
+
+Weryfikacja (uruchomione w worktree `feat/mind-maps`):
+
+| Sprawdzenie                                                                                                         | Wynik                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`                                                    | OK                                                                                                      |
+| `pnpm test`                                                                                                         | OK — API 236, web 251, mindmap-engine 143, canvas-engine 97, contracts 66, api-client 15, utils 6, ui 5 |
+| `pnpm test:integration`                                                                                             | OK — 89/89 (12 suites)                                                                                  |
+| Playwright full-stack (`playwright test --config playwright.stack.config.ts`, `E2E_BASE_URL=http://localhost:8088`) | OK — 48/48 (w tym nowe `mindmap` ×6); `mindmap` dodatkowo `--repeat-each=3`: 18/18                      |
+
+Stack do E2E uruchomiony jako osobny projekt Compose (`docker compose -p mm-e2e -f docker-compose.yml -f
+docker-compose.dev.yml -f <tymczasowy override> up --build --renew-anon-volumes -d --wait`): nginx na porcie 8088,
+bez publikowania portów Postgresa / Redisa / MinIO / API, `WEB_URL` i `S3_PUBLIC_ENDPOINT` na `http://localhost:8088`,
+osobne tagi obrazów (`mm-e2e/*`), żeby nie nadpisać obrazów głównego stacku dev. Po testach `down -v` tylko tego
+projektu. Override nie jest w repozytorium.
+
+Decyzje (rulingi) w trakcie MM1:
+
+- R1: `Topic.isRoot` = `id === boardId` (nie `parentId === null` — tematy swobodne w MM3).
+- R2: moduł mindmaps ma własny `BatchBoardMismatchException` (`BOARD_MISMATCH`) — moduły nie importują cudzej domeny.
+- R3: migracje generowane na tymczasowym Postgresie (port 55432), nigdy na bazie głównego stacku.
+- R4: `@board/mindmap-engine` nie zależy od `@board/contracts`.
+- R5: E2E na osobnym projekcie Compose `-p mm-e2e` na innym porcie (jak wyżej).
+- R6: „usuń, zachowując dzieci” = Shift + Delete / Shift + Backspace (⌘ + Shift + Backspace otwiera w macOS
+  czyszczenie historii przeglądarki).
+- R7: odrzucona (4xx) paczka jest dzielona na połowy (nowe `operationId`) aż do wyizolowania błędnych operacji;
+  reszta zostaje zapisana, porzucone tytuły są pokazywane w komunikacie; `TOPIC_EXISTS` przy ADD → pobranie zmian i
+  `RESTORE_TOPIC`.
+- Dodatkowo: `addSibling` przy dziecku korzenia dziedziczy stronę sąsiada; `MindMapJournalResult` zawiera
+  `resolutions` (ponowienie duplikatu zwraca je klientowi).
+
+Odstępstwa od planu / specyfikacji:
+
+- Odpowiedź commitu nie zawiera cudzych zmian (spec: „response includes the operations committed since
+  baseRevision”) — gdy rewizja po commicie przeskakuje, klient pobiera `changes?afterRevision=`; także po powrocie do
+  karty.
+- „Usuń, zachowując dzieci” na Shift + Delete / Shift + Backspace zamiast ⌘ + Shift + Backspace (R6).
+- Okno skrótów otwierane przyciskiem „Keyboard shortcuts” w pasku; `?` działa tylko, gdy nic nie jest zaznaczone
+  (inaczej jest zwykłym znakiem rozpoczynającym edycję).
+- Stan widoku zawiera tylko zwinięte tematy (bez ostatniego viewportu); brak domyślnego zwijania poziomów > 3 na
+  mapach powyżej 300 tematów.
+- Korzeń jest tworzony leniwie przy pierwszym commicie (wirtualny korzeń w read modelu) zamiast przez zdarzenie /
+  port przy tworzeniu tablicy.
+- Test E2E „polskie znaki”: `page.keyboard.type('ąść')` wysyła znaki spoza układu US jako samo wstawienie tekstu bez
+  `keydown`, czego prawdziwa klawiatura nie robi — klawisze są wysyłane przez CDP (`Input.dispatchKeyEvent` z
+  `key: 'ą'`). Test „viewer” używa domyślnej roli VIEWER członka workspace'u (bez jawnego nadania roli).
+- Duplikowanie mapy nie kopiuje jej treści (MM4).
+
+Znane ograniczenia (widoczne dla użytkownika):
+
+- Konspekt nie ma zaznaczania wielu tematów ani menu kontekstowego; zaznaczony temat ukryty przez zwinięcie nie jest
+  wyróżniony w konspekcie; mapa dopasowuje się ponownie po przełączeniu z konspektu.
+- Edycja tytułu tematu po lewej stronie mapy rozszerza pole w prawo.
+- Zmiana uprawnień w trakcie otwartej sesji nie przełącza edytora w tryb tylko do odczytu (dopiero po ponownym
+  otwarciu); wygasła sesja (401) jest ponawiana bez końca z komunikatem „Connection problem”.
+- Porzucona własna operacja może cofnąć nowszą lokalną edycję tego samego tematu; zapis kolejki przy `pagehide` jest
+  asynchroniczny (best effort, zwykle zapisana już wcześniej po 100 ms).
+- Brak współedycji na żywo: dwie osoby widzą swoje zmiany dopiero po zapisie lub powrocie do karty.
+- Na układach klawiatury innych niż łacińskie ⌘/Ctrl + Z może nie działać jako cofnięcie.
+- Wydajność: zapis paczki 200 operacji robi wiele zapytań (sprawdzanie przodków per operacja) — do optymalizacji przy
+  dużych mapach.
+
+**Następny krok:** MM2 — treść tematów (notatki, markery, etykiety, hiperłącza, obrazy, style), wyszukiwanie,
+pozostałe układy i motywy.

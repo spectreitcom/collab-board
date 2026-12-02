@@ -1,0 +1,79 @@
+# ADR-020 – Mind Maps as a Board Kind with a Mindmaps Context
+
+- **Status:** Accepted — Phase 8c, part MM1 implemented
+- **Date:** 2026-12-02
+- **Design:** [`docs/superpowers/specs/2026-12-02-mind-maps-design.md`](../superpowers/specs/2026-12-02-mind-maps-design.md)
+
+## Context
+
+The user asked for an advanced, keyboard-first mind-mapping tool modelled on XMind, as a separate document rather
+than an element on a whiteboard. The specification only lists mind maps as a future element type (spec 10.1) and puts
+"complex mind map layouts" outside the MVP (spec 36), so this is an extension of the specification.
+
+Mind maps must be listed, shared and permissioned exactly like boards (workspace roles, board roles, invitations, share
+links, favourites), while their content — a tree of topics laid out automatically — has nothing in common with the
+free-form canvas. Typing must never be lost, including offline and when the tab is closed (decided by the user), and
+the data model must allow real-time co-editing later without changes.
+
+## Decision
+
+- **A board kind.** `Board` gets an immutable `kind: WHITEBOARD | MIND_MAP` (enum `board_kind`, existing rows default
+  to `WHITEBOARD`), chosen in the "New board" dialog. Access stays in `BoardAccessPolicy`; `BoardAccessSummary` (the
+  `BoardDirectory` port) carries `kind`. Both kinds open at `/boards/$boardId`. The canvas rejects mind-map boards and
+  the collaboration gateway refuses to join their rooms (`409 CONFLICT`, reason `WRONG_BOARD_KIND`).
+- **A `mindmaps` bounded context** (`apps/api/src/modules/mindmaps`, full layering) owns the content: tables
+  `mind_maps`, `mind_map_topics`, `mind_map_operations` (journal, same shape as `board_operations`) and
+  `mind_map_view_states`, cascading from `boards`. It authorizes through `BoardDirectory` like `CanvasAccess` does and
+  rejects whiteboards with the same `WRONG_BOARD_KIND` reason. REST under `/api/v1/boards/:boardId/mindmap`.
+- **The root topic id equals the board id.** `Topic.isRoot` is `id === boardId` (never `parentId === null`, which MM3
+  floating topics will also have). A new map is never empty: until the first commit the read model returns a virtual
+  root "Central Topic"; the first commit creates the `mind_maps` row and the root together. No event or port between
+  boards and mindmaps is needed for creation.
+- **Operations and concurrency.** Batches `{ operationId, boardId, clientId, baseRevision, operations[] }` (≤ 200) of
+  `ADD_TOPIC`, `UPDATE_TOPIC`, `MOVE_TOPIC`, `DELETE_TOPIC`, `RESTORE_TOPIC`, `UPDATE_MAP`; one batch = one revision,
+  idempotent by `operationId`; every operation on an existing topic carries `expectedVersion` (ADR-009). Structural
+  rules so that no keyboard work is silently lost:
+  - adding, moving or reordering children does not bump the parent's version;
+  - an add or move whose parent was deleted meanwhile is re-attached to the nearest surviving ancestor (ultimately the
+    root) and reported as a `REATTACHED` resolution;
+  - a move that would create a cycle is rejected for that operation only (`MOVE_REJECTED`), the rest commits;
+  - only a same-topic `UPDATE_TOPIC` / settings version mismatch rejects the batch (`409 VERSION_CONFLICT` with the
+    authoritative states); the client shows the user's lost text in the conflict notice;
+  - deletion is soft and covers the subtree; `RESTORE_TOPIC` brings a subtree back (undo).
+- **Folding is per-user view state**, not document content: `mind_map_view_states (board_id, user_id, collapsed[])`,
+  unversioned, outside the journal and undo history, saved by viewers and on archived maps too.
+- **Layout is computed on the client** by the new pure TS package `@board/mindmap-engine` (tree, ordering, layouts
+  `MAP` / `LOGIC_RIGHT` / `ORG_DOWN`, structure edits, spatial navigation); the server stores only the tree and the
+  layout setting.
+- **Unsaved edits survive offline and tab close** — a deliberate, limited deviation from ADR-016. Each editor tab
+  mirrors its pending work (the batch being sent plus changed topics) to IndexedDB (`board-mindmaps` / `queues`, key
+  `[boardId, userId, clientId]`) and holds the Web Lock `mindmap-queue:<clientId>`. The next editor of the same map and
+  user adopts queues whose lock is free, re-sends the in-flight batch with its original `operationId` (applied at most
+  once) and the rest as new batches. Rejected batches are split until the failing operations are isolated; only those
+  are dropped and their text is reported. Queues of a user who lost access are discarded with a notice. This is not
+  offline-first: maps that were never loaded cannot be opened offline, and the whiteboard canvas is unchanged.
+
+## Alternatives
+
+1. **Board kind plus a `mindmaps` context** — chosen (above): sharing, roles, invitations, share links, listings and
+   favourites work unchanged; the mind-map domain is fully separate.
+2. **A separate `MindMap` aggregate with its own permissions and sharing** — the cleanest boundary, but it duplicates
+   roles, invitations, share links, listings and favourites (roughly 30–40 % more work) and two copies to maintain.
+3. **Mind maps as element types on the whiteboard canvas** — rejected: the user wants a separate document, and
+   automatic layout conflicts with free positioning on a canvas.
+
+For concurrency, "sharing with roles, optimistic saves, live co-editing later" was chosen over full live collaboration
+from the start (roughly twice the initial work).
+
+## Consequences
+
+- Existing whiteboards are unaffected (default kind `WHITEBOARD`; covered by an E2E regression test).
+- Two people may edit the same map, but in MM1 they see each other's changes only after a save (the client pulls
+  `changes?afterRevision=` when the committed revision skips ahead) or when the tab becomes visible again. Live
+  co-editing will broadcast the same journal over Socket.IO later, without changing the operation format.
+- COMMENTER acts as VIEWER on mind maps until comments exist (Phase 8.3).
+- Board duplication does not copy mind-map content yet (planned for MM4).
+- IndexedDB and Web Locks are required for the offline queue; without them edits are still saved online, but not kept
+  across tab close.
+- The remaining XMind features (notes, markers, styles, relationships, boundaries, summaries, floating topics, export,
+  focus mode) are delivered in parts MM2–MM4 of Phase 8c.
