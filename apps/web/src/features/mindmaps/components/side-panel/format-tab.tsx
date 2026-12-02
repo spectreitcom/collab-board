@@ -3,6 +3,7 @@ import {
   TOPIC_FONT_SIZE_MAX,
   TOPIC_FONT_SIZE_MIN,
   type TopicShape,
+  type TopicStyle,
 } from '@board/contracts';
 import { contrastRatio, type ResolvedStyle } from '@board/mindmap-engine';
 import { Select } from '@board/ui/components/select';
@@ -139,7 +140,14 @@ function ColorField({
   );
 }
 
-/** Font size as a number field, committed on Enter or blur (one change per edit). */
+/** The font size typed in a draft, clamped to the allowed range (null when it is not a number). */
+function parseFontSize(draft: string): number | null {
+  const size = Math.round(Number(draft));
+  if (!Number.isFinite(size) || draft.trim() === '') return null;
+  return Math.min(TOPIC_FONT_SIZE_MAX, Math.max(TOPIC_FONT_SIZE_MIN, size));
+}
+
+/** Font size as a number field, committed on Enter, blur or unmount (one change per edit). */
 function FontSizeField({
   value,
   disabled,
@@ -156,15 +164,27 @@ function FontSizeField({
     setDraft(String(value));
   }
   const commit = () => {
-    const size = Math.round(Number(draft));
-    if (!Number.isFinite(size) || draft.trim() === '') {
+    const size = parseFontSize(draft);
+    if (size === null) {
       setDraft(String(value));
       return;
     }
-    const clamped = Math.min(TOPIC_FONT_SIZE_MAX, Math.max(TOPIC_FONT_SIZE_MIN, size));
-    setDraft(String(clamped));
-    if (clamped !== value) onChange(clamped);
+    setDraft(String(size));
+    if (size !== value) onChange(size);
   };
+  // A draft still typed when the field goes away (another topic was selected first) is committed to its topics.
+  const pending = useRef({ draft, value, onChange });
+  useEffect(() => {
+    pending.current = { draft, value, onChange };
+  });
+  useEffect(
+    () => () => {
+      const last = pending.current;
+      const size = parseFontSize(last.draft);
+      if (size !== null && size !== last.value) last.onChange(size);
+    },
+    [],
+  );
   return (
     <input
       type="number"
@@ -217,32 +237,40 @@ function ToggleButton({
 /**
  * Format tab (spec "Right panel"): the selected topics' style overrides (shape, colours, font) with Reset style, and
  * the map's layout, theme, branch colouring and line style. Topic changes apply to the whole selection, each as one
- * undo step.
+ * undo step. The topic controls are created again for every selection, so a draft (font size, an open colour picker)
+ * always lands on the topics it was started on.
  */
 export function FormatTab({
   topic,
   style,
+  targets,
+  anyStyled,
   appearance,
   canEdit,
 }: {
   /** The primary selected topic (its values are shown). */
   topic: MindMapTopic | null;
   style: ResolvedStyle | null;
+  /** The selected topics the style controls change. */
+  targets: readonly string[];
+  /** Some selected topic has style overrides (Reset style is enabled). */
+  anyStyled: boolean;
   appearance: MapAppearance;
   canEdit: boolean;
 }) {
+  const setStyle = (changes: TopicStyle) => updateTopicStyle(targets, changes);
   const readOnly = !canEdit;
   const lowContrast = style ? contrastRatio(style.textColor, style.fill) < MIN_CONTRAST : false;
   return (
     <div className="flex flex-col gap-3">
       {topic && style ? (
-        <PanelSection title="Topic style">
+        <PanelSection key={targets.join(' ')} title="Topic style">
           <Field label="Shape">
             <Select
               aria-label="Shape"
               value={style.shape}
               disabled={readOnly}
-              onChange={(event) => updateTopicStyle({ shape: event.target.value as TopicShape })}
+              onChange={(event) => setStyle({ shape: event.target.value as TopicShape })}
               className="h-8 text-xs"
             >
               {SHAPE_OPTIONS.map((option) => (
@@ -257,21 +285,21 @@ export function FormatTab({
             value={style.fill}
             override={topic.style.fill}
             disabled={readOnly}
-            onChange={(fill) => updateTopicStyle({ fill })}
+            onChange={(fill) => setStyle({ fill })}
           />
           <ColorField
             label="Border"
             value={style.borderColor}
             override={topic.style.borderColor}
             disabled={readOnly}
-            onChange={(borderColor) => updateTopicStyle({ borderColor })}
+            onChange={(borderColor) => setStyle({ borderColor })}
           />
           <ColorField
             label="Text colour"
             value={style.textColor}
             override={topic.style.textColor}
             disabled={readOnly}
-            onChange={(textColor) => updateTopicStyle({ textColor })}
+            onChange={(textColor) => setStyle({ textColor })}
           />
           {lowContrast ? (
             <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
@@ -282,7 +310,7 @@ export function FormatTab({
             <FontSizeField
               value={style.fontSize}
               disabled={readOnly}
-              onChange={(fontSize) => updateTopicStyle({ fontSize })}
+              onChange={(fontSize) => setStyle({ fontSize })}
             />
           </Field>
           <div className="flex items-center gap-1">
@@ -290,7 +318,7 @@ export function FormatTab({
               label="Bold"
               pressed={style.bold}
               disabled={readOnly}
-              onClick={() => updateTopicStyle({ bold: !style.bold })}
+              onClick={() => setStyle({ bold: !style.bold })}
             >
               <Bold className="size-4" aria-hidden />
             </ToggleButton>
@@ -298,14 +326,14 @@ export function FormatTab({
               label="Italic"
               pressed={style.italic}
               disabled={readOnly}
-              onClick={() => updateTopicStyle({ italic: !style.italic })}
+              onClick={() => setStyle({ italic: !style.italic })}
             >
               <Italic className="size-4" aria-hidden />
             </ToggleButton>
             <button
               type="button"
-              disabled={readOnly || Object.keys(topic.style).length === 0}
-              onClick={resetTopicStyle}
+              disabled={readOnly || !anyStyled}
+              onClick={() => resetTopicStyle(targets)}
               className="ml-auto rounded-md border px-2 py-1 text-xs disabled:opacity-50"
             >
               Reset style

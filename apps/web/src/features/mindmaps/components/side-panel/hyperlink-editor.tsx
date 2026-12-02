@@ -5,6 +5,9 @@ import { useState } from 'react';
 import { useMindMapStore } from '../../stores/mindmap-store';
 import { PanelPopover } from './panel-popover';
 
+/** Longest hyperlink the API accepts (`WebUrlSchema`). */
+const HYPERLINK_MAX_LENGTH = 2048;
+
 /**
  * The primary topic's hyperlink (http/https only; `example.com` becomes `https://example.com/`). Saving or removing
  * is one undo step; the link icon on the topic opens it in a new tab.
@@ -24,6 +27,11 @@ export function HyperlinkEditor({ topic, onClose }: { topic: MindMapTopic; onClo
     const url = normalizeUserUrl(draft);
     if (!url) {
       setError('Enter a web address (http or https).');
+      return;
+    }
+    // Normalising may lengthen the address (percent-encoding); the API accepts at most this many characters.
+    if (url.length > HYPERLINK_MAX_LENGTH) {
+      setError(`Links can be at most ${HYPERLINK_MAX_LENGTH} characters.`);
       return;
     }
     setHyperlink(url);

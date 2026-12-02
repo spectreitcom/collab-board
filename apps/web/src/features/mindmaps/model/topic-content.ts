@@ -31,6 +31,9 @@ const isMissing = (value: unknown) => value === null || value === undefined;
 /**
  * Value equality of topic fields: objects ignore key order and treat a `null` or missing key alike (a style key of
  * `null` means "use the theme", like an absent one); arrays are order-sensitive.
+ *
+ * Intentional, client-side only: `{ fill: null }` ≈ `{}`, so the editor sends no `UPDATE_TOPIC` for it and the undo
+ * history records no step. Both draw the same; the server keeps whichever form it last stored.
  */
 export function sameValue(a: unknown, b: unknown): boolean {
   if (a === b || (isMissing(a) && isMissing(b))) return true;

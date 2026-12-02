@@ -125,10 +125,15 @@ export function descendantCount(tree: MindMapTree, id: string): number {
 }
 
 /** The topics content edits apply to: the selection (the primary topic last). */
-export function editTargets(): string[] {
-  const { selection, primary } = store();
+export function editTargetsOf(state: {
+  selection: readonly string[];
+  primary: string | null;
+}): string[] {
+  const { selection, primary } = state;
   return primary === null ? [...selection] : [...selection.filter((id) => id !== primary), primary];
 }
+
+export const editTargets = (): string[] => editTargetsOf(store());
 
 /** Changes content of the selected topics as one undo step (refused on read-only maps). */
 export function updateSelectedTopics(
@@ -145,12 +150,19 @@ export const toggleTopicMarker = (id: MarkerId) =>
 export const setTopicPriority = (priority: number) =>
   updateSelectedTopics((topic) => ({ markers: setPriorityMarker(topic.markers, priority) }));
 
-/** Merges style overrides into the selected topics' styles (`null` colours fall back to the theme). */
-export const updateTopicStyle = (changes: TopicStyle) =>
-  updateSelectedTopics((topic) => ({ style: { ...topic.style, ...changes } }));
+/**
+ * Merges style overrides into the styles of `ids` (`null` colours fall back to the theme). The ids are the ones the
+ * edit started on: a draft committed after the selection moved still lands on its own topics.
+ */
+export function updateTopicStyle(ids: readonly string[], changes: TopicStyle): void {
+  if (canEditMap())
+    store().updateTopics(ids, (topic) => ({ style: { ...topic.style, ...changes } }));
+}
 
-/** Drops every style override of the selected topics. */
-export const resetTopicStyle = () => updateSelectedTopics({ style: {} });
+/** Drops every style override of `ids`. */
+export function resetTopicStyle(ids: readonly string[]): void {
+  if (canEditMap()) store().updateTopics(ids, { style: {} });
+}
 
 /** Changes the map settings (layout, theme, branch colouring, line style) as one undo step. */
 export function updateMapSettings(changes: MapSettingsChanges): void {

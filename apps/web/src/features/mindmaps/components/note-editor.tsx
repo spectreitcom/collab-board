@@ -1,11 +1,14 @@
 import { TOPIC_NOTE_MAX_LENGTH } from '@board/contracts';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { NoteView } from './note-view';
 
 export interface NoteEditorProps {
   value: string;
-  /** Called with the new text when it changed: on blur and on Mod+Enter. One call is one undo step. */
+  /**
+   * Called with the new text when it changed: on blur, on Mod+Enter and when the field goes away with an uncommitted
+   * draft (e.g. another topic was selected before the blur). One call is one undo step.
+   */
   onCommit: (value: string) => void;
   readOnly?: boolean;
   /** Focuses the field when it mounts (the note was opened by its icon or shortcut). */
@@ -32,6 +35,19 @@ export function NoteEditor({
     if (readOnly || draft === value) return;
     onCommit(draft);
   };
+
+  // An uncommitted draft is committed when the editor unmounts (the blur may never reach it).
+  const pending = useRef({ draft, value, readOnly, onCommit });
+  useEffect(() => {
+    pending.current = { draft, value, readOnly, onCommit };
+  });
+  useEffect(
+    () => () => {
+      const last = pending.current;
+      if (!last.readOnly && last.draft !== last.value) last.onCommit(last.draft);
+    },
+    [],
+  );
 
   const tabClass = (active: boolean) =>
     `rounded px-2 py-1 text-xs font-medium ${active ? 'bg-accent text-accent-foreground' : 'text-muted-foreground'}`;

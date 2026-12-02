@@ -1,8 +1,10 @@
 import { ASSET_MIME_TYPES, TOPIC_IMAGE_WIDTH_MAX, TOPIC_IMAGE_WIDTH_MIN } from '@board/contracts';
 import { cn } from '@board/ui/lib/utils';
 import { ImagePlus, Link2, Tag, X } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 
+import { editTargetsOf } from '../../model/mindmap-commands';
 import { removeTopicImage, setTopicImageWidth, uploadTopicImage } from '../../model/topic-image';
 import type { MapLayout } from '../../model/use-layout';
 import { DEFAULT_APPEARANCE } from '../../model/use-layout';
@@ -23,6 +25,11 @@ const TABS: readonly { value: SidePanelTab; label: string }[] = [
 const contentButton =
   'flex h-7 items-center gap-1 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50';
 
+function commitImageWidth(topicId: string, draft: string | null): void {
+  if (draft !== null && draft.trim() !== '' && Number.isFinite(Number(draft)))
+    setTopicImageWidth(topicId, Number(draft));
+}
+
 /** Image of the primary topic: upload (replaces it), display width and remove. */
 function ImageControls({ topicId, width }: { topicId: string; width: number | null }) {
   const input = useRef<HTMLInputElement>(null);
@@ -38,10 +45,15 @@ function ImageControls({ topicId, width }: { topicId: string; width: number | nu
     setState({ uploading: false, error });
   };
   const commitWidth = () => {
-    if (draft !== null && draft.trim() !== '' && Number.isFinite(Number(draft)))
-      setTopicImageWidth(topicId, Number(draft));
+    commitImageWidth(topicId, draft);
     setDraft(null);
   };
+  // A width still typed when the controls go away (another topic was selected first) is saved on its topic.
+  const pendingWidth = useRef(draft);
+  useEffect(() => {
+    pendingWidth.current = draft;
+  });
+  useEffect(() => () => commitImageWidth(topicId, pendingWidth.current), [topicId]);
 
   return (
     <div className="flex flex-col gap-1">
@@ -115,6 +127,10 @@ export function SidePanel({ map }: { map: MapLayout | null }) {
   const { setTab, openPopover, closePopover, setOpen } = useSidePanelStore.getState();
   const canEdit = useMindMapStore((s) => s.session?.canEdit ?? false);
   const topic = useMindMapStore((s) => (s.primary ? (s.topics[s.primary] ?? null) : null));
+  const targets = useMindMapStore(useShallow(editTargetsOf));
+  const anyStyled = useMindMapStore((s) =>
+    s.selection.some((id) => Object.keys(s.topics[id]?.style ?? {}).length > 0),
+  );
   const settings = useMindMapStore((s) => s.settings);
   const style = topic ? (map?.styles.get(topic.id) ?? null) : null;
   const appearance = settings
@@ -186,7 +202,14 @@ export function SidePanel({ map }: { map: MapLayout | null }) {
       ) : null}
       <div role="tabpanel" className="flex-1 overflow-y-auto p-3">
         {tab === 'format' ? (
-          <FormatTab topic={topic} style={style} appearance={appearance} canEdit={canEdit} />
+          <FormatTab
+            topic={topic}
+            style={style}
+            targets={targets}
+            anyStyled={anyStyled}
+            appearance={appearance}
+            canEdit={canEdit}
+          />
         ) : tab === 'markers' ? (
           <MarkersTab topic={topic} canEdit={canEdit} />
         ) : (

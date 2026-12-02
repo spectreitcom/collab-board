@@ -9,12 +9,24 @@ type Entry =
 /** One decoded image per asset, shared by every element that shows it. */
 const cache = new Map<string, Entry>();
 const listeners = new Set<() => void>();
-/** Bumped whenever an image finished loading or failed. */
+/** Bumped (at most once per animation frame) after images finished loading or failed. */
 let version = 0;
+const versionListeners = new Set<() => void>();
+let versionFrame: number | null = null;
+
+function bumpVersion(): void {
+  versionFrame = null;
+  version++;
+  versionListeners.forEach((notify) => notify());
+}
 
 function notifyAll(): void {
-  version++;
   listeners.forEach((notify) => notify());
+  // Many images finishing together (a map opening) cause one re-measure, not one each.
+  if (versionFrame !== null) return;
+  if (typeof requestAnimationFrame === 'function')
+    versionFrame = requestAnimationFrame(bumpVersion);
+  else bumpVersion();
 }
 
 function load(assetId: string): Entry {
@@ -58,22 +70,35 @@ export function useAssetImage(
 }
 
 /**
- * Natural size of a loaded asset image; starts loading it otherwise (undefined until it loaded, null when it failed).
- * Browser only.
+ * Natural size of an asset image that finished loading (undefined while unknown or loading, null when it failed).
+ * Never starts loading: pure, so it can run while rendering (see `loadAssetImages`).
  */
 export function assetImageSize(
   assetId: string,
 ): { width: number; height: number } | null | undefined {
-  const entry = load(assetId);
+  const entry = cache.get(assetId);
+  if (!entry || entry.status === 'loading') return undefined;
   if (entry.status === 'error') return null;
-  if (entry.status === 'loading') return undefined;
   return { width: entry.image.naturalWidth, height: entry.image.naturalHeight };
 }
 
-/** A number that changes whenever an asset image finished loading or failed (to re-measure what shows images). */
+/** Starts loading these asset images (browser only; call from an effect). */
+export function loadAssetImages(assetIds: Iterable<string>): void {
+  for (const assetId of assetIds) load(assetId);
+}
+
+function subscribeVersion(notify: () => void) {
+  versionListeners.add(notify);
+  return () => versionListeners.delete(notify);
+}
+
+/**
+ * A number that changes after asset images finished loading or failed (to re-measure what shows images); changes
+ * within one animation frame are batched.
+ */
 export function useAssetImagesVersion(): number {
   return useSyncExternalStore(
-    subscribe,
+    subscribeVersion,
     () => version,
     () => 0,
   );

@@ -307,6 +307,24 @@ describe('MindMapSync', () => {
     expect(sync.unsaved).toBe(false);
   });
 
+  it('undoes an image the server cannot use and says why', async () => {
+    connect();
+    server.rejectAsset = B;
+    store().updateTopics([A], { image: { assetId: B, width: 100 } });
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(store().topics[A]?.image).toBeNull();
+    expect(conflicts).toEqual([
+      {
+        message: "Some changes could not be saved: this image can't be used on this map.",
+        lost: undefined,
+      },
+    ]);
+    expect(useSyncStore.getState().message).toBe(
+      "Some changes could not be saved: this image can't be used on this map.",
+    );
+  });
+
   it('sends the content of a topic added and filled before the add was saved', async () => {
     const { sync } = connect();
     store().applyEdit(addChild(treeOf(store().topics), A, () => uuid(500)));

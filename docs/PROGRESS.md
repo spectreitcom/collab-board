@@ -1138,11 +1138,10 @@ pozostałe układy i motywy.
   (`NoteEditor`/`NoteView`). Etykiety i hiperłącze w popoverach (z panelu lub skrótem), obraz tematu: dodaj/zamień,
   szerokość, usuń.
 - Pasek narzędzi: wybór układu (5 opcji), motyw, przycisk panelu.
-- Skróty: Mod+1…9 priorytet, Mod+0 usuwa (dopasowanie też po `event.code` `DigitN`, np. AZERTY), Mod+Shift+N notatka,
-  Mod+L etykiety, Mod+K hiperłącze — handler wywołuje `preventDefault`, więc Mod+L (pasek adresu) i Mod+K (wyszukiwarka
-  w Firefoksie) nie trafiają do przeglądarki. Nowa sekcja „Content” w oknie skrótów. **Niezweryfikowane w
-  przeglądarkach:** Chrome rezerwuje Ctrl/⌘+Shift+N (okno incognito) i nie przekazuje go stronie; Firefox i Safari
-  mają pod nim własne akcje. Notatkę zawsze otwiera ikona na temacie lub zakładka Notes.
+- Skróty: Mod+1…9 priorytet, Mod+0 usuwa (dopasowanie też po `event.code` `DigitN`, np. AZERTY),
+  **Mod+Shift+Enter** notatka (decyzja kontrolera: Mod+Shift+N rezerwują Chrome/Firefox/Safari), Mod+L etykiety,
+  Mod+K hiperłącze — handler wywołuje `preventDefault`, więc Mod+L (pasek adresu) i Mod+K (wyszukiwarka w Firefoksie)
+  nie trafiają do przeglądarki. Nowa sekcja „Content” w oknie skrótów. Niezweryfikowane ręcznie w przeglądarkach.
 - Odstępstwo (decyzja kontrolera M2): przeniesione do `apps/web/src/lib/assets/` — `asset-upload.ts`
   (`isSupportedImage`, `readImageSize`, `uploadImageAsset`, `uploadErrorMessage`) i `asset-image.ts` (dawne
   `features/canvas/hooks/use-asset-image.ts`, plus `assetImageSize`, `useAssetImagesVersion`); canvas i mapy myśli
@@ -1150,3 +1149,9 @@ pozostałe układy i motywy.
 - Zweryfikowano: `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm test` (web 38 plików / 310 testów),
   `pnpm --filter @board/web build` (edytor jest ładowany leniwie tylko na kliencie — `react-markdown` trafia do chunku
   `mindmap-editor` klienta, build SSR przechodzi).
+- Poprawki po review (runda 1): szkice w panelu (notatka, rozmiar czcionki, kolor, szerokość obrazu) trafiają zawsze do
+  tematów, na których edycję zaczęto — kontrolki tematu są tworzone na nowo dla każdego zaznaczenia, a niezatwierdzony
+  szkic zapisuje się przy odmontowaniu; `Reset style` aktywny, gdy którykolwiek zaznaczony temat ma nadpisania;
+  odrzucony obraz (`ASSET_NOT_USABLE`) daje komunikat „…this image can't be used on this map.”; link dłuższy niż 2048
+  znaków po normalizacji jest odrzucany z komunikatem; obrazy wczytują się z efektu (nie z renderu), a ponowne pomiary po
+  wczytaniu obrazów są łączone w jedną klatkę (`requestAnimationFrame`).

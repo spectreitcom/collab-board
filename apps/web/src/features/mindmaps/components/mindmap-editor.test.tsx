@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import type { MindMapTopic } from '@board/contracts';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -292,5 +293,112 @@ describe('MindMapEditor', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Bold' }).disabled).toBe(true);
     press('l', { code: 'KeyL', ctrlKey: true });
     expect(screen.queryByRole('dialog', { name: 'Labels' })).toBeNull();
+  });
+
+  it('opens the note with Mod + Shift + Enter', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    press('Enter', { ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' })).toBe(
+      document.activeElement,
+    );
+    // Not inserting a parent (that is Mod + Enter).
+    expect(Object.keys(useMindMapStore.getState().topics)).toHaveLength(2);
+  });
+
+  describe('drafts when the selection moves before the field is left', () => {
+    function renderTwo(extra: Partial<MindMapTopic> = {}) {
+      render(
+        <MindMapEditor
+          board={board}
+          user={user}
+          snapshot={snapshot([
+            topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha', ...extra }),
+            topic('b', BOARD, 'a1', { side: 'LEFT', title: 'Beta', ...extra }),
+          ])}
+          viewState={{ collapsed: [] }}
+        />,
+      );
+      act(() => useMindMapStore.getState().select(['a'], 'a'));
+      act(() => useSidePanelStore.getState().setOpen(true));
+    }
+    const topics = () => useMindMapStore.getState().topics;
+
+    it('saves a typed note on the topic it was typed for', () => {
+      renderTwo();
+      fireEvent.click(screen.getByRole('tab', { name: 'Notes' }));
+      fireEvent.change(screen.getByRole('textbox', { name: 'Note' }), {
+        target: { value: 'For A' },
+      });
+      act(() => useMindMapStore.getState().select(['b'], 'b'));
+      expect(topics().a?.note).toBe('For A');
+      expect(topics().b?.note).toBe('');
+    });
+
+    it('saves a typed font size on the topics it was typed for', () => {
+      renderTwo();
+      const field = screen.getByRole('spinbutton', { name: 'Font size' });
+      fireEvent.change(field, { target: { value: '30' } });
+      act(() => useMindMapStore.getState().select(['b'], 'b'));
+      expect(topics().a?.style.fontSize).toBe(30);
+      expect(topics().b?.style).toEqual({});
+      // B's field shows B's size, and leaving it changes nothing.
+      fireEvent.blur(screen.getByRole('spinbutton', { name: 'Font size' }));
+      expect(topics().b?.style).toEqual({});
+    });
+
+    it('saves a typed image width on the topic it was typed for', () => {
+      renderTwo({ image: { assetId: BOARD, width: 100 } });
+      fireEvent.change(screen.getByRole('spinbutton', { name: 'Image width' }), {
+        target: { value: '200' },
+      });
+      act(() => useMindMapStore.getState().select(['b'], 'b'));
+      expect(topics().a?.image?.width).toBe(200);
+      expect(topics().b?.image?.width).toBe(100);
+    });
+  });
+
+  it('enables Reset style when any selected topic has overrides', () => {
+    render(
+      <MindMapEditor
+        board={board}
+        user={user}
+        snapshot={snapshot([
+          topic('a', BOARD, 'a0', { side: 'RIGHT' }),
+          topic('b', BOARD, 'a1', { side: 'LEFT', style: { italic: true } }),
+        ])}
+        viewState={{ collapsed: [] }}
+      />,
+    );
+    act(() => useMindMapStore.getState().select(['b', 'a'], 'a'));
+    act(() => useSidePanelStore.getState().setOpen(true));
+    const reset = screen.getByRole<HTMLButtonElement>('button', { name: 'Reset style' });
+    expect(reset.disabled).toBe(false);
+    fireEvent.click(reset);
+    expect(useMindMapStore.getState().topics.b?.style).toEqual({});
+  });
+
+  it('shows why an image file cannot be uploaded', async () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    act(() => useSidePanelStore.getState().setOpen(true));
+    const file = new File(['plain'], 'notes.txt', { type: 'text/plain' });
+    fireEvent.change(screen.getByLabelText('Image file'), { target: { files: [file] } });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Only PNG, JPEG, WebP and GIF images can be added.',
+    );
+    expect(useMindMapStore.getState().topics.a?.image).toBeNull();
+  });
+
+  it('rejects a hyperlink longer than the API allows after normalising', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    press('k', { code: 'KeyK', ctrlKey: true });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link address' }), {
+      target: { value: `example.com/${'ą'.repeat(400)}` },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByRole('alert').textContent).toBe('Links can be at most 2048 characters.');
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBeNull();
   });
 });

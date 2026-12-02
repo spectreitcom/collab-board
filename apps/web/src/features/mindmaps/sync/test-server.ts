@@ -35,6 +35,8 @@ export class FakeMindMapServer {
   topicLimit = Number.POSITIVE_INFINITY;
   /** A title the server rejects (400 VALIDATION_FAILED). */
   rejectTitle: string | null = null;
+  /** An image asset the server refuses (422 ASSET_NOT_USABLE). */
+  rejectAsset: string | null = null;
   readonly failures: unknown[] = [];
   private readonly done = new Map<string, MindMapOperationResult>();
 
@@ -135,6 +137,20 @@ export class FakeMindMapServer {
             : undefined;
       if (title !== undefined && title === this.rejectTitle)
         throw new ApiError(400, 'VALIDATION_FAILED', 'Invalid title', [], undefined, undefined, {});
+      if (
+        op.type === 'UPDATE_TOPIC' &&
+        this.rejectAsset !== null &&
+        op.payload.changes.image?.assetId === this.rejectAsset
+      )
+        throw new ApiError(
+          422,
+          'VALIDATION_FAILED',
+          'The image is not available on this mind map',
+          [],
+          undefined,
+          'ASSET_NOT_USABLE',
+          {},
+        );
       if (op.type === 'ADD_TOPIC') {
         if (working.has(op.topicId))
           throw new ApiError(409, 'CONFLICT', 'Topic exists', [], undefined, 'TOPIC_EXISTS', {});

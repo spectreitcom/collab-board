@@ -32,6 +32,9 @@ const MAX_BATCH_OPERATIONS = 100;
 
 export const CONFLICT_MESSAGE = 'This map was changed by someone else.';
 export const REJECTED_MESSAGE = 'Some changes could not be saved.';
+/** A topic image the server refused (not a READY asset of this board): the image change was undone. */
+export const IMAGE_REJECTED_MESSAGE =
+  "Some changes could not be saved: this image can't be used on this map.";
 export const ACCESS_LOST_MESSAGE =
   'Unsaved changes to this map could not be saved because you no longer have access.';
 export const PERSIST_FAILED_MESSAGE =
@@ -121,6 +124,8 @@ export class MindMapSync {
   private readonly pieces: PendingBatch[] = [];
   /** Titles of dropped (rejected) changes, reported when the run ends. */
   private readonly rejected: string[] = [];
+  /** A rejected operation was an image the server cannot use (ASSET_NOT_USABLE). */
+  private imageRejected = false;
   private readonly adoption: MindMapAdoption;
   private readonly persister: QueuePersister;
   private revision: string;
@@ -299,9 +304,11 @@ export class MindMapSync {
     this.adoption.settle();
     if (this.rejected.length > 0) {
       const lost = this.rejected.splice(0).filter((title) => title.length > 0);
-      this.notice = { status: 'error', message: REJECTED_MESSAGE };
+      const message = this.imageRejected ? IMAGE_REJECTED_MESSAGE : REJECTED_MESSAGE;
+      this.imageRejected = false;
+      this.notice = { status: 'error', message };
       if (!this.frozen)
-        this.options.onConflict(REJECTED_MESSAGE, lost.length > 0 ? lost.join('\n') : undefined);
+        this.options.onConflict(message, lost.length > 0 ? lost.join('\n') : undefined);
     }
     const notice = this.notice;
     this.notice = null;
@@ -466,7 +473,11 @@ export class MindMapSync {
       (await this.recoverExisting(batch, operation))
     )
       return true;
-    if (operation) this.reject(batch, operation);
+    if (operation) {
+      if (error instanceof ApiError && error.reason === 'ASSET_NOT_USABLE')
+        this.imageRejected = true;
+      this.reject(batch, operation);
+    }
     return true;
   }
 

@@ -87,10 +87,9 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   if (input.altKey) return slash ? { type: 'expandAll' } : null;
   if (isLetter(input, 'z')) return { type: input.shiftKey ? 'redo' : 'undo' };
   if (isLetter(input, 'y') && !input.shiftKey) return { type: 'redo' };
-  if (input.key === 'Enter' && !input.shiftKey) return { type: 'insertParent' };
+  if (input.key === 'Enter') return { type: input.shiftKey ? 'openNote' : 'insertParent' };
   if (slash) return { type: 'toggleCollapse' };
   if (input.shiftKey && isLetter(input, 'o')) return { type: 'toggleView' };
-  if (input.shiftKey && isLetter(input, 'n')) return { type: 'openNote' };
   // Mod + L (address bar) and Mod + K (search bar in Firefox) are kept from the browser by `preventDefault`.
   if (!input.shiftKey && isLetter(input, 'l')) return { type: 'editLabels' };
   if (!input.shiftKey && isLetter(input, 'k')) return { type: 'editHyperlink' };
@@ -192,7 +191,8 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
     items: [
       ['Mod + 1…9', 'Set the priority marker'],
       ['Mod + 0', 'Remove the priority marker'],
-      ['Mod + Shift + N', 'Open the note'],
+      // Not Mod + Shift + N: Chrome keeps it for an incognito window (Firefox and Safari use it too).
+      ['Mod + Shift + Enter', 'Open the note'],
       ['Mod + L', 'Edit labels'],
       ['Mod + K', 'Edit the hyperlink'],
     ],

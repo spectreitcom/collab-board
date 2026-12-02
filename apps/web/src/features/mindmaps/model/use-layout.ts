@@ -15,9 +15,9 @@ import {
   type TopicNode,
   visibleTree,
 } from '@board/mindmap-engine';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 
-import { assetImageSize, useAssetImagesVersion } from '~/lib/assets/asset-image';
+import { assetImageSize, loadAssetImages, useAssetImagesVersion } from '~/lib/assets/asset-image';
 
 import { useMindMapStore } from '../stores/mindmap-store';
 import { descendantCount } from './mindmap-commands';
@@ -184,6 +184,12 @@ export function useMapLayout(): MapLayout | null {
   );
   const lineStyle = useMindMapStore((s) => s.settings?.lineStyle ?? DEFAULT_APPEARANCE.lineStyle);
   const images = useAssetImagesVersion();
+  // Images are loaded outside rendering; the layout measures them again once they arrived.
+  useEffect(() => {
+    loadAssetImages(
+      Object.values(topics).flatMap((topic) => (topic.image ? [topic.image.assetId] : [])),
+    );
+  }, [topics]);
   return useMemo(
     () =>
       rootId

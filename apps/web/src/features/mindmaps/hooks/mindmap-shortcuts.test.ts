@@ -238,10 +238,17 @@ describe('resolveMindMapShortcut', () => {
     });
   });
 
-  it('opens the note, labels and hyperlink with Mod + Shift + N, Mod + L and Mod + K', () => {
+  it('opens the note, labels and hyperlink with Mod + Shift + Enter, Mod + L and Mod + K', () => {
+    expect(resolveMindMapShortcut(key('Enter', { ctrlKey: true, shiftKey: true }))).toEqual({
+      type: 'openNote',
+    });
+    expect(resolveMindMapShortcut(mac('Enter', { metaKey: true, shiftKey: true }))).toEqual({
+      type: 'openNote',
+    });
+    // Mod + Shift + N stays with the browser (incognito / private window).
     expect(
       resolveMindMapShortcut(key('N', { ctrlKey: true, shiftKey: true, code: 'KeyN' })),
-    ).toEqual({ type: 'openNote' });
+    ).toBeNull();
     expect(resolveMindMapShortcut(key('l', { ctrlKey: true, code: 'KeyL' }))).toEqual({
       type: 'editLabels',
     });
@@ -259,7 +266,7 @@ describe('resolveMindMapShortcut', () => {
   it('lists the content shortcuts in the help dialog', () => {
     const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
     expect(keys).toEqual(
-      expect.arrayContaining(['Mod + 1…9', 'Mod + 0', 'Mod + Shift + N', 'Mod + L', 'Mod + K']),
+      expect.arrayContaining(['Mod + 1…9', 'Mod + 0', 'Mod + Shift + Enter', 'Mod + L', 'Mod + K']),
     );
   });
 });
