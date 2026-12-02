@@ -1,0 +1,97 @@
+import { childrenOf, depthOf, parentOf } from './tree.js';
+import type { BoxDirection, MindMapLayoutResult, MindMapTree, TopicBox } from './types.js';
+
+export type NavigationDirection = 'up' | 'down' | 'left' | 'right';
+
+/** The box direction a key points at (`up` is never a growth direction). */
+const GROWTH_OF: Record<NavigationDirection, BoxDirection | null> = {
+  up: null,
+  down: 'DOWN',
+  left: 'LEFT',
+  right: 'RIGHT',
+};
+/** The key that leads from a topic growing in this direction back to its parent. */
+const BACK_KEY: Record<BoxDirection, NavigationDirection> = {
+  RIGHT: 'left',
+  LEFT: 'right',
+  DOWN: 'up',
+};
+
+const centreX = (box: TopicBox) => box.x + box.width / 2;
+const centreY = (box: TopicBox) => box.y + box.height / 2;
+
+/**
+ * Arrow-key navigation that follows the layout. Away from the parent goes to the child (the middle-most one),
+ * towards the parent goes to the parent, and the perpendicular keys go to the nearest topic on that side of the
+ * current one (of the same level). The root's keys lead to its children on that side. Stays on `from` when
+ * there is nowhere to go.
+ */
+export function navigate(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  from: string,
+  dir: NavigationDirection,
+): string {
+  const box = layout.boxes.get(from);
+  if (!box) return from;
+  if (from === tree.rootId) return middleMostChild(tree, layout, from, box, GROWTH_OF[dir]) ?? from;
+  if (GROWTH_OF[dir] === box.side)
+    return middleMostChild(tree, layout, from, box, box.side) ?? from;
+  if (dir === BACK_KEY[box.side]) return parentOf(tree, from) ?? from;
+  return nearestAcross(tree, layout, from, box, dir) ?? from;
+}
+
+/** The child on `side` whose centre is closest to the parent's centre across the growth axis. */
+function middleMostChild(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  parentId: string,
+  parent: TopicBox,
+  side: BoxDirection | null,
+): string | null {
+  if (side === null) return null;
+  const centre = side === 'DOWN' ? centreX(parent) : centreY(parent);
+  let best: string | null = null;
+  let bestDistance = Infinity;
+  for (const id of childrenOf(tree, parentId)) {
+    const child = layout.boxes.get(id);
+    if (!child || child.side !== side) continue;
+    const distance = Math.abs((side === 'DOWN' ? centreX(child) : centreY(child)) - centre);
+    if (distance < bestDistance) {
+      best = id;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+/** Nearest box of the same level and growth side beyond `box` in `dir`; ties go to the one closer across the axis. */
+function nearestAcross(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  from: string,
+  box: TopicBox,
+  dir: NavigationDirection,
+): string | null {
+  const vertical = dir === 'up' || dir === 'down';
+  const along = (b: TopicBox) => (vertical ? centreY(b) : centreX(b));
+  const across = (b: TopicBox) => (vertical ? centreX(b) : centreY(b));
+  const sign = dir === 'down' || dir === 'right' ? 1 : -1;
+  const depth = depthOf(tree, from);
+
+  let best: string | null = null;
+  let bestDelta = Infinity;
+  let bestOffset = Infinity;
+  for (const [id, candidate] of layout.boxes) {
+    if (id === from || candidate.side !== box.side || depthOf(tree, id) !== depth) continue;
+    const delta = (along(candidate) - along(box)) * sign;
+    if (delta <= 0) continue;
+    const offset = Math.abs(across(candidate) - across(box));
+    if (delta < bestDelta || (delta === bestDelta && offset < bestOffset)) {
+      best = id;
+      bestDelta = delta;
+      bestOffset = offset;
+    }
+  }
+  return best;
+}

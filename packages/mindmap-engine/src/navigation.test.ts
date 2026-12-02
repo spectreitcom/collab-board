@@ -1,0 +1,100 @@
+import { describe, expect, it } from 'vitest';
+
+import { layoutMindMap } from './layout/index.js';
+import { navigate } from './navigation.js';
+import { buildTree } from './tree.js';
+import type { MindMapLayoutKind, TopicNode, TopicSide } from './types.js';
+
+function node(
+  id: string,
+  parentId: string | null,
+  orderKey: string,
+  side: TopicSide | null = null,
+) {
+  return { id, parentId, orderKey, side, width: 100, height: 40 } satisfies TopicNode;
+}
+
+// root → A(A1, A2, A3), B(B1), C
+const tree = buildTree(
+  [
+    node('root', null, 'a0'),
+    node('A', 'root', 'a0', 'RIGHT'),
+    node('B', 'root', 'a1', 'LEFT'),
+    node('C', 'root', 'a2', 'RIGHT'),
+    node('A1', 'A', 'a0'),
+    node('A2', 'A', 'a1'),
+    node('A3', 'A', 'a2'),
+    node('B1', 'B', 'a0'),
+  ],
+  'root',
+);
+
+function go(kind: MindMapLayoutKind, from: string, dir: 'up' | 'down' | 'left' | 'right') {
+  return navigate(tree, layoutMindMap(tree, kind), from, dir);
+}
+
+type Row = [from: string, dir: 'up' | 'down' | 'left' | 'right', to: string];
+
+const tables: Record<MindMapLayoutKind, Row[]> = {
+  LOGIC_RIGHT: [
+    ['root', 'right', 'A'], // A and B are equally far from the centre: the earlier one wins
+    ['root', 'left', 'root'],
+    ['root', 'up', 'root'],
+    ['A', 'right', 'A2'], // middle child
+    ['A', 'left', 'root'],
+    ['A', 'down', 'B'],
+    ['A', 'up', 'A'],
+    ['B', 'up', 'A'],
+    ['B', 'down', 'C'],
+    ['C', 'down', 'C'],
+    ['A1', 'down', 'A2'],
+    ['A3', 'down', 'B1'], // same level only: B1 is level 2, next in y order
+    ['A3', 'up', 'A2'],
+    ['A1', 'up', 'A1'],
+    ['A1', 'left', 'A'],
+    ['A1', 'right', 'A1'],
+  ],
+  MAP: [
+    ['root', 'right', 'A'], // A and C on the right; A is nearest to the centre
+    ['root', 'left', 'B'],
+    ['root', 'up', 'root'],
+    ['A', 'down', 'C'],
+    ['C', 'up', 'A'],
+    ['A', 'up', 'A'],
+    ['A', 'left', 'root'],
+    ['A', 'right', 'A2'],
+    ['B', 'left', 'B1'], // left side: left means the child
+    ['B', 'right', 'root'],
+    ['B', 'down', 'B'], // B is alone on the left
+    ['B1', 'right', 'B'],
+    ['A2', 'left', 'A'],
+  ],
+  ORG_DOWN: [
+    ['root', 'down', 'A'], // A and B are equally far from the centre: the earlier one wins
+    ['root', 'left', 'root'],
+    ['A', 'down', 'A2'],
+    ['A', 'up', 'root'],
+    ['A', 'right', 'B'],
+    ['B', 'left', 'A'],
+    ['B', 'right', 'C'],
+    ['C', 'right', 'C'],
+    ['A1', 'right', 'A2'],
+    ['A3', 'right', 'B1'], // no sibling right of A3 at its level: next topic in x order
+    ['A1', 'up', 'A'],
+    ['A1', 'left', 'A1'],
+  ],
+};
+
+describe('navigate', () => {
+  for (const kind of Object.keys(tables) as MindMapLayoutKind[]) {
+    describe(kind, () => {
+      it.each(tables[kind])('%s %s -> %s', (from, dir, to) => {
+        expect(go(kind, from, dir)).toBe(to);
+      });
+    });
+  }
+
+  it('stays put for unknown topics', () => {
+    expect(go('MAP', 'ghost', 'right')).toBe('ghost');
+  });
+});

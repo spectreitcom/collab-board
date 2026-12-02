@@ -15,3 +15,17 @@ export { compareTopicOrder, keyBetween, keysBetween } from './ordering.js';
 export { buildTree, childrenOf, depthOf, isAncestor, parentOf, visibleTree } from './tree.js';
 export { DEFAULT_LAYOUT_OPTIONS, layoutMindMap } from './layout/index.js';
 export { connectorPath } from './layout/connectors.js';
+export type { MoveTarget, TreeEdit, TreeEditAdd, TreeEditMove } from './structure.js';
+export {
+  addChild,
+  addSibling,
+  indent,
+  insertParent,
+  moveAmongSiblings,
+  moveTo,
+  outdent,
+  removeTopicKeepChildren,
+  removeTopics,
+} from './structure.js';
+export type { NavigationDirection } from './navigation.js';
+export { navigate } from './navigation.js';
