@@ -78,7 +78,8 @@ interface BatchState {
   readonly resolutions: TopicResolution[];
   /** Ids returned by a `liveDescendantIds` query: their stored subtrees are already loaded. */
   readonly covered: Set<string>;
-  liveCount: number | null;
+  /** Live topics on the map as the batch sees them (only maintained when the batch adds, deletes or restores). */
+  liveCount: number;
   settingsChanged: boolean;
 }
 
@@ -132,8 +133,7 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
               revision: existing.revision.toString(),
               topics: existing.result.topics,
               settings: existing.result.settings,
-              // Resolutions are not journaled; the topics carry the resolved state.
-              resolutions: [],
+              resolutions: existing.result.resolutions,
               duplicate: true,
             },
             operation: null,
@@ -159,7 +159,11 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
           clientId: batch.clientId,
           type: types.size === 1 ? batch.operations[0]!.type : 'BATCH',
           payload: batch.operations,
-          result: { topics: journalTopics, settings } satisfies MindMapJournalResult,
+          result: {
+            topics: journalTopics,
+            settings,
+            resolutions: state.resolutions,
+          } satisfies MindMapJournalResult,
           createdAt: now,
         });
         return {
@@ -208,12 +212,15 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
       changed: new Map(),
       resolutions: [],
       covered: new Set(),
-      liveCount: null,
+      liveCount: 0,
       settingsChanged: false,
     };
     const storedSettings = toSettingsView(map);
     const targets = operations.flatMap((op) => (op.type === 'UPDATE_MAP' ? [] : [op.topicId]));
     await this.load(state, targets);
+    // Loaded before any effect so that deletions earlier in the batch free room for later adds.
+    if (operations.some((op) => op.type !== 'UPDATE_TOPIC' && op.type !== 'UPDATE_MAP'))
+      state.liveCount = await this.topics.countLive(boardId);
 
     try {
       for (const op of operations) await this.applyOne(state, op);
@@ -237,8 +244,10 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
         return this.add(state, op);
       case 'UPDATE_TOPIC': {
         const topic = this.requireLive(state, op.topicId, op.expectedVersion);
-        if (op.payload.changes.title !== undefined)
-          topic.rename(op.payload.changes.title, actor, now);
+        const { title } = op.payload.changes;
+        // An update that changes nothing is validated but not applied: no version bump, not reported.
+        if (title === undefined || title === topic.title) return;
+        topic.rename(title, actor, now);
         state.changed.set(topic.id, topic);
         return;
       }
@@ -248,14 +257,15 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
         return this.delete(state, op.topicId, op.expectedVersion);
       case 'RESTORE_TOPIC':
         return this.restore(state, op.topicId, op.expectedVersion);
-      case 'UPDATE_MAP':
-        if (op.payload.changes.layout !== undefined) {
-          state.map.changeLayout(op.payload.changes.layout, op.expectedVersion, now);
-        } else if (op.expectedVersion !== state.map.version) {
-          throw new MindMapVersionConflictException();
-        }
+      case 'UPDATE_MAP': {
+        if (op.expectedVersion !== state.map.version) throw new MindMapVersionConflictException();
+        const { layout } = op.payload.changes;
+        // Same rule as UPDATE_TOPIC: an unchanged value bumps no version and reports no settings.
+        if (layout === undefined || layout === state.map.layout) return;
+        state.map.changeLayout(layout, op.expectedVersion, now);
         state.settingsChanged = true;
         return;
+      }
     }
   }
 
@@ -266,7 +276,7 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
     const { topicId, payload } = op;
     if (state.working.has(topicId) || (await this.topics.existsElsewhere(topicId, state.boardId)))
       throw new TopicAlreadyExistsException();
-    await this.reserveLiveTopic(state);
+    this.reserveLiveTopic(state);
     if (payload.parentId === null) throw new TopicParentRequiredException(topicId);
     const parent = await this.resolveParent(state, topicId, payload.parentId);
     const topic = Topic.create({
@@ -368,11 +378,12 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
     if (!topic) throw new MissingTopicSignal(topicId);
     topic.requireVersion(expectedVersion);
     if (topic.deletedAt === null) throw new TopicNotDeletedException(topic.id);
-    await this.reserveLiveTopic(state);
+    this.reserveLiveTopic(state);
     topic.undelete(state.actor, state.now);
     state.changed.set(topic.id, topic);
     if (topic.parentId === null) return;
     const chain = await this.chainOf(state, topic.parentId);
+    this.assertChainHead(chain, topic.parentId);
     const parent = TopicTree.resolveParent(topic.parentId, chain);
     if (!parent.reattached) return;
     state.resolutions.push({ topicId: topic.id, kind: 'REATTACHED', parentId: parent.parentId });
@@ -452,15 +463,14 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
   }
 
   /** Counts a topic becoming live (add or restore) against the per-map limit. */
-  private async reserveLiveTopic(state: BatchState): Promise<void> {
-    state.liveCount ??= await this.topics.countLive(state.boardId);
+  private reserveLiveTopic(state: BatchState): void {
     if (state.liveCount + 1 > MAX_TOPICS_PER_MAP)
       throw new TopicLimitExceededException(MAX_TOPICS_PER_MAP);
     state.liveCount += 1;
   }
 
   private adjustLiveCount(state: BatchState, delta: number): void {
-    if (state.liveCount !== null) state.liveCount += delta;
+    state.liveCount += delta;
   }
 
   /** Adds topics of this map (deleted included) to the working set; never replaces in-batch states. */

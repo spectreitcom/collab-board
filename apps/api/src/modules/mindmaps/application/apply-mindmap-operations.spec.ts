@@ -1,4 +1,8 @@
-import type { MindMapOperation, MindMapOperationResult } from '@board/contracts';
+import {
+  MAX_OPERATIONS_PAGE,
+  type MindMapOperation,
+  type MindMapOperationResult,
+} from '@board/contracts';
 import type { EventBus } from '@nestjs/cqrs';
 
 import type {
@@ -34,7 +38,8 @@ import {
   SaveMindMapViewStateHandler,
 } from './view-state';
 import { MindMapConflictException } from './views';
-import type { MindMapViewStateStore } from './ports';
+import type { MindMapReadModel, MindMapViewStateStore } from './ports';
+import { GetMindMapChangesHandler, GetMindMapChangesQuery } from './queries';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
 const WHITEBOARD = '2b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
@@ -326,7 +331,7 @@ describe('ApplyMindMapOperationsHandler', () => {
   });
 
   it('stale UPDATE_TOPIC rejects the batch with conflict carrying current topic', async () => {
-    const { apply, topics, maps, journal } = setup();
+    const { apply, topics, maps, journal, published } = setup();
     const a = id();
     topics.seed({ id: a, parentId: BOARD, title: 'Server', version: 3 });
     const fresh = id();
@@ -342,6 +347,7 @@ describe('ApplyMindMapOperationsHandler', () => {
     expect(topics.rows.has(fresh)).toBe(false);
     expect(maps.props.revision).toBe(0n);
     expect(journal.entries).toHaveLength(0);
+    expect(published).toHaveLength(0);
   });
 
   it('reports a missing topic as a conflict with null state', async () => {
@@ -461,6 +467,69 @@ describe('ApplyMindMapOperationsHandler', () => {
     );
   });
 
+  it('duplicate replay of a batch with MOVE_REJECTED returns the stored resolutions', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    const c = id();
+    topics.seed({ id: a, parentId: BOARD });
+    topics.seed({ id: c, parentId: a });
+    const operationId = id();
+    const first = await apply(alice, [move(a, 1, c)], operationId);
+    expect(first.resolutions).toEqual([{ topicId: a, kind: 'MOVE_REJECTED', parentId: BOARD }]);
+    const replay = await apply(alice, [move(a, 1, c)], operationId);
+    expect(replay).toEqual({ ...first, duplicate: true });
+  });
+
+  it('re-attaches ADD under a topic deleted earlier in the same batch', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD });
+    const c = id();
+    const result = await apply(alice, [del(a, 1), add(c, a)]);
+    expect(result.resolutions).toEqual([{ topicId: c, kind: 'REATTACHED', parentId: BOARD }]);
+    expect(topics.rows.get(c)).toMatchObject({ parentId: BOARD, deletedAt: null });
+  });
+
+  it('rejects RESTORE whose parent is not on this map', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: id(), deletedAt: NOW, version: 2 });
+    await expect(apply(alice, [restore(a, 2)])).rejects.toMatchObject({
+      reason: 'TOPIC_NOT_FOUND',
+    });
+  });
+
+  it('an update that changes nothing bumps no version and reports nothing', async () => {
+    const { apply, topics, maps } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD, title: 'Same' });
+    const result = await apply(alice, [
+      rename(a, 1, 'Same'),
+      { type: 'UPDATE_MAP', expectedVersion: 1, payload: { changes: { layout: 'MAP' } } },
+    ]);
+    expect(result).toMatchObject({ topics: [], settings: null, revision: '1' });
+    expect(topics.rows.get(a)?.version).toBe(1);
+    expect(maps.props.version).toBe(1);
+  });
+
+  it('a deletion earlier in the batch frees room for an add at the limit', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD });
+    for (let i = 2; i < 10_000; i++) topics.seed({ id: id(), parentId: BOARD });
+    const fresh = id();
+    await apply(alice, [del(a, 1), add(fresh, BOARD)]);
+    expect(topics.rows.get(fresh)?.deletedAt).toBeNull();
+  });
+
+  it('RESTORE counts toward the topic limit', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD, deletedAt: NOW, version: 2 });
+    for (let i = 1; i < 10_000; i++) topics.seed({ id: id(), parentId: BOARD });
+    await expect(apply(alice, [restore(a, 2)])).rejects.toThrow(TopicLimitExceededException);
+  });
+
   it('10 001st live topic is rejected', async () => {
     const { apply, topics } = setup();
     for (let i = 1; i < 10_000; i++) topics.seed({ id: id(), parentId: BOARD });
@@ -482,5 +551,50 @@ describe('mind map view state', () => {
     expect(await getView.execute(new GetMindMapViewStateQuery(alice, BOARD))).toEqual({
       collapsed: [],
     });
+  });
+});
+
+describe('GetMindMapChangesHandler', () => {
+  it('clamps the limit and reports hasMore', async () => {
+    const requested: number[] = [];
+    const readModel: MindMapReadModel = {
+      snapshot: () => Promise.reject(new Error('unused')),
+      changes: (_boardId, _after, limit) => {
+        requested.push(limit);
+        const operations = Array.from({ length: Math.min(limit, 3) }, (_, i) => ({
+          operationId: id(),
+          revision: String(i + 1),
+          actorId: alice,
+          clientId: 'client-1',
+          operations: [],
+          topics: [],
+          settings: null,
+          createdAt: NOW.toISOString(),
+        }));
+        return Promise.resolve({ revision: 3n, operations });
+      },
+    };
+    const directory: BoardDirectory = {
+      access: (boardId) =>
+        Promise.resolve({
+          boardId,
+          workspaceId: 'ws',
+          kind: 'MIND_MAP',
+          canView: true,
+          canEdit: false,
+          canComment: false,
+        }),
+      describe: () => Promise.resolve(null),
+    };
+    const handler = new GetMindMapChangesHandler(new MindMapAccess(directory), readModel);
+
+    const page = await handler.execute(new GetMindMapChangesQuery(alice, BOARD, 0n, 2));
+    expect(page).toMatchObject({ boardId: BOARD, revision: '3', hasMore: true });
+    expect(page.operations).toHaveLength(2);
+    const all = await handler.execute(new GetMindMapChangesQuery(alice, BOARD, 0n, 0));
+    expect(all).toMatchObject({ hasMore: true });
+    expect(all.operations).toHaveLength(1);
+    await handler.execute(new GetMindMapChangesQuery(alice, BOARD, 0n, 1_000_000));
+    expect(requested).toEqual([3, 2, MAX_OPERATIONS_PAGE + 1]);
   });
 });

@@ -40,10 +40,21 @@ export type JournalTopic = Omit<TopicProps, 'createdAt' | 'updatedAt' | 'deleted
   deletedAt: string | null;
 };
 
-/** The `result` of a journal entry: every changed topic (soft-deleted included) and the settings if they changed. */
+/** A server adjustment of a topic: re-attached to another parent, or a move rejected (it would create a cycle). */
+export interface JournalResolution {
+  topicId: string;
+  kind: 'REATTACHED' | 'MOVE_REJECTED';
+  parentId: string | null;
+}
+
+/**
+ * The `result` of a journal entry: every changed topic (soft-deleted included), the settings if they changed, and the
+ * resolutions (returned again when the batch is replayed with the same `operationId`).
+ */
 export interface MindMapJournalResult {
   topics: JournalTopic[];
   settings: { layout: MindMapLayoutName; version: number } | null;
+  resolutions: JournalResolution[];
 }
 
 /** A committed operation batch; same shape as the canvas `JournalEntry`. */

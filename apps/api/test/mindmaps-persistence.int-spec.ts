@@ -161,6 +161,7 @@ describe('Mind map persistence (PostgreSQL)', () => {
         },
       ],
       settings: { layout: 'LOGIC_RIGHT' as const, version: 2 },
+      resolutions: [{ topicId: added.id, kind: 'REATTACHED' as const, parentId: board.id }],
     };
     await tx.run(async () => {
       const map = await maps.lock(board.id, new Date());
