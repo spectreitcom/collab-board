@@ -1071,12 +1071,30 @@ Znane ograniczenia (widoczne dla użytkownika):
 - Edycja tytułu tematu po lewej stronie mapy rozszerza pole w prawo.
 - Zmiana uprawnień w trakcie otwartej sesji nie przełącza edytora w tryb tylko do odczytu (dopiero po ponownym
   otwarciu); wygasła sesja (401) jest ponawiana bez końca z komunikatem „Connection problem”.
-- Porzucona własna operacja może cofnąć nowszą lokalną edycję tego samego tematu; zapis kolejki przy `pagehide` jest
-  asynchroniczny (best effort, zwykle zapisana już wcześniej po 100 ms).
+- Porzucona własna operacja cofa nowszą lokalną edycję tego samego tematu (jej tytuł trafia do tekstu do skopiowania);
+  zapis kolejki przy `pagehide` jest asynchroniczny (best effort, zwykle zapisana już wcześniej po 100 ms).
 - Brak współedycji na żywo: dwie osoby widzą swoje zmiany dopiero po zapisie lub powrocie do karty.
-- Na układach klawiatury innych niż łacińskie ⌘/Ctrl + Z może nie działać jako cofnięcie.
 - Wydajność: zapis paczki 200 operacji robi wiele zapytań (sprawdzanie przodków per operacja) — do optymalizacji przy
   dużych mapach.
+
+Poprawki po końcowym review całej gałęzi:
+
+- Krytyczne (R8): klucz główny `mind_map_topics` to `(board_id, id)` (migracja
+  `20261202161855_mindmap_topics_board_scoped_ids`, wygenerowana na tymczasowej bazie). Wcześniej inny użytkownik mógł
+  dodać na swojej mapie temat o id cudzej tablicy i zająć wiersz jej korzenia (leniwy insert `ON CONFLICT DO NOTHING`)
+  — cudza mapa zostawała bez korzenia. Id tematów są unikalne tylko w obrębie tablicy (`existsElsewhere` usunięte;
+  ADD nadal odrzuca id istniejące na tej mapie, także usunięte), `lock()` rzuca błąd wewnętrzny, gdy korzenia brak.
+- Szybki powrót do mapy: nowy edytor po zwolnieniu kolejek przez poprzedni najpierw pobiera zmiany (`sync.pull()`),
+  potem adoptuje kolejki — bez nieaktualnej treści i konfliktu przy następnej edycji.
+- 403 bez powodu dotyczącego tablicy (CSRF / Origin) nie cofa pracy: paczka zostaje i jest ponawiana (status
+  `error`); tylko `BOARD_PERMISSION_DENIED` itd. cofa / porzuca zmiany.
+- Błąd zapisu IndexedDB: stały komunikat „Offline protection unavailable…” do zamknięcia edytora (zamiast statusu
+  nadpisywanego przez kolejny zapis).
+- Mod + Z / Y / Shift + O dopasowywane także po `event.code` na układach nie-łacińskich (znak łaciński ma
+  pierwszeństwo — Dvorak, AZERTY); obcinanie tytułu nie dzieli par surogatów.
+- Weryfikacja: format:check, lint, typecheck, build OK; `pnpm test` (API 237, web 262, mindmap-engine 143,
+  canvas-engine 97, contracts 66, api-client 15, utils 6, ui 5); integracyjne 92/92; `mindmap` E2E na stacku
+  `mm-e2e` `--repeat-each=2` 12/12.
 
 **Następny krok:** MM2 — treść tematów (notatki, markery, etykiety, hiperłącza, obrazy, style), wyszukiwanie,
 pozostałe układy i motywy.
