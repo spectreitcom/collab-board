@@ -15,7 +15,7 @@
 | Sharing             | Supporting     | Board permissions, invitations, share links | `modules/sharing`       | 8     | Planned                  |
 | Comments            | Supporting     | Threads, replies, mentions                  | `modules/comments`      | 8     | Planned                  |
 | Notifications       | Supporting     | User notifications                          | `modules/notifications` | 8     | Planned                  |
-| Assets              | Supporting     | Uploaded files (S3)                         | `modules/assets`        | 9     | Planned                  |
+| Assets              | Supporting     | Uploaded files (S3), link previews          | `modules/assets`        | 4b/9  | Partial (images)         |
 | Templates           | Supporting     | Reusable board templates                    | `modules/templates`     | 9     | Planned                  |
 | History             | Supporting     | Operation history, snapshots                | `modules/history`       | 10    | Planned                  |
 | Export              | Supporting     | PNG / JSON export                           | `modules/export`        | 10    | Planned                  |
@@ -145,8 +145,29 @@ The backend Canvas module arrives in Phase 5. Phase 4 defines the element contra
 (`canvas/elements.ts`), used by the editor's local model and later by the API:
 
 - Common properties from spec 10.3; `rotation` in degrees `[0, 360)` around the top-left corner.
-- Discriminated union by `type` for the editable types: `STICKY_NOTE` (text, colours, font, alignment), `TEXT`, and
-  shapes `RECTANGLE` / `ELLIPSE` / `DIAMOND` / `TRIANGLE` (fill, stroke, border style and radius, text). Other types
-  from spec 10.1 join the union with their phases.
+- Discriminated union by `type` for the editable types: `STICKY_NOTE` (text, colours, font, alignment), `TEXT`,
+  shapes `RECTANGLE` / `ELLIPSE` / `DIAMOND` / `TRIANGLE` (fill, stroke, border style and radius, text), and since
+  Phase 4b `IMAGE` (asset id, original size, alt text), `LINK` (URL, title, description, site, preview asset, optional
+  video embed `{ provider, videoId }`), `FREEHAND` (local points ≤ 5 000, colour, width, tension, `pen`/`highlighter`)
+  and `CONNECTOR` (source/target ends — attached element + anchor, or a free point — straight routing, style,
+  arrowheads). Lines, arrows, frames and groups join with their phases.
+- Connector rules: never attached to itself or to another connector; the box is the bounding box of its ends, kept in
+  sync with the connected elements; deleting an element deletes its connectors (cascade policy, spec 10.13);
+  duplicating elements remaps connectors between duplicated elements to the copies.
 - Rules from spec 10.13 enforced by the schema: finite coordinates within ±1,000,000, positive sizes with type-specific
   minimums (`ELEMENT_MIN_SIZE`), opacity in `[0, 1]`, alphanumeric order keys, properties validated per type.
+
+### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
+
+**Aggregate:** `Asset` — `workspaceId`, `boardId`, `uploadedBy`, `storageKey` (from ids), sanitized `originalFileName`,
+`mimeType`, `size`, `width`, `height`, `checksum`, `status` (`PENDING` → `READY`). Behaviour: `request` (type and size
+rules), `complete(inspection)` (detected type must equal the declared one; ≤ 10 000 px per side, ≤ 50 MP),
+`createVerified` (server-fetched preview pictures), `isAbandoned` (pending > 1 h).
+
+**Rules:** PNG, JPEG, WebP, GIF only; ≤ 10 MB; workspace quota (pending uploads count); access follows the asset's board
+(`BoardDirectory`): view to download, edit to upload or delete; assets are never served through another workspace.
+
+**Commands:** `RequestAssetUpload`, `CompleteAssetUpload`, `DeleteAsset`, `CleanupAbandonedUploads`,
+`CreateLinkPreview`. **Queries:** `GetAsset`, `GetAssetDownloadUrl`.
+
+**Deferred (Phase 9 / with persistence):** `GetWorkspaceAssets`, cleanup of unreferenced assets, SVG/PDF.

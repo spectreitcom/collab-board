@@ -63,4 +63,34 @@ export class AppConfig {
   get outboxPollIntervalMs(): number {
     return this.config.get('OUTBOX_POLL_INTERVAL_MS', { infer: true });
   }
+
+  get storage(): {
+    internalEndpoint: string;
+    publicEndpoint: string;
+    accessKey: string;
+    secretKey: string;
+    bucket: string;
+    region: string;
+  } {
+    return {
+      internalEndpoint: this.config.get('S3_INTERNAL_ENDPOINT', { infer: true }),
+      publicEndpoint: this.config.get('S3_PUBLIC_ENDPOINT', { infer: true }),
+      accessKey: this.config.get('S3_ACCESS_KEY', { infer: true }),
+      secretKey: this.config.get('S3_SECRET_KEY', { infer: true }),
+      bucket: this.config.get('S3_BUCKET', { infer: true }),
+      region: this.config.get('S3_REGION', { infer: true }),
+    };
+  }
+
+  get assetWorkspaceQuotaBytes(): number {
+    return this.config.get('ASSET_WORKSPACE_QUOTA_MB', { infer: true }) * 1024 * 1024;
+  }
+
+  get assetCleanupIntervalMs(): number {
+    return this.config.get('ASSET_CLEANUP_INTERVAL_MS', { infer: true });
+  }
+
+  get linkPreviewAllowPrivateNetworks(): boolean {
+    return this.config.get('LINK_PREVIEW_ALLOW_PRIVATE_NETWORKS', { infer: true });
+  }
 }

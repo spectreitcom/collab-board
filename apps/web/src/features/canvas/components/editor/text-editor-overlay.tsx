@@ -3,7 +3,7 @@ import { type Viewport, worldToScreen } from '@board/canvas-engine';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { commitText } from '../../model/editor-commands';
-import { FONT_STACKS, TEXT_PADDING } from '../../model/element-model';
+import { FONT_STACKS, TEXT_PADDING, type TextElementType } from '../../model/element-model';
 import { editingElementId, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
 
 /** Accessible HTML textarea positioned over the element being edited (spec section 24). */
@@ -11,11 +11,17 @@ export function TextEditorOverlay() {
   const editingId = useToolStore((s) => editingElementId(s.interaction));
   const element = useCanvasStore((s) => (editingId ? s.elements[editingId] : undefined));
   const viewport = useViewportStore((s) => s.viewport);
-  if (!element) return null;
+  if (!element || !isTextElement(element)) return null;
   return <TextEditor key={element.id} element={element} viewport={viewport} />;
 }
 
-function textStyle(element: CanvasElement): {
+type TextElement = Extract<CanvasElement, { type: TextElementType }>;
+
+function isTextElement(element: CanvasElement): element is TextElement {
+  return element.type in TEXT_PADDING;
+}
+
+function textStyle(element: TextElement): {
   color: string;
   background: string;
   fontSize: number;
@@ -59,7 +65,7 @@ function textStyle(element: CanvasElement): {
   }
 }
 
-function TextEditor({ element, viewport }: { element: CanvasElement; viewport: Viewport }) {
+function TextEditor({ element, viewport }: { element: TextElement; viewport: Viewport }) {
   const [value, setValue] = useState(element.properties.text);
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);

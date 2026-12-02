@@ -9,11 +9,16 @@ import {
 } from '../stores';
 import { TOOLS, type ToolContext } from '../tools';
 import {
+  addConnector,
   addElement,
+  addFreehand,
+  attachableElementAt,
   cancel,
   commitText,
   deleteSelection,
   duplicateSelection,
+  eraseStrokesAt,
+  moveConnectorEnd,
   nudgeSelection,
   orderedElements,
   reorderSelection,
@@ -222,5 +227,177 @@ describe('text editing', () => {
     setSelectionLocked(true);
     startTextEditing(note.id);
     expect(useToolStore.getState().interaction.mode).toBe('IDLE');
+  });
+});
+
+describe('connectors', () => {
+  beforeEach(() => start());
+
+  const free = (x: number, y: number) => ({ elementId: null, anchor: 'auto' as const, x, y });
+  const attached = (elementId: string) => ({ elementId, anchor: 'auto' as const, x: 0, y: 0 });
+
+  function connect() {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    const b = addElement('RECTANGLE', { x: 300, y: 0, width: 100, height: 50 })!;
+    const connector = addConnector(attached(a.id), attached(b.id))!;
+    return { a, b, connector };
+  }
+
+  const props = (id: string) => {
+    const element = useCanvasStore.getState().elements[id]!;
+    if (element.type !== 'CONNECTOR') throw new Error('expected a connector');
+    return element;
+  };
+
+  it('attaches to facing sides and follows moved elements', () => {
+    const { b, connector } = connect();
+    expect(props(connector.id).properties).toMatchObject({
+      source: { x: 100, y: 25 },
+      target: { x: 300, y: 25 },
+    });
+    expect(props(connector.id)).toMatchObject({ x: 100, y: 25, width: 200, height: 1 });
+    // Moved down-right: the closest side midpoints are now A's right side and B's left side.
+    useCanvasStore.getState().update({ [b.id]: { x: 300, y: 300 } });
+    expect(props(connector.id).properties).toMatchObject({
+      source: { x: 100, y: 25 },
+      target: { x: 300, y: 325 },
+    });
+    // Directly below: bottom to top.
+    useCanvasStore.getState().update({ [b.id]: { x: 0, y: 300 } });
+    expect(props(connector.id).properties).toMatchObject({
+      source: { x: 50, y: 50 },
+      target: { x: 50, y: 300 },
+    });
+  });
+
+  it('never connects an element to itself', () => {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    expect(addConnector(attached(a.id), attached(a.id))).toBeNull();
+  });
+
+  it('deletes connectors together with a connected element (cascade policy)', () => {
+    const { a, connector } = connect();
+    useSelectionStore.getState().select([a.id]);
+    deleteSelection();
+    expect(useCanvasStore.getState().elements[connector.id]).toBeUndefined();
+  });
+
+  it('remaps duplicated connectors to the duplicated elements', () => {
+    const { a, b, connector } = connect();
+    useSelectionStore.getState().select([a.id, b.id, connector.id]);
+    duplicateSelection();
+    const copies = useSelectionStore.getState().selectedIds;
+    const copy = props(
+      copies.find((id) => useCanvasStore.getState().elements[id]!.type === 'CONNECTOR')!,
+    );
+    expect(copy.properties.source.elementId).not.toBe(a.id);
+    expect(copies).toContain(copy.properties.source.elementId);
+    expect(copies).toContain(copy.properties.target.elementId);
+  });
+
+  it('re-attaches or frees an end when its handle is dropped', () => {
+    const { connector } = connect();
+    const c = addElement('ELLIPSE', { x: 0, y: 300, width: 100, height: 100 })!;
+    moveConnectorEnd(connector.id, 'target', { x: 50, y: 350 });
+    expect(props(connector.id).properties.target.elementId).toBe(c.id);
+    moveConnectorEnd(connector.id, 'target', { x: 900, y: 900 });
+    expect(props(connector.id).properties.target).toMatchObject({
+      elementId: null,
+      x: 900,
+      y: 900,
+    });
+  });
+
+  it('finds attachable elements under a point, skipping connectors', () => {
+    const { a, connector } = connect();
+    expect(attachableElementAt({ x: 50, y: 25 })).toBe(a.id);
+    expect(attachableElementAt({ x: 200, y: 25 })).toBeNull();
+    expect(attachableElementAt({ x: 50, y: 25 }, a.id)).toBeNull();
+    expect(connector).toBeTruthy();
+  });
+
+  it('connector tool: drag from one element to another', () => {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    const b = addElement('RECTANGLE', { x: 300, y: 0, width: 100, height: 50 })!;
+    setTool('connector');
+    TOOLS.connector.onPointerDown(at(50, 25));
+    TOOLS.connector.onPointerMove(at(320, 20));
+    expect(useToolStore.getState().interaction).toMatchObject({
+      mode: 'CONNECTING_ELEMENTS',
+      targetId: b.id,
+    });
+    TOOLS.connector.onPointerUp(at(320, 20));
+    const created = orderedElements().find((e) => e.type === 'CONNECTOR');
+    if (created?.type !== 'CONNECTOR') throw new Error('expected a connector');
+    expect(created.properties.source.elementId).toBe(a.id);
+    expect(created.properties.target.elementId).toBe(b.id);
+    expect(useToolStore.getState().activeTool).toBe('select');
+  });
+
+  it('connector tool: a click on empty canvas creates nothing', () => {
+    TOOLS.connector.onPointerDown(at(500, 500));
+    TOOLS.connector.onPointerUp(at(502, 500));
+    expect(orderedElements()).toHaveLength(0);
+    expect(free(0, 0).elementId).toBeNull();
+  });
+});
+
+describe('pen, highlighter and eraser', () => {
+  beforeEach(() => start());
+
+  it('pen tool records a simplified stroke and stays active', () => {
+    setTool('pen');
+    TOOLS.pen.onPointerDown(at(0, 0));
+    for (let x = 1; x <= 100; x++) TOOLS.pen.onPointerMove(at(x, 0));
+    TOOLS.pen.onPointerUp(at(100, 0));
+    const [stroke] = orderedElements();
+    if (stroke?.type !== 'FREEHAND') throw new Error('expected a stroke');
+    // A straight line simplifies to its two ends.
+    expect(stroke.properties.points).toHaveLength(4);
+    expect(useToolStore.getState().activeTool).toBe('pen');
+    expect(useSelectionStore.getState().selectedIds).toEqual([]);
+  });
+
+  it('scales stroke points with the element size', () => {
+    const stroke = addFreehand(
+      [
+        { x: 0, y: 0 },
+        { x: 100, y: 100 },
+      ],
+      'pen',
+    )!;
+    useCanvasStore.getState().update({ [stroke.id]: { width: stroke.width * 2 } });
+    const updated = useCanvasStore.getState().elements[stroke.id]!;
+    if (updated.type !== 'FREEHAND' || stroke.type !== 'FREEHAND')
+      throw new Error('expected strokes');
+    expect(updated.properties.points[2]).toBeCloseTo(stroke.properties.points[2]! * 2);
+    expect(updated.properties.points[3]).toBeCloseTo(stroke.properties.points[3]!);
+  });
+
+  it('eraser removes strokes it touches, but not other elements or locked strokes', () => {
+    const stroke = addFreehand(
+      [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+      ],
+      'pen',
+    )!;
+    const locked = addFreehand(
+      [
+        { x: 0, y: 50 },
+        { x: 100, y: 50 },
+      ],
+      'pen',
+    )!;
+    useCanvasStore.getState().update({ [locked.id]: { locked: true } });
+    const note = addElement('STICKY_NOTE', { x: 0, y: -20, width: 100, height: 100 })!;
+    eraseStrokesAt({ x: 50, y: 30 }, 5);
+    expect(useCanvasStore.getState().elements[stroke.id]).toBeDefined();
+    eraseStrokesAt({ x: 50, y: 4 }, 5);
+    eraseStrokesAt({ x: 50, y: 52 }, 5);
+    const ids = orderedElements().map((e) => e.id);
+    expect(ids).not.toContain(stroke.id);
+    expect(ids).toContain(locked.id);
+    expect(ids).toContain(note.id);
   });
 });

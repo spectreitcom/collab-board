@@ -2,6 +2,7 @@ import { AUTH_COOKIES, CSRF_HEADER } from '@board/contracts';
 import {
   AUTH_PATHS,
   createAuthApi,
+  createAssetsApi,
   createBoardsApi,
   createHttpClient,
   createUsersApi,
@@ -61,3 +62,4 @@ export const authApi = createAuthApi(apiClient);
 export const usersApi = createUsersApi(apiClient);
 export const workspacesApi = createWorkspacesApi(apiClient);
 export const boardsApi = createBoardsApi(apiClient);
+export const assetsApi = createAssetsApi(apiClient);

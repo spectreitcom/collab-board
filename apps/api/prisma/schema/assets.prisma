@@ -1,0 +1,36 @@
+// Assets bounded context (spec section 14). Owned by apps/api/src/modules/assets. File contents live in object storage.
+
+enum AssetStatus {
+  PENDING
+  READY
+
+  @@map("asset_status")
+}
+
+model Asset {
+  id               String      @id @db.Uuid
+  /// References workspaces.id / boards.id / users.id (other contexts) — no cross-context foreign keys.
+  workspaceId      String      @map("workspace_id") @db.Uuid
+  boardId          String      @map("board_id") @db.Uuid
+  uploadedBy       String      @map("uploaded_by") @db.Uuid
+  /// Object key in the bucket; derived from ids only (never from the file name).
+  storageKey       String      @unique @map("storage_key") @db.VarChar(255)
+  originalFileName String      @map("original_file_name") @db.VarChar(255)
+  mimeType         String      @map("mime_type") @db.VarChar(64)
+  /// Declared size while PENDING, verified size once READY.
+  size             Int
+  width            Int?
+  height           Int?
+  /// SHA-256 (hex) of the verified content.
+  checksum         String?     @db.Char(64)
+  status           AssetStatus
+  createdAt        DateTime    @map("created_at") @db.Timestamptz(3)
+  completedAt      DateTime?   @map("completed_at") @db.Timestamptz(3)
+
+  /// Workspace quota.
+  @@index([workspaceId, status])
+  /// Cleanup of abandoned uploads.
+  @@index([status, createdAt])
+  @@index([boardId])
+  @@map("assets")
+}

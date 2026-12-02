@@ -4,3 +4,4 @@ export * from './commands';
 export * from './queries';
 export * from './views';
 export { DeleteBoardsOfDeletedWorkspace } from './workspace-deleted.handler';
+export * from './board-directory';

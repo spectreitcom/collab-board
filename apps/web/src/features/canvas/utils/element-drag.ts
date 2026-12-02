@@ -1,6 +1,7 @@
 import type { Point } from '@board/canvas-engine';
 import type { KonvaEventObject } from 'konva/lib/Node';
 
+import { connectorGeometry, isAttachedTo } from '../model/connectors';
 import { updateElements } from '../model/editor-commands';
 import {
   type ElementPatch,
@@ -39,9 +40,20 @@ export function onElementDragMove(event: KonvaEventObject<DragEvent>, id: string
   if (!origins || !start || !stage || event.target !== event.currentTarget) return;
   const dx = event.target.x() - start.x;
   const dy = event.target.y() - start.y;
+  const live = new Map<string, Point>();
   for (const [otherId, origin] of origins) {
-    if (otherId === id) continue;
-    stage.findOne(`#${otherId}`)?.position({ x: origin.x + dx, y: origin.y + dy });
+    const position = { x: origin.x + dx, y: origin.y + dy };
+    live.set(otherId, position);
+    if (otherId !== id) stage.findOne(`#${otherId}`)?.position(position);
+  }
+  // Connectors follow the dragged elements immediately (spec 10.6); the store catches up on drag end.
+  const { elements } = useCanvasStore.getState();
+  const moving = new Set(live.keys());
+  for (const element of Object.values(elements)) {
+    if (element.type !== 'CONNECTOR' || !isAttachedTo(element, moving)) continue;
+    const { start, end } = connectorGeometry(element, elements, live);
+    const arrow = stage.findOne(`#${element.id}`);
+    arrow?.setAttr('points', [start.x, start.y, end.x, end.y]);
   }
 }
 

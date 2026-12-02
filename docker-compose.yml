@@ -20,6 +20,15 @@ x-api-env: &api-env
   RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-300}
   AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-10}
   OUTBOX_POLL_INTERVAL_MS: ${OUTBOX_POLL_INTERVAL_MS:-1000}
+  # Object storage (ADR-013). The public endpoint must be the Nginx /storage/ route of WEB_URL.
+  S3_INTERNAL_ENDPOINT: http://minio:9000
+  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost/storage}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-board-minio}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-board-minio-secret}
+  S3_BUCKET: ${S3_BUCKET:-board-assets}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  ASSET_WORKSPACE_QUOTA_MB: ${ASSET_WORKSPACE_QUOTA_MB:-1024}
+  ASSET_CLEANUP_INTERVAL_MS: ${ASSET_CLEANUP_INTERVAL_MS:-600000}
 
 services:
   postgres:

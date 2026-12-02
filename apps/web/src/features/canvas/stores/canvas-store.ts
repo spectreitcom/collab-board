@@ -1,13 +1,9 @@
-import type {
-  CanvasElement,
-  ShapeProperties,
-  StickyNoteProperties,
-  TextProperties,
-} from '@board/contracts';
-import { sortByOrder } from '@board/canvas-engine';
+import type { CanvasElement, ElementProperties } from '@board/contracts';
+import { scaleFlatPoints, sortByOrder } from '@board/canvas-engine';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
+import { connectorGeometry, isAttachedTo } from '../model/connectors';
 import { normalizeBox } from '../model/element-model';
 
 export interface EditorSession {
@@ -27,7 +23,7 @@ export interface ElementPatch {
   locked?: boolean;
   visible?: boolean;
   /** Keys that do not exist on the element's properties are ignored. */
-  properties?: Partial<StickyNoteProperties> | Partial<TextProperties> | Partial<ShapeProperties>;
+  properties?: Partial<ElementProperties>;
 }
 
 interface CanvasState {
@@ -47,6 +43,26 @@ interface CanvasState {
 
 function orderOf(elements: Record<string, CanvasElement>): string[] {
   return sortByOrder(Object.values(elements)).map((e) => e.id);
+}
+
+/**
+ * Keeps connector geometry in sync: connectors attached to `changed` elements (or changed themselves) get their end
+ * positions and bounding box recomputed.
+ */
+function syncConnectors(
+  elements: Record<string, CanvasElement>,
+  changed: ReadonlySet<string>,
+): void {
+  for (const element of Object.values(elements)) {
+    if (element.type !== 'CONNECTOR') continue;
+    if (!changed.has(element.id) && !isAttachedTo(element, changed)) continue;
+    const { start, end, bounds } = connectorGeometry(element, elements);
+    element.properties.source.x = start.x;
+    element.properties.source.y = start.y;
+    element.properties.target.x = end.x;
+    element.properties.target.y = end.y;
+    Object.assign(element, bounds);
+  }
 }
 
 /**
@@ -74,6 +90,7 @@ export const useCanvasStore = create<CanvasState>()(
     add: (elements) =>
       set((state) => {
         for (const element of elements) state.elements[element.id] = element;
+        syncConnectors(state.elements, new Set(elements.map((e) => e.id)));
         state.order = orderOf(state.elements);
       }),
 
@@ -84,6 +101,7 @@ export const useCanvasStore = create<CanvasState>()(
           const element = state.elements[id];
           if (!element) continue;
           const { properties, ...fields } = patch;
+          const previous = { width: element.width, height: element.height };
           const box = normalizeBox(element.type, {
             x: fields.x ?? element.x,
             y: fields.y ?? element.y,
@@ -102,14 +120,33 @@ export const useCanvasStore = create<CanvasState>()(
               if (key in target && value !== undefined) target[key] = value;
             }
           }
+          // Strokes scale with their box (resize handles, size fields).
+          if (
+            element.type === 'FREEHAND' &&
+            !(properties && 'points' in properties) &&
+            (box.width !== previous.width || box.height !== previous.height)
+          ) {
+            element.properties.points = scaleFlatPoints(
+              element.properties.points,
+              box.width / previous.width,
+              box.height / previous.height,
+            );
+          }
           element.updatedAt = now;
           if (state.session) element.updatedBy = state.session.userId;
         }
+        syncConnectors(state.elements, new Set(Object.keys(patches)));
       }),
 
+    /** Deleting an element also deletes its connectors (explicit cascade policy, spec 10.13). */
     remove: (ids) =>
       set((state) => {
-        for (const id of ids) delete state.elements[id];
+        const removed = new Set(ids);
+        for (const element of Object.values(state.elements)) {
+          if (element.type === 'CONNECTOR' && isAttachedTo(element, removed))
+            removed.add(element.id);
+        }
+        for (const id of removed) delete state.elements[id];
         state.order = orderOf(state.elements);
       }),
 

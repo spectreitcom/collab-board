@@ -154,6 +154,22 @@ po wypchnięciu repozytorium na GitHub (brak remote'a); workflow przeszedł `act
 **Akceptacja:** płynna edycja (~60 FPS przy kilkuset elementach) na stanie lokalnym; testy geometrii zielone.
 **Status (2026-12-01): ukończona** — 60 FPS przy 512 elementach na obrazach produkcyjnych (patrz `PROGRESS.md`).
 
+### Faza 4b – Media, rysowanie i połączenia (sekcje 10.1, 10.6–10.8, 14, 24) — dodana 2026-12-01 na prośbę użytkownika
+
+Zakres przeniesiony przed Fazę 5 z Faz 7 (konektory, rysowanie odręczne) i 9 (assety, element Image). Decyzje użytkownika:
+upload do MinIO od razu; „zakreślanie” = pióro + zakreślacz (+ gumka); wideo YouTube/Vimeo/Loom + karty linków z
+podglądem pobieranym przez API.
+
+- [x] Moduł Assets (API): presigned POST, weryfikacja treści/typu/wymiarów, presigned GET przez `/storage/`, quota, sprzątanie porzuconych uploadów. ADR-013.
+- [x] Podglądy linków (API): oEmbed dla wideo, Open Graph dla stron, ochrona SSRF, cache w Redis, obraz podglądu jako asset.
+- [x] Elementy `IMAGE`, `LINK` (karta + wideo w miejscu), `FREEHAND` (pióro, zakreślacz), `CONNECTOR` (proste, z grotami) w kontraktach i edytorze.
+- [x] Wklejanie (obrazy, adresy), przeciągnij-i-upuść, wybór pliku, okno „Link or video”, gumka, uchwyty końców połączeń.
+- [x] Testy: unit (engine, kontrakty, domena, SSRF, parser, komendy edytora), integracja z MinIO, Playwright (5 scenariuszy).
+
+**Akceptacja:** wklejony obraz trafia do MinIO i wyświetla się z presigned URL; wideo odtwarza się na tablicy;
+pociągnięcia i połączenia działają (połączenia podążają za elementami); testy zielone na obrazach produkcyjnych.
+**Status (2026-12-01): ukończona** — szczegóły w `PROGRESS.md`.
+
 ### Faza 5 – Persystencja canvas (sekcje 10, 19)
 
 - [ ] Agregat `CanvasElement` + VO (Geometry, Color, OrderKey…), reguły biznesowe.
@@ -189,7 +205,7 @@ Spec umieszcza undo/redo i eksport PNG w fazach 7 i 10, ale wymaga ich w MVP. Wy
 
 ### Faza 7 – Zaawansowany edytor
 
-Konektory, rysowanie odręczne, grupowanie, ramki, kopiuj/wklej, duplikowanie, wyrównanie, snapping, minimapa, pełne skróty, panel właściwości, floating toolbar.
+Grupowanie, ramki, kopiuj/wklej, wyrównanie, snapping, minimapa, pełne skróty, floating toolbar, konektory łamane/krzywe. (Proste konektory, rysowanie odręczne, duplikowanie i panel właściwości — zrobione w Fazach 4/4b.)
 
 ### Faza 8 – Udostępnianie i komentarze (sekcje 12, 13, 17)
 
@@ -197,7 +213,7 @@ Zaproszenia do tablic, role tablicowe, share linki, wątki komentarzy, odpowiedz
 
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
-MinIO (presigned upload), walidacja typów/rozmiarów, element Image, szablony + galeria, tworzenie tablic z szablonu, miniatury tablic. ADR-013.
+Szablony + galeria, tworzenie tablic z szablonu, miniatury tablic, lista assetów workspace'u, sprzątanie nieużywanych assetów, SVG/PDF. (MinIO z presigned URL, walidacja i element Image — zrobione w Fazie 4b, ADR-013.)
 
 ### Faza 10 – Historia i eksport (sekcje 15, 18)
 

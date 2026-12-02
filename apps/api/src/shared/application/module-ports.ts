@@ -37,3 +37,16 @@ export interface SecureTokens {
   generate(): { token: string; hash: string };
   hash(token: string): string;
 }
+
+export interface BoardAccessSummary {
+  boardId: string;
+  workspaceId: string;
+  canView: boolean;
+  canEdit: boolean;
+}
+
+/** Implemented by the Boards module (BoardAccessPolicy). Returns null when the caller cannot see the board. */
+export const BOARD_DIRECTORY = Symbol('BoardDirectory');
+export interface BoardDirectory {
+  access(boardId: string, userId: string): Promise<BoardAccessSummary | null>;
+}

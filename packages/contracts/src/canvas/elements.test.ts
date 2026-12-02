@@ -87,3 +87,115 @@ describe('canvas element contracts', () => {
     expect(ok({ ...note, orderKey: '' })).toBe(false);
   });
 });
+
+describe('media, drawing and connector elements', () => {
+  const base = {
+    id: note.id,
+    boardId: note.boardId,
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 50,
+    rotation: 0,
+    orderKey: 'a1',
+    opacity: 1,
+    locked: false,
+    visible: true,
+    parentId: null,
+    version: 1,
+    createdBy: note.createdBy,
+    updatedBy: note.createdBy,
+    createdAt: note.createdAt,
+    updatedAt: note.updatedAt,
+    deletedAt: null,
+  };
+  const OTHER = '1c2d3e4f-5a6b-4c7d-8e9f-0a1b2c3d4e5f';
+
+  it('accepts images and link cards with a validated video embed', () => {
+    expect(
+      ok({
+        ...base,
+        type: 'IMAGE',
+        properties: {
+          assetId: OTHER,
+          originalWidth: 800,
+          originalHeight: 400,
+          alt: '',
+          crop: null,
+        },
+      }),
+    ).toBe(true);
+    const link = {
+      ...base,
+      type: 'LINK',
+      width: 320,
+      height: 200,
+      properties: {
+        url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+        title: 'Video',
+        description: '',
+        siteName: 'YouTube',
+        imageAssetId: null,
+        embed: { provider: 'youtube', videoId: 'dQw4w9WgXcQ' },
+      },
+    };
+    expect(ok(link)).toBe(true);
+    expect(ok({ ...link, properties: { ...link.properties, url: 'javascript:alert(1)' } })).toBe(
+      false,
+    );
+    expect(
+      ok({
+        ...link,
+        properties: { ...link.properties, embed: { provider: 'youtube', videoId: '<x>' } },
+      }),
+    ).toBe(false);
+  });
+
+  it('limits freehand points and requires pairs', () => {
+    const stroke = {
+      ...base,
+      type: 'FREEHAND',
+      properties: {
+        points: [0, 0, 10, 10],
+        strokeColor: '#111827',
+        strokeWidth: 3,
+        tension: 0.4,
+        tool: 'pen',
+      },
+    };
+    expect(ok(stroke)).toBe(true);
+    expect(ok({ ...stroke, properties: { ...stroke.properties, points: [0, 0, 1] } })).toBe(false);
+    expect(
+      ok({ ...stroke, properties: { ...stroke.properties, points: new Array(10_002).fill(1) } }),
+    ).toBe(false);
+  });
+
+  it('does not let a connector connect an element to itself', () => {
+    const end = (elementId: string | null) => ({ elementId, anchor: 'auto', x: 0, y: 0 });
+    const connector = {
+      ...base,
+      type: 'CONNECTOR',
+      properties: {
+        source: end(note.id),
+        target: end(OTHER),
+        routing: 'straight',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        strokeStyle: 'solid',
+        startArrowhead: 'none',
+        endArrowhead: 'arrow',
+        points: [],
+      },
+    };
+    expect(ok(connector)).toBe(true);
+    expect(
+      ok({ ...connector, properties: { ...connector.properties, target: end(note.id) } }),
+    ).toBe(false);
+    expect(
+      ok({
+        ...connector,
+        properties: { ...connector.properties, source: end(null), target: end(null) },
+      }),
+    ).toBe(true);
+  });
+});

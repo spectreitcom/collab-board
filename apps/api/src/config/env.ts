@@ -19,7 +19,7 @@ const booleanString = z.enum(['true', 'false']).transform((value) => value === '
 
 /**
  * Environment variables read by the API. Validated once at startup; the process refuses to boot
- * on invalid configuration. Variables for later phases (S3) are added with the features that use them.
+ * on invalid configuration. Variables for later phases are added with the features that use them.
  */
 export const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -39,6 +39,26 @@ export const EnvSchema = z.object({
   AUTH_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().min(1).default(10),
   /** Outbox polling interval; 0 disables the background processor. */
   OUTBOX_POLL_INTERVAL_MS: z.coerce.number().int().min(0).default(1000),
+  /** Object storage as seen from the API (Docker network). */
+  S3_INTERNAL_ENDPOINT: z.url({ protocol: /^https?$/ }).default('http://minio:9000'),
+  /**
+   * Base URL browsers use for presigned uploads and downloads. Nginx proxies it to S3_INTERNAL_ENDPOINT and keeps the
+   * signed Host header (ADR-013).
+   */
+  S3_PUBLIC_ENDPOINT: z.url({ protocol: /^https?$/ }).default('http://localhost/storage'),
+  S3_ACCESS_KEY: z.string().min(3),
+  S3_SECRET_KEY: z.string().min(8),
+  S3_BUCKET: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/)
+    .default('board-assets'),
+  S3_REGION: z.string().min(1).default('us-east-1'),
+  /** Upload quota per workspace (spec section 14). */
+  ASSET_WORKSPACE_QUOTA_MB: z.coerce.number().int().min(1).default(1024),
+  /** How often abandoned uploads are removed; 0 disables the job in this instance. */
+  ASSET_CLEANUP_INTERVAL_MS: z.coerce.number().int().min(0).default(600_000),
+  /** Link previews never fetch private or loopback addresses unless this is set (integration tests only). */
+  LINK_PREVIEW_ALLOW_PRIVATE_NETWORKS: booleanString.default(false),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

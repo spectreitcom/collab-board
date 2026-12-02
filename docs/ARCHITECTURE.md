@@ -90,6 +90,9 @@ queries (`@nestjs/cqrs`, ADR-004). Reliable cross-module events use a transactio
   lazily inside `ClientOnly` (Konva never runs during SSR); `/boards/$boardId/settings` holds board metadata. Zustand
   stores per concern, tools with an interaction state machine, editor commands as the single write path. Phase 4 keeps
   the content in memory only — persistence arrives in Phase 5.
+- Media on the canvas (Phase 4b): images are uploaded with presigned POSTs to MinIO and served through `/storage/`
+  presigned URLs on the same origin (ADR-013); link cards get server-side previews; supported videos (YouTube, Vimeo,
+  Loom) play in a sandboxed iframe overlay; pen, highlighter, eraser and connectors are canvas elements.
 
 ## Infrastructure
 

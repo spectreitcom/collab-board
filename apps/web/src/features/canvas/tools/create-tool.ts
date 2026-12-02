@@ -1,8 +1,7 @@
-import type { EditableElementType } from '@board/contracts';
 import { type Point, rectFromPoints } from '@board/canvas-engine';
 
 import { addElement } from '../model/editor-commands';
-import { DEFAULT_SIZE } from '../model/element-model';
+import { type BoxElementType, DEFAULT_SIZE } from '../model/element-model';
 import { IDLE, type ToolId, useToolStore, useViewportStore } from '../stores';
 import type { CanvasTool } from './types';
 
@@ -22,7 +21,7 @@ function drawnRect(origin: Point, current: Point, square: boolean) {
  * Click places an element with its default size centred on the pointer; dragging draws it. Afterwards the select
  * tool is active again and text-first elements open the text editor.
  */
-export function createTool(id: ToolId, elementType: EditableElementType): CanvasTool {
+export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool {
   return {
     id,
     cursor: 'crosshair',

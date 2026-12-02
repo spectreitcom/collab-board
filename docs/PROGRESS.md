@@ -441,3 +441,74 @@ typ, krycie 0–1, obrót [0, 360), klucze alfanumeryczne).
 
 **Następny krok:** Faza 5 — persystencja canvas (agregat `CanvasElement`, `BoardOperation`, `ApplyBoardOperations`,
 snapshot, autosave).
+
+## Faza 4b – Media, rysowanie i połączenia — ukończona (2026-12-01)
+
+Gałąź `feat/canvas-media`. Zakres dodany na prośbę użytkownika przed Fazą 5 (z Faz 7 i 9). Decyzje: upload do MinIO od
+razu; „zakreślanie” = pióro + zakreślacz (+ gumka); wideo YouTube/Vimeo/Loom odtwarzane na tablicy + karty linków z
+podglądem pobieranym przez API.
+
+**Backend — moduł `assets` (ADR-013):**
+
+- Agregat `Asset` (`PENDING` → `READY`): tylko PNG/JPEG/WebP/GIF, ≤ 10 MB, weryfikacja zapisanych bajtów (wykryty typ =
+  deklarowany, ≤ 10 000 px na bok, ≤ 50 MP, SHA-256), klucz z identyfikatorów, sanityzacja nazwy pliku.
+- Presigned POST (polityka: klucz, `Content-Type`, rozmiar), `complete`, presigned GET przez `/storage/` (stabilny przez
+  godzinę), usuwanie, quota per workspace (`ASSET_WORKSPACE_QUOTA_MB`), sprzątanie porzuconych uploadów
+  (`ASSET_CLEANUP_INTERVAL_MS`). Uprawnienia przez nowy port `BoardDirectory` (moduł Boards).
+- Nginx: `/storage/` przekazuje `Host: minio:9000` (host podpisu), `nosniff` i CSP `sandbox` dla plików.
+- Podglądy linków: oEmbed (wideo), Open Graph (strony), cache Redis 24 h, obraz podglądu zapisywany jako asset.
+  Klient HTTP z ochroną SSRF (tylko publiczne adresy, przypięty adres połączenia, ponowna weryfikacja przekierowań,
+  limity czasu/rozmiaru/dekompresji).
+- Migracja `20261201181017_assets`; nowe zmienne w `env.ts`, Compose (prod wymaga `S3_PUBLIC_ENDPOINT` i kluczy S3),
+  `.env.example`, `turbo.json`. Zależności (przypięte): `@aws-sdk/client-s3`, `s3-presigned-post`, `s3-request-presigner`
+  3.1183.0, `image-size` 2.3.0.
+
+**Kontrakty i engine:** elementy `IMAGE`, `LINK` (z `embed: { provider, videoId }` — URL iframe zawsze wyliczany),
+`FREEHAND` (≤ 5 000 punktów), `CONNECTOR` (końce przypięte lub wolne, proste, groty); `parseVideoEmbed`,
+`normalizeUserUrl`, schematy assetów i podglądów; `canvas-engine`: upraszczanie RDP, odległość od łamanej, skalowanie
+punktów, punkty zaczepienia na bokach obróconych elementów, automatyczny wybór boków połączenia.
+
+**Frontend:**
+
+- Obrazy: przycisk „Image”, wklejanie (Ctrl/⌘ + V), przeciągnij-i-upuść; status uploadu i błędy; tekst alternatywny;
+  resize z zachowaniem proporcji. Obrazy ładowane z tego samego origin (canvas nie jest „skażony”).
+- Linki: wklejenie adresu lub okno „Link or video”; karta od razu, podgląd dociągany; wideo odtwarzane w miejscu
+  (iframe z allowlisty, `sandbox`, YouTube przez `youtube-nocookie.com`), podwójne kliknięcie lub „Play video”; Escape
+  zamyka.
+- Pióro (P), zakreślacz (M, tryb `multiply`), gumka (E, usuwa całe pociągnięcia).
+- Połączenia (L): przeciągnięcie od elementu do elementu (lub w puste miejsce), podgląd z podświetleniem celu; końce
+  podążają za elementami także w trakcie przeciągania; uchwyty końców do przepinania; styl linii, grubość, groty;
+  usunięcie elementu usuwa jego połączenia (polityka kaskadowa); duplikacja przemapowuje połączenia na kopie.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                           | Wynik                                                                                                               |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6)       | OK                                                                                                                  |
+| `pnpm test --force`                                                   | OK — API 150, web 63, canvas-engine 69, contracts 40, api-client 12, ui 5, utils 6                                  |
+| `pnpm test:integration` (Testcontainers z MinIO)                      | OK — 49 (assets 8: upload, presigned GET, uprawnienia, podmiana treści, polityka, quota, sprzątanie, podgląd linku) |
+| Playwright smoke (build produkcyjny web)                              | OK — 5                                                                                                              |
+| Playwright full-stack, dev (dwa przebiegi)                            | OK — 24/24 (w tym 5 nowych: obrazy, odrzucenie, linki/wideo, pióro/gumka, połączenia)                               |
+| Playwright full-stack, obrazy produkcyjne (`board-ci`, port 8080), ×2 | OK — 24/24                                                                                                          |
+| Wydajność, 512 elementów (prod / dev)                                 | 60/60/60 FPS / 60/58/59 FPS (pan/zoom/drag)                                                                         |
+| Wizualnie (zrzuty z Playwright)                                       | obraz, karta wideo z miniaturą i odtwarzanie, karta linku z podglądem, pióro, zakreślacz, połączenia                |
+
+**Znalezione i naprawione w trakcie:**
+
+- Test polityki uploadu zakładał, że liczy się typ części z plikiem; S3 POST bierze `Content-Type` z pola formularza —
+  test sprawdza teraz podmianę tego pola (403).
+- Przycisk zamknięcia wideo zasłaniał ikonę ustawień YouTube → poza ramką; panel właściwości wychodził poza szerokość
+  przy długim URL → `min-w-0`.
+- Jest bez `--experimental-vm-modules` nie ładuje ESM z `@board/contracts` — testy uruchamiane skryptami pakietu.
+
+**Odstępstwa / uwagi:**
+
+- Zakres przeniesiony z Faz 7 i 9 (zapisane w planie jako Faza 4b).
+- Skróty spoza tabeli spec 25: M (zakreślacz), E (gumka); L otwiera konektor (brak osobnego narzędzia linii).
+- Dopóki treść tablicy nie jest zapisywana (Faza 5), assety zostają w MinIO, a elementy nie — sprzątanie nieużywanych
+  assetów razem z persystencją.
+- Walidacja treści czyta nagłówki obrazu (typ, wymiary), bez pełnego dekodowania.
+- Podglądy linków wymagają dostępu API do internetu; bez niego karty mają tylko adres (testy E2E są na to odporne).
+- Nginx i API muszą zgadzać się co do wewnętrznego hosta MinIO (`minio:9000`).
+
+**Uwaga operacyjna:** `board-ci` uruchomiony na porcie 8080 do testów na obrazach produkcyjnych i ponownie zatrzymany.

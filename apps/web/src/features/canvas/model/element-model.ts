@@ -1,15 +1,29 @@
 import {
   type CanvasElement,
+  type ConnectorElement,
+  type ConnectorEndpoint,
   COORDINATE_LIMIT,
   ELEMENT_MAX_SIZE,
   ELEMENT_MIN_SIZE,
   type EditableElementType,
   type FontFamily,
+  type FreehandTool,
+  type LinkPreview,
+  type ShapeElementType,
   type ShapeProperties,
   type StickyNoteProperties,
   type TextProperties,
+  VIDEO_PROVIDER_NAME,
 } from '@board/contracts';
-import { type Box, type HitShape, normalizeRotation, type Rect } from '@board/canvas-engine';
+import {
+  type Box,
+  type HitShape,
+  normalizeRotation,
+  type Point,
+  pointsBounds,
+  pointsToFlat,
+  type Rect,
+} from '@board/canvas-engine';
 
 export interface ElementContext {
   boardId: string;
@@ -19,7 +33,12 @@ export interface ElementContext {
   id?: string;
 }
 
-export const DEFAULT_SIZE: Record<EditableElementType, { width: number; height: number }> = {
+/** Element types placed as a box with default properties (sticky notes, text and shapes). */
+export type BoxElementType = 'STICKY_NOTE' | 'TEXT' | ShapeElementType;
+/** Element types with editable text. */
+export type TextElementType = BoxElementType;
+
+export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: number }> = {
   STICKY_NOTE: { width: 200, height: 200 },
   TEXT: { width: 240, height: 48 },
   RECTANGLE: { width: 160, height: 120 },
@@ -27,6 +46,11 @@ export const DEFAULT_SIZE: Record<EditableElementType, { width: number; height: 
   DIAMOND: { width: 160, height: 120 },
   TRIANGLE: { width: 160, height: 140 },
 };
+
+/** Link cards: compact without a picture, taller with a 16:9 thumbnail. */
+export const LINK_CARD = { width: 320, plainHeight: 96, mediaHeight: 268 } as const;
+/** Longest side of a newly inserted image, in world units. */
+export const IMAGE_INSERT_MAX_SIDE = 480;
 
 export const STICKY_COLORS = [
   '#fde68a',
@@ -39,6 +63,20 @@ export const STICKY_COLORS = [
 ] as const;
 export const SHAPE_FILLS = ['transparent', '#ffffff', ...STICKY_COLORS.slice(0, 6)] as const;
 export const TEXT_COLORS = ['#111827', '#dc2626', '#2563eb', '#16a34a', '#9333ea'] as const;
+export const PEN_COLORS = [
+  '#111827',
+  '#dc2626',
+  '#2563eb',
+  '#16a34a',
+  '#9333ea',
+  '#ea580c',
+] as const;
+export const HIGHLIGHTER_COLORS = ['#facc15', '#4ade80', '#f472b6', '#60a5fa', '#fb923c'] as const;
+
+export const PEN_STYLE: Record<FreehandTool, { color: string; width: number; opacity: number }> = {
+  pen: { color: PEN_COLORS[0], width: 3, opacity: 1 },
+  highlighter: { color: HIGHLIGHTER_COLORS[0], width: 20, opacity: 0.45 },
+};
 
 export const FONT_STACKS: Record<FontFamily, string> = {
   SANS: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
@@ -47,7 +85,7 @@ export const FONT_STACKS: Record<FontFamily, string> = {
 };
 
 /** Inner text padding (world units), shared by the canvas renderer and the HTML text editor. */
-export const TEXT_PADDING: Record<EditableElementType, number> = {
+export const TEXT_PADDING: Record<TextElementType, number> = {
   STICKY_NOTE: 12,
   TEXT: 4,
   RECTANGLE: 8,
@@ -63,6 +101,10 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   ELLIPSE: 'Ellipse',
   DIAMOND: 'Diamond',
   TRIANGLE: 'Triangle',
+  IMAGE: 'Image',
+  LINK: 'Link',
+  FREEHAND: 'Drawing',
+  CONNECTOR: 'Connector',
 };
 
 const STICKY_DEFAULTS: StickyNoteProperties = {
@@ -95,18 +137,27 @@ const SHAPE_DEFAULTS: ShapeProperties = {
   textAlign: 'center',
 };
 
-/** A new element of `type` occupying `rect` (world coordinates), with the type's defaults. */
-export function createElement(
-  type: EditableElementType,
-  rect: Rect,
-  context: ElementContext,
-): CanvasElement {
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
+/** Keeps geometry inside the contract's limits: finite, clamped coordinates, type minimum sizes, [0, 360) rotation. */
+export function normalizeBox(type: EditableElementType, box: Box): Box {
+  const min = ELEMENT_MIN_SIZE[type];
+  const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
+  return {
+    x: clamp(finite(box.x, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
+    y: clamp(finite(box.y, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
+    width: clamp(finite(box.width, min.width), min.width, ELEMENT_MAX_SIZE),
+    height: clamp(finite(box.height, min.height), min.height, ELEMENT_MAX_SIZE),
+    rotation: normalizeRotation(finite(box.rotation, 0)),
+  };
+}
+
+function baseFields(type: EditableElementType, rect: Rect, context: ElementContext) {
   const timestamp = context.now.toISOString();
-  const box = normalizeBox(type, { ...rect, rotation: 0 });
-  const base = {
+  return {
     id: context.id ?? crypto.randomUUID(),
     boardId: context.boardId,
-    ...box,
+    ...normalizeBox(type, { ...rect, rotation: 0 }),
     orderKey: context.orderKey,
     opacity: 1,
     locked: false,
@@ -119,6 +170,15 @@ export function createElement(
     updatedAt: timestamp,
     deletedAt: null,
   };
+}
+
+/** A new sticky note, text box or shape occupying `rect` (world coordinates), with the type's defaults. */
+export function createElement(
+  type: BoxElementType,
+  rect: Rect,
+  context: ElementContext,
+): CanvasElement {
+  const base = baseFields(type, rect, context);
   switch (type) {
     case 'STICKY_NOTE':
       return { ...base, type, properties: { ...STICKY_DEFAULTS } };
@@ -133,18 +193,117 @@ export function createElement(
   }
 }
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+/** Size of an inserted image: its natural size, scaled down to `IMAGE_INSERT_MAX_SIDE`. */
+export function imageInsertSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(1, IMAGE_INSERT_MAX_SIDE / Math.max(width, height));
+  return { width: width * scale, height: height * scale };
+}
 
-/** Keeps geometry inside the contract's limits: finite, clamped coordinates, type minimum sizes, [0, 360) rotation. */
-export function normalizeBox(type: EditableElementType, box: Box): Box {
-  const min = ELEMENT_MIN_SIZE[type];
-  const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
+export function createImageElement(
+  centre: Point,
+  image: { assetId: string; width: number; height: number; alt: string },
+  context: ElementContext,
+): CanvasElement {
+  const size = imageInsertSize(image.width, image.height);
+  const rect = { x: centre.x - size.width / 2, y: centre.y - size.height / 2, ...size };
   return {
-    x: clamp(finite(box.x, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
-    y: clamp(finite(box.y, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
-    width: clamp(finite(box.width, min.width), min.width, ELEMENT_MAX_SIZE),
-    height: clamp(finite(box.height, min.height), min.height, ELEMENT_MAX_SIZE),
-    rotation: normalizeRotation(finite(box.rotation, 0)),
+    ...baseFields('IMAGE', rect, context),
+    type: 'IMAGE',
+    properties: {
+      assetId: image.assetId,
+      originalWidth: image.width,
+      originalHeight: image.height,
+      alt: image.alt.slice(0, 500),
+      crop: null,
+    },
+  };
+}
+
+export function linkCardHeight(preview: Pick<LinkPreview, 'imageAssetId' | 'embed'>): number {
+  return preview.imageAssetId || preview.embed ? LINK_CARD.mediaHeight : LINK_CARD.plainHeight;
+}
+
+export function createLinkElement(
+  centre: Point,
+  preview: LinkPreview,
+  context: ElementContext,
+): CanvasElement {
+  const height = linkCardHeight(preview);
+  const rect = {
+    x: centre.x - LINK_CARD.width / 2,
+    y: centre.y - height / 2,
+    width: LINK_CARD.width,
+    height,
+  };
+  return {
+    ...baseFields('LINK', rect, context),
+    type: 'LINK',
+    properties: {
+      url: preview.url,
+      title: preview.title.slice(0, 300),
+      description: preview.description.slice(0, 1_000),
+      siteName: preview.siteName.slice(0, 120),
+      imageAssetId: preview.imageAssetId,
+      embed: preview.embed,
+    },
+  };
+}
+
+/**
+ * A pen or highlighter stroke from world points. The element box is the stroke's bounds (grown by half the stroke
+ * width), and the points are stored relative to it.
+ */
+export function createFreehandElement(
+  points: readonly Point[],
+  tool: FreehandTool,
+  style: { color: string; width: number; opacity: number },
+  context: ElementContext,
+): CanvasElement {
+  const path = points.length === 1 ? [points[0]!, points[0]!] : points;
+  const bounds = pointsBounds(pointsToFlat(path));
+  const pad = style.width / 2;
+  const x = bounds.x - pad;
+  const y = bounds.y - pad;
+  const rect = { x, y, width: bounds.width + pad * 2, height: bounds.height + pad * 2 };
+  const base = baseFields('FREEHAND', rect, context);
+  return {
+    ...base,
+    opacity: style.opacity,
+    type: 'FREEHAND',
+    properties: {
+      points: pointsToFlat(path.map((p) => ({ x: p.x - base.x, y: p.y - base.y }))),
+      strokeColor: style.color,
+      strokeWidth: style.width,
+      tension: tool === 'pen' ? 0.4 : 0.2,
+      tool,
+    },
+  };
+}
+
+export function createConnectorElement(
+  source: ConnectorEndpoint,
+  target: ConnectorEndpoint,
+  context: ElementContext,
+): ConnectorElement {
+  const base = baseFields(
+    'CONNECTOR',
+    { x: Math.min(source.x, target.x), y: Math.min(source.y, target.y), width: 1, height: 1 },
+    context,
+  );
+  return {
+    ...base,
+    type: 'CONNECTOR',
+    properties: {
+      source,
+      target,
+      routing: 'straight',
+      strokeColor: '#334155',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+      points: [],
+    },
   };
 }
 
@@ -169,19 +328,76 @@ export function hitShapeOf(type: EditableElementType): HitShape {
     case 'STICKY_NOTE':
     case 'TEXT':
     case 'RECTANGLE':
+    case 'IMAGE':
+    case 'LINK':
+    case 'FREEHAND':
+    case 'CONNECTOR':
       return 'rect';
+  }
+}
+
+export function isTextElementType(type: EditableElementType): type is TextElementType {
+  return (
+    type === 'STICKY_NOTE' ||
+    type === 'TEXT' ||
+    type === 'RECTANGLE' ||
+    type === 'ELLIPSE' ||
+    type === 'DIAMOND' ||
+    type === 'TRIANGLE'
+  );
+}
+
+/** Editable text of the element, or null for types without text. */
+export function textOf(element: CanvasElement): string | null {
+  switch (element.type) {
+    case 'STICKY_NOTE':
+    case 'TEXT':
+    case 'RECTANGLE':
+    case 'ELLIPSE':
+    case 'DIAMOND':
+    case 'TRIANGLE':
+      return element.properties.text;
+    case 'IMAGE':
+    case 'LINK':
+    case 'FREEHAND':
+    case 'CONNECTOR':
+      return null;
   }
 }
 
 /** Text shown in the accessible element list and used for tests. */
 export function describeElement(element: CanvasElement): string {
-  const text = element.properties.text.trim();
-  const label = ELEMENT_LABEL[element.type];
-  return text ? `${label}: ${text}` : label;
+  switch (element.type) {
+    case 'IMAGE': {
+      const alt = element.properties.alt.trim();
+      return alt ? `Image: ${alt}` : 'Image';
+    }
+    case 'LINK': {
+      const p = element.properties;
+      const label = p.embed ? `${VIDEO_PROVIDER_NAME[p.embed.provider]} video` : 'Link';
+      return `${label}: ${p.title.trim() || p.url}`;
+    }
+    case 'FREEHAND':
+      return element.properties.tool === 'highlighter' ? 'Highlight' : 'Drawing';
+    case 'CONNECTOR':
+      return 'Connector';
+    case 'STICKY_NOTE':
+    case 'TEXT':
+    case 'RECTANGLE':
+    case 'ELLIPSE':
+    case 'DIAMOND':
+    case 'TRIANGLE': {
+      const text = element.properties.text.trim();
+      const label = ELEMENT_LABEL[element.type];
+      return text ? `${label}: ${text}` : label;
+    }
+  }
 }
 
-/** The property a colour swatch changes for this element. */
-export function colorPropertyOf(element: CanvasElement): 'backgroundColor' | 'fillColor' | 'color' {
+export type ColorProperty = 'backgroundColor' | 'fillColor' | 'color' | 'strokeColor';
+
+/** The property a colour swatch changes for this element, or null when it has no colour. */
+export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
   switch (element.type) {
     case 'STICKY_NOTE':
       return 'backgroundColor';
@@ -192,10 +408,16 @@ export function colorPropertyOf(element: CanvasElement): 'backgroundColor' | 'fi
     case 'DIAMOND':
     case 'TRIANGLE':
       return 'fillColor';
+    case 'FREEHAND':
+    case 'CONNECTOR':
+      return 'strokeColor';
+    case 'IMAGE':
+    case 'LINK':
+      return null;
   }
 }
 
-export function currentColor(element: CanvasElement): string {
+export function currentColor(element: CanvasElement): string | null {
   switch (element.type) {
     case 'STICKY_NOTE':
       return element.properties.backgroundColor;
@@ -206,5 +428,33 @@ export function currentColor(element: CanvasElement): string {
     case 'DIAMOND':
     case 'TRIANGLE':
       return element.properties.fillColor;
+    case 'FREEHAND':
+    case 'CONNECTOR':
+      return element.properties.strokeColor;
+    case 'IMAGE':
+    case 'LINK':
+      return null;
+  }
+}
+
+/** Swatches offered for the element's colour property. */
+export function paletteFor(element: CanvasElement): readonly string[] {
+  switch (element.type) {
+    case 'STICKY_NOTE':
+      return STICKY_COLORS;
+    case 'TEXT':
+      return TEXT_COLORS;
+    case 'FREEHAND':
+      return element.properties.tool === 'highlighter' ? HIGHLIGHTER_COLORS : PEN_COLORS;
+    case 'CONNECTOR':
+      return ['#334155', ...PEN_COLORS.slice(1)];
+    case 'RECTANGLE':
+    case 'ELLIPSE':
+    case 'DIAMOND':
+    case 'TRIANGLE':
+      return SHAPE_FILLS;
+    case 'IMAGE':
+    case 'LINK':
+      return [];
   }
 }

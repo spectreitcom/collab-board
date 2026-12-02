@@ -6,10 +6,13 @@ import {
   rectFromPoints,
 } from '@board/canvas-engine';
 import type Konva from 'konva';
+import type { ConnectorElement } from '@board/contracts';
+import { pointsToFlat, resolveConnector } from '@board/canvas-engine';
 import { memo, useEffect, useRef } from 'react';
-import { Layer, Rect, Transformer } from 'react-konva';
+import { Arrow, Circle, Layer, Line, Rect, Transformer } from 'react-konva';
 
-import { updateElements } from '../../model/editor-commands';
+import { moveConnectorEnd, updateElements } from '../../model/editor-commands';
+import { PEN_STYLE, toBox } from '../../model/element-model';
 import {
   type ElementPatch,
   IDLE,
@@ -27,6 +30,7 @@ export const SelectionLayer = memo(function SelectionLayer() {
   return (
     <Layer>
       <SelectionTransformer />
+      <ConnectorSelection />
       <InteractionOverlay />
     </Layer>
   );
@@ -49,6 +53,10 @@ function SelectionTransformer() {
       .join('|'),
   );
   const order = useCanvasStore((s) => s.order);
+  // Images keep their aspect ratio unless Shift is held.
+  const onlyImages = useCanvasStore(
+    (s) => selectedIds.length > 0 && selectedIds.every((id) => s.elements[id]?.type === 'IMAGE'),
+  );
 
   useEffect(() => {
     const transformer = ref.current;
@@ -58,7 +66,11 @@ function SelectionTransformer() {
     const nodes = editing
       ? []
       : selectedIds
-          .filter((id) => elements[id] && !elements[id].locked && elements[id].visible)
+          .filter((id) => {
+            const element = elements[id];
+            // Connectors follow their ends; they are edited with their end handles instead.
+            return element && !element.locked && element.visible && element.type !== 'CONNECTOR';
+          })
           .map((id) => stage.findOne(`#${id}`))
           .filter((node): node is Konva.Node => node !== undefined);
     transformer.nodes(nodes);
@@ -72,7 +84,8 @@ function SelectionTransformer() {
     <Transformer
       ref={ref}
       name="transformer"
-      keepRatio={false}
+      keepRatio={onlyImages}
+      shiftBehavior={onlyImages ? 'inverted' : 'default'}
       flipEnabled={false}
       ignoreStroke
       rotationSnaps={ROTATION_SNAPS}
@@ -129,9 +142,118 @@ function SelectionTransformer() {
   );
 }
 
+/** Highlight and end handles for a single selected connector; dragging an end re-attaches or frees it. */
+function ConnectorSelection() {
+  const canEdit = useCanvasStore((s) => s.session?.canEdit ?? false);
+  const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const connector = useCanvasStore((s) => {
+    const element = selectedIds.length === 1 ? s.elements[selectedIds[0]!] : undefined;
+    return element?.type === 'CONNECTOR' ? element : null;
+  });
+  const zoom = useViewportStore((s) => s.viewport.zoom);
+  if (!connector) return null;
+  const p = connector.properties;
+  const handle = (end: 'source' | 'target') => {
+    const point = p[end];
+    return (
+      <Circle
+        key={end}
+        name="transformer"
+        x={point.x}
+        y={point.y}
+        radius={6 / zoom}
+        fill={point.elementId ? ACCENT : '#ffffff'}
+        stroke={ACCENT}
+        strokeWidth={2 / zoom}
+        draggable={canEdit && !connector.locked}
+        onDragEnd={(event) => {
+          moveConnectorEnd(connector.id, end, { x: event.target.x(), y: event.target.y() });
+        }}
+      />
+    );
+  };
+  return (
+    <>
+      <Line
+        points={[p.source.x, p.source.y, p.target.x, p.target.y]}
+        stroke={ACCENT}
+        strokeWidth={p.strokeWidth + 8 / zoom}
+        opacity={0.25}
+        lineCap="round"
+        listening={false}
+      />
+      {canEdit ? [handle('source'), handle('target')] : null}
+    </>
+  );
+}
+
+function ConnectingPreview({
+  connector,
+  zoom,
+}: {
+  connector: {
+    source: ConnectorElement['properties']['source'];
+    current: { x: number; y: number };
+    targetId: string | null;
+  };
+  zoom: number;
+}) {
+  const elements = useCanvasStore((s) => s.elements);
+  const sourceElement = connector.source.elementId
+    ? elements[connector.source.elementId]
+    : undefined;
+  const targetElement = connector.targetId ? elements[connector.targetId] : undefined;
+  const { start, end } = resolveConnector(
+    { box: sourceElement ? toBox(sourceElement) : null, anchor: 'auto', point: connector.source },
+    { box: targetElement ? toBox(targetElement) : null, anchor: 'auto', point: connector.current },
+  );
+  return (
+    <>
+      {targetElement ? (
+        <Rect
+          {...toBox(targetElement)}
+          stroke={ACCENT}
+          strokeWidth={2 / zoom}
+          dash={[6 / zoom, 4 / zoom]}
+          listening={false}
+        />
+      ) : null}
+      <Arrow
+        points={[start.x, start.y, end.x, end.y]}
+        stroke={ACCENT}
+        fill={ACCENT}
+        strokeWidth={2 / zoom}
+        pointerLength={10 / zoom}
+        pointerWidth={10 / zoom}
+        dash={[6 / zoom, 4 / zoom]}
+        listening={false}
+      />
+    </>
+  );
+}
+
 function InteractionOverlay() {
   const interaction = useToolStore((s) => s.interaction);
   const zoom = useViewportStore((s) => s.viewport.zoom);
+  if (interaction.mode === 'DRAWING_PATH') {
+    const style = PEN_STYLE[interaction.tool];
+    return (
+      <Line
+        points={pointsToFlat(interaction.points)}
+        stroke={style.color}
+        strokeWidth={style.width}
+        opacity={style.opacity}
+        tension={interaction.tool === 'pen' ? 0.4 : 0.2}
+        lineCap="round"
+        lineJoin="round"
+        globalCompositeOperation={interaction.tool === 'highlighter' ? 'multiply' : 'source-over'}
+        listening={false}
+      />
+    );
+  }
+  if (interaction.mode === 'CONNECTING_ELEMENTS') {
+    return <ConnectingPreview connector={interaction} zoom={zoom} />;
+  }
   if (interaction.mode !== 'SELECTING' && interaction.mode !== 'DRAWING') return null;
   const rect = rectFromPoints(interaction.origin, interaction.current);
   const selecting = interaction.mode === 'SELECTING';

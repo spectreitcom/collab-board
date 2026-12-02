@@ -48,3 +48,20 @@ export {
   type ReorderAction,
 } from './ordering.js';
 export { cullRegion, cullTargets, gridLines, gridSpacing } from './scene.js';
+export {
+  distanceToPolyline,
+  distanceToSegment,
+  flatToPoints,
+  pointsBounds,
+  pointsToFlat,
+  scaleFlatPoints,
+  simplifyPolyline,
+} from './polyline.js';
+export {
+  anchorPoint,
+  connectorBounds,
+  resolveConnector,
+  type Anchor,
+  type AnchorSide,
+  type ConnectorEnd,
+} from './connector.js';

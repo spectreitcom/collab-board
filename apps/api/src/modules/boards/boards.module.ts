@@ -1,9 +1,11 @@
 import { Module } from '@nestjs/common';
 
+import { BOARD_DIRECTORY } from '../../shared/application';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import {
   BOARD_READ_MODEL,
   BoardAccess,
+  BoardAccessDirectory,
   BoardUnitOfWork,
   BoardViews,
   ChangeBoardLifecycleHandler,
@@ -23,7 +25,10 @@ import {
 } from './infrastructure/prisma-board.repository';
 import { BoardsController } from './presentation/boards.controller';
 
-/** Boards bounded context (spec section 9). Depends on Workspaces only through WorkspaceDirectory. */
+/**
+ * Boards bounded context (spec section 9). Depends on Workspaces only through WorkspaceDirectory and publishes
+ * BoardDirectory (board permissions) to other modules.
+ */
 @Module({
   imports: [WorkspacesModule],
   controllers: [BoardsController],
@@ -42,7 +47,8 @@ import { BoardsController } from './presentation/boards.controller';
     GetBoardHandler,
     ListBoardsHandler,
     DeleteBoardsOfDeletedWorkspace,
+    { provide: BOARD_DIRECTORY, useClass: BoardAccessDirectory },
   ],
-  exports: [BoardAccess],
+  exports: [BOARD_DIRECTORY],
 })
 export class BoardsModule {}

@@ -17,6 +17,10 @@ describe('resolveShortcut', () => {
     expect(resolveShortcut(key('v'))).toEqual({ type: 'tool', tool: 'select' });
     expect(resolveShortcut(key('N'))).toEqual({ type: 'tool', tool: 'sticky' });
     expect(resolveShortcut(key('o'))).toEqual({ type: 'tool', tool: 'ellipse' });
+    expect(resolveShortcut(key('p'))).toEqual({ type: 'tool', tool: 'pen' });
+    expect(resolveShortcut(key('m'))).toEqual({ type: 'tool', tool: 'highlighter' });
+    expect(resolveShortcut(key('e'))).toEqual({ type: 'tool', tool: 'eraser' });
+    expect(resolveShortcut(key('l'))).toEqual({ type: 'tool', tool: 'connector' });
     expect(resolveShortcut(key('x'))).toBeNull();
   });
 

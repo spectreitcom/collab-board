@@ -1,7 +1,14 @@
-import type { CanvasElement, ShapeElement } from '@board/contracts';
+import type {
+  CanvasElement,
+  FreehandElement,
+  ImageElement,
+  LinkElement,
+  ShapeElement,
+} from '@board/contracts';
 import { memo } from 'react';
-import { Ellipse, Line, Rect, Text } from 'react-konva';
+import { Circle, Ellipse, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 
+import { useAssetImage } from '../../hooks/use-asset-image';
 import { FONT_STACKS, TEXT_PADDING } from '../../model/element-model';
 
 /** Transparent fills still take part in hit detection, so the whole shape stays clickable. */
@@ -25,10 +32,10 @@ interface BodyProps {
 /** Element geometry in local coordinates (the parent group carries position, rotation and opacity). */
 export const ElementBody = memo(function ElementBody({ element, hideText }: BodyProps) {
   const { width, height } = element;
-  const padding = TEXT_PADDING[element.type];
 
   switch (element.type) {
     case 'STICKY_NOTE': {
+      const padding = TEXT_PADDING[element.type];
       const p = element.properties;
       return (
         <>
@@ -62,6 +69,7 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
       );
     }
     case 'TEXT': {
+      const padding = TEXT_PADDING[element.type];
       const p = element.properties;
       return (
         <>
@@ -89,8 +97,218 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
     case 'DIAMOND':
     case 'TRIANGLE':
       return <ShapeBody element={element} hideText={hideText} />;
+    case 'IMAGE':
+      return <ImageBody element={element} />;
+    case 'LINK':
+      return <LinkBody element={element} />;
+    case 'FREEHAND':
+      return <FreehandBody element={element} />;
+    case 'CONNECTOR':
+      // Rendered by ConnectorNode (no group: its geometry follows the connected elements).
+      return null;
   }
 });
+
+function Placeholder({
+  width,
+  height,
+  label,
+  tone,
+}: {
+  width: number;
+  height: number;
+  label: string;
+  tone: 'muted' | 'error';
+}) {
+  return (
+    <>
+      <Rect
+        width={width}
+        height={height}
+        fill={tone === 'error' ? '#fee2e2' : '#f1f5f9'}
+        stroke={tone === 'error' ? '#fca5a5' : '#cbd5e1'}
+        dash={[6, 4]}
+        perfectDrawEnabled={false}
+      />
+      <Text
+        width={width}
+        height={height}
+        text={label}
+        align="center"
+        verticalAlign="middle"
+        fontSize={14}
+        fill={tone === 'error' ? '#b91c1c' : '#64748b'}
+        listening={false}
+      />
+    </>
+  );
+}
+
+function ImageBody({ element }: { element: ImageElement }) {
+  const { width, height } = element;
+  const loaded = useAssetImage(element.properties.assetId);
+  if (loaded.status === 'ready') {
+    return (
+      <KonvaImage image={loaded.image} width={width} height={height} perfectDrawEnabled={false} />
+    );
+  }
+  return (
+    <Placeholder
+      width={width}
+      height={height}
+      label={loaded.status === 'error' ? 'Image unavailable' : 'Loading image…'}
+      tone={loaded.status === 'error' ? 'error' : 'muted'}
+    />
+  );
+}
+
+/** Crop that fills `width × height` with the image, centred (CSS `object-fit: cover`). */
+function coverCrop(image: HTMLImageElement, width: number, height: number) {
+  const scale = Math.max(width / image.naturalWidth, height / image.naturalHeight);
+  const cropWidth = width / scale;
+  const cropHeight = height / scale;
+  return {
+    x: (image.naturalWidth - cropWidth) / 2,
+    y: (image.naturalHeight - cropHeight) / 2,
+    width: cropWidth,
+    height: cropHeight,
+  };
+}
+
+function LinkBody({ element }: { element: LinkElement }) {
+  const { width, height } = element;
+  const p = element.properties;
+  const thumbnail = useAssetImage(p.imageAssetId);
+  const hasMedia = Boolean(p.imageAssetId || p.embed);
+  const mediaHeight = hasMedia ? Math.max(0, Math.min((width * 9) / 16, height - 72)) : 0;
+  const textTop = mediaHeight + 10;
+  const host = (() => {
+    try {
+      return new URL(p.url).hostname.replace(/^www\./, '');
+    } catch {
+      return p.url;
+    }
+  })();
+
+  return (
+    <>
+      <Rect
+        width={width}
+        height={height}
+        fill="#ffffff"
+        stroke="#e2e8f0"
+        strokeWidth={1}
+        cornerRadius={10}
+        perfectDrawEnabled={false}
+      />
+      {hasMedia ? (
+        <Group
+          clipFunc={(ctx) => {
+            ctx.beginPath();
+            ctx.roundRect(0, 0, width, mediaHeight, [10, 10, 0, 0]);
+            ctx.closePath();
+          }}
+          listening={false}
+        >
+          {thumbnail.status === 'ready' ? (
+            <KonvaImage
+              image={thumbnail.image}
+              width={width}
+              height={mediaHeight}
+              crop={coverCrop(thumbnail.image, width, mediaHeight)}
+              perfectDrawEnabled={false}
+            />
+          ) : (
+            <Rect width={width} height={mediaHeight} fill={p.embed ? '#0f172a' : '#f1f5f9'} />
+          )}
+          {p.embed ? (
+            <>
+              <Circle
+                x={width / 2}
+                y={mediaHeight / 2}
+                radius={26}
+                fill="rgba(15, 23, 42, 0.78)"
+                perfectDrawEnabled={false}
+              />
+              <Line
+                points={[
+                  width / 2 - 8,
+                  mediaHeight / 2 - 12,
+                  width / 2 + 13,
+                  mediaHeight / 2,
+                  width / 2 - 8,
+                  mediaHeight / 2 + 12,
+                ]}
+                closed
+                fill="#ffffff"
+                perfectDrawEnabled={false}
+              />
+            </>
+          ) : null}
+        </Group>
+      ) : null}
+      <Text
+        x={12}
+        y={textTop}
+        width={width - 24}
+        text={(p.siteName || host).toUpperCase()}
+        fontSize={11}
+        letterSpacing={0.4}
+        fill="#64748b"
+        wrap="none"
+        ellipsis
+        listening={false}
+      />
+      <Text
+        x={12}
+        y={textTop + 18}
+        width={width - 24}
+        height={hasMedia ? 38 : Math.max(18, height - textTop - 30)}
+        text={p.title || p.url}
+        fontSize={15}
+        fontStyle="bold"
+        lineHeight={1.25}
+        fill="#0f172a"
+        wrap="word"
+        ellipsis
+        listening={false}
+      />
+      {p.description && hasMedia ? (
+        <Text
+          x={12}
+          y={textTop + 58}
+          width={width - 24}
+          height={Math.max(0, height - textTop - 66)}
+          text={p.description}
+          fontSize={13}
+          lineHeight={1.3}
+          fill="#475569"
+          wrap="word"
+          ellipsis
+          listening={false}
+        />
+      ) : null}
+    </>
+  );
+}
+
+function FreehandBody({ element }: { element: FreehandElement }) {
+  const p = element.properties;
+  return (
+    <Line
+      points={p.points}
+      stroke={p.strokeColor}
+      strokeWidth={p.strokeWidth}
+      tension={p.tension}
+      lineCap="round"
+      lineJoin="round"
+      hitStrokeWidth={Math.max(p.strokeWidth, 14)}
+      globalCompositeOperation={p.tool === 'highlighter' ? 'multiply' : 'source-over'}
+      perfectDrawEnabled={false}
+      shadowForStrokeEnabled={false}
+    />
+  );
+}
 
 function ShapeBody({ element, hideText }: { element: ShapeElement; hideText: boolean }) {
   const { width, height } = element;

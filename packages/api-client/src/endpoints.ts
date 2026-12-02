@@ -1,4 +1,11 @@
 import {
+  type Asset,
+  AssetSchema,
+  type AssetUploadTicket,
+  AssetUploadTicketSchema,
+  type LinkPreview,
+  LinkPreviewSchema,
+  type RequestAssetUploadRequest,
   type AcceptedWorkspaceInvitation,
   AcceptedWorkspaceInvitationSchema,
   type AssignableWorkspaceRole,
@@ -159,3 +166,23 @@ export function createBoardsApi(http: HttpClient) {
 
 export type WorkspacesApi = ReturnType<typeof createWorkspacesApi>;
 export type BoardsApi = ReturnType<typeof createBoardsApi>;
+
+/** Assets (spec section 14) and link previews. Uploading the file itself goes straight to storage (presigned POST). */
+export function createAssetsApi(http: HttpClient) {
+  return {
+    requestUpload: (body: RequestAssetUploadRequest): Promise<AssetUploadTicket> =>
+      http.request('POST', 'v1/assets/uploads', { body, schema: AssetUploadTicketSchema }),
+    complete: (assetId: string): Promise<Asset> =>
+      http.request('POST', `v1/assets/${enc(assetId)}/complete`, { schema: AssetSchema }),
+    get: (assetId: string): Promise<Asset> =>
+      http.request('GET', `v1/assets/${enc(assetId)}`, { schema: AssetSchema }),
+    remove: (assetId: string): Promise<void> => http.request('DELETE', `v1/assets/${enc(assetId)}`),
+    linkPreview: (boardId: string, url: string): Promise<LinkPreview> =>
+      http.request('POST', `v1/boards/${enc(boardId)}/link-previews`, {
+        body: { url },
+        schema: LinkPreviewSchema,
+      }),
+  };
+}
+
+export type AssetsApi = ReturnType<typeof createAssetsApi>;

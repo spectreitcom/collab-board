@@ -5,6 +5,7 @@ import { Layer } from 'react-konva';
 
 import { toBox } from '../../model/element-model';
 import { useCanvasStore, useSelectionStore, useViewportStore } from '../../stores';
+import { ConnectorNode } from '../elements/connector-node';
 import { ElementNode } from '../elements/element-node';
 
 function visibleElementIds(
@@ -58,9 +59,13 @@ export const ElementsLayer = memo(function ElementsLayer() {
 
   return (
     <Layer>
-      {visibleIds.map((id) => (
-        <ElementNode key={id} id={id} />
-      ))}
+      {visibleIds.map((id) =>
+        elements[id]?.type === 'CONNECTOR' ? (
+          <ConnectorNode key={id} id={id} />
+        ) : (
+          <ElementNode key={id} id={id} />
+        ),
+      )}
     </Layer>
   );
 });

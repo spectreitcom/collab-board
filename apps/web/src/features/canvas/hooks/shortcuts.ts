@@ -24,7 +24,10 @@ export interface KeyInput {
   altKey: boolean;
 }
 
-/** Single-key tool shortcuts (spec section 25). P, L, F and C belong to tools added in later phases. */
+/**
+ * Single-key tool shortcuts (spec section 25). L opens the connector tool (there is no separate line tool yet), M the
+ * highlighter and E the eraser (not in the spec table); F and C belong to tools added in later phases.
+ */
 const TOOL_KEYS: Record<string, ToolId> = {
   v: 'select',
   h: 'hand',
@@ -32,6 +35,10 @@ const TOOL_KEYS: Record<string, ToolId> = {
   t: 'text',
   r: 'rectangle',
   o: 'ellipse',
+  p: 'pen',
+  m: 'highlighter',
+  e: 'eraser',
+  l: 'connector',
 };
 
 const ARROWS: Record<string, [number, number]> = {

@@ -42,7 +42,7 @@ docker compose exec api pnpm db:seed         # seed
 | BoardPermission, BoardInvitation, ShareLink     | Sharing       | 8     | Planned |
 | CommentThread, Comment                          | Comments      | 8     | Planned |
 | Notification                                    | Notifications | 8     | Planned |
-| Asset                                           | Assets        | 9     | Planned |
+| Asset                                           | Assets        | 4b    | Done    |
 | Template, TemplateCategory                      | Templates     | 9     | Planned |
 | BoardSnapshot                                   | History       | 10    | Planned |
 
@@ -80,3 +80,11 @@ resolved by the unique index (`P2002` → `409 EMAIL_ALREADY_TAKEN`).
 
 Inspect failed events: `SELECT id, event_type, attempts, last_error FROM outbox_events WHERE status = 'FAILED';`
 Re-queue one: `UPDATE outbox_events SET status = 'PENDING', next_retry_at = now() WHERE id = '…';`
+
+## Assets (`prisma/schema/assets.prisma`, ADR-013)
+
+| Table    | Key columns                                                                                                                                                                                                                                                                                                              | Constraints / indexes                                                                                                            |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `assets` | `id uuid`, `workspace_id`, `board_id`, `uploaded_by` (no cross-context FKs), `storage_key` (derived from ids), `original_file_name`, `mime_type`, `size` (declared while `PENDING`, verified when `READY`), `width`, `height`, `checksum char(64)` (SHA-256), `status` (`PENDING`/`READY`), `created_at`, `completed_at` | unique `storage_key`, index `(workspace_id, status)` (quota), index `(status, created_at)` (abandoned uploads), index `board_id` |
+
+File contents live in MinIO (bucket `S3_BUCKET`, private); PostgreSQL holds metadata only.

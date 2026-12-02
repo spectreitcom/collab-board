@@ -5,6 +5,7 @@ import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 
 import { AppConfig } from './config/app-config';
 import { AppConfigModule } from './config/config.module';
+import { AssetsModule } from './modules/assets/assets.module';
 import { BoardsModule } from './modules/boards/boards.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
@@ -54,6 +55,7 @@ import { SharedModule } from './shared/shared.module';
     IdentityModule,
     WorkspacesModule,
     BoardsModule,
+    AssetsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

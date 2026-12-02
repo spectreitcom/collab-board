@@ -1,9 +1,11 @@
 export { ApiError, type ClientErrorCode } from './api-error.js';
 export {
   AUTH_PATHS,
+  type AssetsApi,
   type AuthApi,
   type BoardListOptions,
   type BoardsApi,
+  createAssetsApi,
   createAuthApi,
   createBoardsApi,
   createUsersApi,

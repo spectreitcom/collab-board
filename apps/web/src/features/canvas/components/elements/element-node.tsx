@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import { Group } from 'react-konva';
 
-import { startTextEditing } from '../../model/editor-commands';
+import { activateElement } from '../../model/editor-commands';
 import { useCanvasStore, useToolStore } from '../../stores';
 import { onElementDragEnd, onElementDragMove, onElementDragStart } from '../../utils/element-drag';
 import { ElementBody } from './element-body';
@@ -29,8 +29,8 @@ export const ElementNode = memo(function ElementNode({ id }: { id: string }) {
       onDragStart={(e) => onElementDragStart(e, id)}
       onDragMove={(e) => onElementDragMove(e, id)}
       onDragEnd={onElementDragEnd}
-      onDblClick={() => startTextEditing(id)}
-      onDblTap={() => startTextEditing(id)}
+      onDblClick={() => activateElement(id)}
+      onDblTap={() => activateElement(id)}
     >
       <ElementBody element={element} hideText={editing} />
     </Group>

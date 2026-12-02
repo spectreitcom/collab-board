@@ -6,6 +6,8 @@ import { useEffect, useRef } from 'react';
 import { FavoriteButton } from '~/features/boards/components/favorite-button';
 
 import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
+import { onMediaDragOver, onMediaDrop, usePasteMedia } from '../../hooks/use-media-input';
+import { rememberPointer } from '../../services/media';
 import { resetEditorStores, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
 import { TOOLS } from '../../tools';
 import { PropertiesPanel } from '../properties-panel/properties-panel';
@@ -13,6 +15,8 @@ import { ToolBar } from '../toolbar/tool-bar';
 import { ZoomControls } from '../toolbar/zoom-controls';
 import { BoardStage } from './board-stage';
 import { ElementList } from './element-list';
+import { EmbedOverlay } from './embed-overlay';
+import { MediaStatus } from './media-status';
 import { TextEditorOverlay } from './text-editor-overlay';
 
 /** Client-only board editor (spec sections 23–26). Loaded lazily, never rendered during SSR. */
@@ -33,12 +37,14 @@ export function BoardEditor({ board, user }: { board: Board; user: UserProfile }
   }, [canEdit]);
 
   useKeyboardShortcuts();
+  usePasteMedia();
 
   return (
     <div className="flex h-dvh flex-col">
       <EditorHeader board={board} />
       <div className="relative flex-1 overflow-hidden">
         <CanvasViewport />
+        <EmbedOverlay />
         <TextEditorOverlay />
         <ElementList />
         <EmptyHint />
@@ -52,6 +58,9 @@ export function BoardEditor({ board, user }: { board: Board; user: UserProfile }
         </div>
         <div className="absolute right-3 bottom-3">
           <ZoomControls />
+        </div>
+        <div className="absolute bottom-3 left-3">
+          <MediaStatus />
         </div>
       </div>
     </div>
@@ -123,6 +132,13 @@ function CanvasViewport() {
   return (
     <div
       ref={ref}
+      onPointerMove={(event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        rememberPointer({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
+      }}
+      onPointerLeave={() => rememberPointer(null)}
+      onDragOver={onMediaDragOver}
+      onDrop={onMediaDrop}
       data-testid="board-canvas"
       className="absolute inset-0 touch-none bg-slate-50 select-none dark:bg-slate-900"
       style={{ cursor }}

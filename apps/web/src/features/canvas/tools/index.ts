@@ -1,5 +1,8 @@
 import type { ToolId } from '../stores';
+import { connectorTool } from './connector-tool';
 import { createTool } from './create-tool';
+import { eraserTool } from './eraser-tool';
+import { freehandTool } from './freehand-tool';
 import { handTool } from './hand-tool';
 import { selectTool } from './select-tool';
 import type { CanvasTool } from './types';
@@ -15,4 +18,8 @@ export const TOOLS: Record<ToolId, CanvasTool> = {
   ellipse: createTool('ellipse', 'ELLIPSE'),
   diamond: createTool('diamond', 'DIAMOND'),
   triangle: createTool('triangle', 'TRIANGLE'),
+  pen: freehandTool('pen', 'pen'),
+  highlighter: freehandTool('highlighter', 'highlighter'),
+  eraser: eraserTool,
+  connector: connectorTool,
 };
