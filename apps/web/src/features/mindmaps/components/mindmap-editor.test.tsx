@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useSyncStore } from '~/lib/sync/sync-store';
+
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
 import {
@@ -151,6 +153,23 @@ describe('MindMapEditor', () => {
     }
     expect(Object.keys(useMindMapStore.getState().topics)).toHaveLength(2);
     expect(useMindMapStore.getState().editing).toBeNull();
+  });
+
+  it('shows a failing offline queue until the editor closes, whatever the save status does', () => {
+    const { unmount } = renderEditor();
+    const options = sync.connect.mock.calls[0]![3] as {
+      onPersistFailure: (message: string) => void;
+    };
+    act(() => options.onPersistFailure('Offline protection unavailable: test'));
+    act(() => useSyncStore.getState().setStatus('saving'));
+    act(() => useSyncStore.getState().setStatus('saved'));
+
+    expect(screen.getByTestId('persist-notice').textContent).toBe(
+      'Offline protection unavailable: test',
+    );
+    expect(screen.getByTestId('save-status').textContent).toBe('Saved');
+    unmount();
+    expect(screen.queryByTestId('persist-notice')).toBeNull();
   });
 
   it('keeps the view where the user put it on remote changes and folding, and follows the selection', () => {

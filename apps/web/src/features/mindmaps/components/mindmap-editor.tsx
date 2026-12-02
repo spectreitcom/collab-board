@@ -31,6 +31,7 @@ export interface MindMapEditorProps {
 export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEditorProps) {
   const canEdit = board.permissions.canEdit;
   const [conflict, setConflict] = useState<MindMapConflict | null>(null);
+  const [persistWarning, setPersistWarning] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const ready = useMindMapStore((s) => s.session?.boardId === board.id);
   const view = useMindMapStore((s) => s.view);
@@ -47,9 +48,11 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
     const connection = connectMindMapSync(board.id, snapshot, user.id, {
       onConflict: (message, lostText) =>
         setConflict({ message, ...(lostText ? { lostText } : {}) }),
+      onPersistFailure: setPersistWarning,
     });
     return () => {
       stopHistory();
+      setPersistWarning(null);
       // Sends what is left from the current model before the store is cleared.
       connection.disconnect();
       useMindMapStore.getState().reset();
@@ -80,7 +83,11 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
       <MindMapToolbar board={board} onShowShortcuts={() => setShortcutsOpen(true)} />
       <div className="relative flex-1 overflow-hidden">
         {ready && map ? view === 'map' ? <MapView map={map} /> : <OutlineView map={map} /> : null}
-        <MindMapNotices conflict={conflict} onDismissConflict={() => setConflict(null)} />
+        <MindMapNotices
+          conflict={conflict}
+          onDismissConflict={() => setConflict(null)}
+          persistWarning={persistWarning}
+        />
       </div>
       <MindMapShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
     </div>

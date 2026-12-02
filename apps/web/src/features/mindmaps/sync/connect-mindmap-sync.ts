@@ -18,6 +18,8 @@ export interface ConnectMindMapSyncOptions {
   queue?: MindMapQueue;
   /** A batch was rejected because of others' changes; `lostText` holds the user's dropped titles. */
   onConflict?: (message: string, lostText?: string) => void;
+  /** The offline queue cannot be written: unsaved work lives only in this tab (shown until the editor closes). */
+  onPersistFailure?: (message: string) => void;
 }
 
 /** Longest wait (ms) of a new editor for a disconnected one to release its queue locks. */
@@ -79,6 +81,7 @@ export function connectMindMapSync(
     restoreLocal: (states, settings) => store().restoreStates(states, settings ? { settings } : {}),
     onStatus: (next, message) => useSyncStore.getState().setStatus(next, message),
     onConflict: (message, lostText) => options.onConflict?.(message, lostText),
+    onPersistFailure: (message) => options.onPersistFailure?.(message),
     onRevision: (revision) => useSyncStore.getState().setRevision(revision),
   });
   const unsubscribe = subscribeMindMapChanges(({ ids, settingsPrevious }) =>
@@ -86,7 +89,10 @@ export function connectMindMapSync(
   );
 
   let connected = true;
+  // An editor closed just before may have committed after `snapshot` was loaded: its changes are pulled before
+  // anything else, so the editor shows them and the next edits are based on their versions.
   void previousReleased
+    .then(() => (connected ? sync.pull() : undefined))
     .then(() => (connected ? queue.adoptable(boardId, userId) : []))
     .then((entries) => (connected ? sync.adopt(entries) : undefined))
     .catch(() => undefined);

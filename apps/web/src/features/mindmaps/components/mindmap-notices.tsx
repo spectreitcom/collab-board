@@ -9,19 +9,31 @@ export interface MindMapConflict {
 }
 
 /**
- * Notices over the map: why an undo/redo was refused, and changes the server did not keep (others changed the same
- * topics, or the changes were rejected) with the user's lost titles to copy.
+ * Notices over the map: why an undo/redo was refused, changes the server did not keep (others changed the same
+ * topics, or the changes were rejected) with the user's lost titles to copy, and — until the editor closes — that
+ * unsaved changes cannot be kept on this device.
  */
 export function MindMapNotices({
   conflict,
   onDismissConflict,
+  persistWarning = null,
 }: {
   conflict: MindMapConflict | null;
   onDismissConflict: () => void;
+  persistWarning?: string | null;
 }) {
   const historyNotice = useMindMapHistoryStore((s) => s.notice);
   return (
     <>
+      {persistWarning ? (
+        <p
+          role="alert"
+          data-testid="persist-notice"
+          className="absolute bottom-12 left-3 max-w-80 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs text-amber-900 shadow dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+        >
+          {persistWarning}
+        </p>
+      ) : null}
       <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
         <p
           role="status"

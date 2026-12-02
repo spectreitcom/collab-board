@@ -1,3 +1,4 @@
+import { TOPIC_TITLE_MAX_LENGTH } from '@board/contracts';
 import { addChild, removeTopicKeepChildren, removeTopics } from '@board/mindmap-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -82,6 +83,17 @@ describe('useMindMapStore', () => {
     expect(store().topics.a?.title).toBe('Renamed');
     expect(changes).toHaveLength(1);
     expect(changes[0]!.previous.a?.title).toBe('a');
+  });
+
+  it('truncates long titles without splitting a surrogate pair', () => {
+    // A 4-byte emoji is two UTF-16 code units; it straddles the length limit here.
+    store().rename('a', `${'x'.repeat(TOPIC_TITLE_MAX_LENGTH - 1)}😀tail`);
+    const title = store().topics.a!.title;
+    expect(title).toBe('x'.repeat(TOPIC_TITLE_MAX_LENGTH - 1));
+    expect(title.length).toBeLessThanOrEqual(TOPIC_TITLE_MAX_LENGTH);
+
+    store().rename('a', `${'y'.repeat(TOPIC_TITLE_MAX_LENGTH - 2)}😀tail`);
+    expect(store().topics.a!.title).toBe(`${'y'.repeat(TOPIC_TITLE_MAX_LENGTH - 2)}😀`);
   });
 
   it('reports layout changes with the previous settings', () => {

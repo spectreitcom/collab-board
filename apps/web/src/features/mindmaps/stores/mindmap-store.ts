@@ -155,6 +155,17 @@ function repairSelection(state: Draft): void {
  * Local mind map model (spec "Saving model in the editor"): loaded from the snapshot; local changes apply instantly and
  * are reported to the mind map sync, which persists them as operation batches (versions are assigned by the server).
  */
+/**
+ * The title cut to the length limit (UTF-16 code units, as the API counts) without splitting a surrogate pair: a
+ * character straddling the limit is dropped whole.
+ */
+function truncateTitle(title: string): string {
+  if (title.length <= TOPIC_TITLE_MAX_LENGTH) return title;
+  const last = title.charCodeAt(TOPIC_TITLE_MAX_LENGTH - 1);
+  const splitsPair = last >= 0xd800 && last <= 0xdbff;
+  return title.slice(0, splitsPair ? TOPIC_TITLE_MAX_LENGTH - 1 : TOPIC_TITLE_MAX_LENGTH);
+}
+
 export const useMindMapStore = create<MindMapState>()(
   immer((set, get) => {
     const selectionOf = (): MindMapSelection => ({
@@ -237,7 +248,7 @@ export const useMindMapStore = create<MindMapState>()(
       rename: (id, title) => {
         const previous = get().topics;
         const current = previous[id];
-        const next = title.slice(0, TOPIC_TITLE_MAX_LENGTH);
+        const next = truncateTitle(title);
         if (!current || current.title === next) return;
         const selectionPrevious = selectionOf();
         set((state) => {

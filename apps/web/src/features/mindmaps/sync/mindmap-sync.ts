@@ -20,6 +20,7 @@ import {
   findServerState,
   halves,
   isBoardRejection,
+  isRequestRefused,
   rejectedTitle,
   requestedParent,
 } from './rejections';
@@ -33,7 +34,9 @@ export const REJECTED_MESSAGE = 'Some changes could not be saved.';
 export const ACCESS_LOST_MESSAGE =
   'Unsaved changes to this map could not be saved because you no longer have access.';
 export const PERSIST_FAILED_MESSAGE =
-  'Unsaved changes cannot be kept on this device: they are lost if this tab closes before they are saved.';
+  'Offline protection unavailable: changes are saved only while this tab is open.';
+export const REQUEST_REFUSED_MESSAGE =
+  'The server refused to save changes — they are kept and sent again. Reloading the page may help.';
 
 export type MindMapSyncApi = Pick<MindMapsApi, 'apply' | 'changes'>;
 /** A change committed on the server (by anyone): the resulting topic states and settings. */
@@ -68,6 +71,11 @@ export interface MindMapSyncOptions {
    * (`REJECTED_MESSAGE`). `lostText` holds the user's dropped titles, so they can be copied.
    */
   onConflict(message: string, lostText?: string): void;
+  /**
+   * The offline queue cannot be written (reported once per session): unsaved work is lost if the tab closes. Shown
+   * apart from the save status, which keeps changing.
+   */
+  onPersistFailure?(message: string): void;
   onRevision?(revision: string): void;
   /** Quiet period after the last change before saving (autosave). */
   debounceMs?: number;
@@ -138,7 +146,9 @@ export class MindMapSync {
       work: () => this.unsavedWork(),
       topics: () => this.currentTopics(),
       settings: () => this.currentSettings(),
-      onFailure: () => this.status('error', PERSIST_FAILED_MESSAGE),
+      onFailure: () => {
+        if (!this.frozen) options.onPersistFailure?.(PERSIST_FAILED_MESSAGE);
+      },
     });
     this.adoption = new MindMapAdoption({
       confirmed: (id) => this.server.get(id),
@@ -405,9 +415,11 @@ export class MindMapSync {
       await this.pull();
       return true;
     }
-    if (isRetryable(error)) {
+    const refused = isRequestRefused(error);
+    if (refused || isRetryable(error)) {
       this.retryAttempt += 1;
-      this.status('retrying', 'Connection problem — retrying…');
+      if (refused) this.status('error', REQUEST_REFUSED_MESSAGE);
+      else this.status('retrying', 'Connection problem — retrying…');
       this.clearTimer();
       if (!this.stopped) {
         this.timer = setTimeout(
@@ -479,10 +491,20 @@ export class MindMapSync {
     return true;
   }
 
-  /** Drops an operation the server rejected on its own; its title is reported when the run ends. */
+  /**
+   * Drops an operation the server rejected on its own; its title is reported when the run ends — and so is a newer
+   * local title of the topic (typed while the batch was in flight), which the revert drops as well.
+   */
   private reject(batch: PendingBatch, operation: MindMapOperation): void {
     const id = operation.type === 'UPDATE_MAP' ? null : operation.topicId;
-    this.rejected.push(rejectedTitle(operation, id ? this.currentTopics()[id] : undefined));
+    const local = id ? this.currentTopics()[id] : undefined;
+    const title = rejectedTitle(operation, local);
+    this.rejected.push(title);
+    if (!batch.adopted && id && local) {
+      const confirmed = this.server.get(id);
+      if (local.title !== title && local.title !== confirmed?.title)
+        this.rejected.push(local.title);
+    }
     if (id) this.adoption.forget(id);
     if (!batch.adopted) this.revert(id ? [id] : [], id === null);
   }

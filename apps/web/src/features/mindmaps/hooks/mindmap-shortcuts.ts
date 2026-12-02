@@ -53,17 +53,28 @@ function resolveWhileEditing(input: MindMapKeyInput): MindMapAction | null {
   return null;
 }
 
+/** Printable ASCII: a character of a Latin layout (QWERTY, AZERTY, Dvorak…), which then decides on its own. */
+const LATIN_KEY = /^[\x20-\x7e]$/;
+
+/**
+ * Whether the letter of a Mod shortcut was pressed: by the reported character, or — on layouts whose letter keys
+ * report non-Latin characters (Cyrillic, Greek…) — by the physical key, as browsers match their own shortcuts.
+ */
+function isLetter(input: MindMapKeyInput, letter: string): boolean {
+  if (LATIN_KEY.test(input.key)) return input.key.toLowerCase() === letter;
+  return input.key.length === 1 && input.code === `Key${letter.toUpperCase()}`;
+}
+
 function resolveMod(input: MindMapKeyInput): MindMapAction | null {
-  const key = input.key.toLowerCase();
   // Option changes the reported character on macOS (Option + / is ÷), so the slash is also matched by its key code
   // (not with Shift: that is `?` on US layouts, while layouts with a shifted slash report `key: '/'`).
   const slash = input.key === '/' || (input.code === 'Slash' && !input.shiftKey);
   if (input.altKey) return slash ? { type: 'expandAll' } : null;
-  if (key === 'z') return { type: input.shiftKey ? 'redo' : 'undo' };
-  if (key === 'y' && !input.shiftKey) return { type: 'redo' };
+  if (isLetter(input, 'z')) return { type: input.shiftKey ? 'redo' : 'undo' };
+  if (isLetter(input, 'y') && !input.shiftKey) return { type: 'redo' };
   if (input.key === 'Enter' && !input.shiftKey) return { type: 'insertParent' };
   if (slash) return { type: 'toggleCollapse' };
-  if (input.shiftKey && key === 'o') return { type: 'toggleView' };
+  if (input.shiftKey && isLetter(input, 'o')) return { type: 'toggleView' };
   // Not Mod + Shift + Backspace: on macOS that opens the browser's clear-history dialog.
   return null; // copy, paste, find… stay with the browser
 }

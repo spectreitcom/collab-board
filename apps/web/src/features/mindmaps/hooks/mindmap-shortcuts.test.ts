@@ -143,6 +143,49 @@ describe('resolveMindMapShortcut', () => {
     });
   });
 
+  it('matches Mod letter shortcuts by key code on non-Latin layouts', () => {
+    // Russian layout: the Z / Y / O keys report Cyrillic characters.
+    expect(resolveMindMapShortcut(key('я', { ctrlKey: true, code: 'KeyZ' }))).toEqual({
+      type: 'undo',
+    });
+    expect(
+      resolveMindMapShortcut(mac('Я', { metaKey: true, shiftKey: true, code: 'KeyZ' })),
+    ).toEqual({ type: 'redo' });
+    expect(resolveMindMapShortcut(key('н', { ctrlKey: true, code: 'KeyY' }))).toEqual({
+      type: 'redo',
+    });
+    expect(
+      resolveMindMapShortcut(key('Щ', { ctrlKey: true, shiftKey: true, code: 'KeyO' })),
+    ).toEqual({ type: 'toggleView' });
+    // Greek layout on macOS.
+    expect(resolveMindMapShortcut(mac('ζ', { metaKey: true, code: 'KeyZ' }))).toEqual({
+      type: 'undo',
+    });
+  });
+
+  it('prefers the reported Latin character over the key code (Dvorak, AZERTY)', () => {
+    // Dvorak: the key labelled Z on QWERTY types `;`, and `z` sits where QWERTY has `/`.
+    expect(resolveMindMapShortcut(key(';', { ctrlKey: true, code: 'KeyZ' }))).toBeNull();
+    expect(resolveMindMapShortcut(key('z', { ctrlKey: true, code: 'Slash' }))).toEqual({
+      type: 'undo',
+    });
+    // AZERTY: Z and W are swapped.
+    expect(resolveMindMapShortcut(key('w', { ctrlKey: true, code: 'KeyZ' }))).toBeNull();
+  });
+
+  it('keeps AltGr and Option characters on non-Latin key codes as text', () => {
+    expect(resolveMindMapShortcut(key('ż', { ctrlKey: true, altKey: true, code: 'KeyZ' }))).toEqual(
+      { type: 'startEdit', text: 'ż' },
+    );
+    expect(resolveMindMapShortcut(mac('Ω', { altKey: true, code: 'KeyZ' }))).toEqual({
+      type: 'startEdit',
+      text: 'Ω',
+    });
+    expect(
+      resolveMindMapShortcut(mac('Ω', { metaKey: true, altKey: true, code: 'KeyZ' })),
+    ).toBeNull();
+  });
+
   it('uses the platform modifier only', () => {
     // Ctrl on macOS and the Windows key elsewhere are not Mod, and never text either.
     expect(resolveMindMapShortcut(mac('z', { ctrlKey: true }))).toBeNull();

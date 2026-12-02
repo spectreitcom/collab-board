@@ -45,6 +45,7 @@ class MemoryQueue implements MindMapQueue {
 
 let server: FakeMindMapServer;
 let conflicts: { message: string; lost: string | undefined }[];
+let persistFailures: string[];
 let connections: MindMapSyncConnection[];
 let counter: number;
 const newId = () => uuid(1000 + ++counter);
@@ -56,6 +57,7 @@ function connect(queue: MindMapQueue = new MemoryQueue()): MindMapSyncConnection
     api: server,
     queue,
     onConflict: (message, lost) => conflicts.push({ message, lost }),
+    onPersistFailure: (message) => persistFailures.push(message),
   });
   connections.push(connection);
   return connection;
@@ -88,6 +90,7 @@ beforeEach(() => {
     ]),
   );
   conflicts = [];
+  persistFailures = [];
   connections = [];
   counter = 0;
 });
@@ -373,20 +376,88 @@ describe('MindMapSync', () => {
     expect(server.topics.get(added)).toMatchObject({ parentId: BOARD, title: 'Typed' });
   });
 
-  it('reports a failing offline queue once', async () => {
+  it('reports a failing offline queue once, apart from the save status', async () => {
     const failing = new MemoryQueue();
     failing.save = () => Promise.reject(new Error('quota'));
-    const messages: (string | null)[] = [];
-    const unsubscribe = useSyncStore.subscribe((state) => messages.push(state.message));
     connect(failing);
     store().rename(A, 'One');
     await vi.advanceTimersByTimeAsync(500);
     store().rename(A, 'Two');
     await vi.advanceTimersByTimeAsync(500);
-    unsubscribe();
 
-    expect(messages.filter((m) => m?.startsWith('Unsaved changes cannot be kept'))).toHaveLength(1);
+    expect(persistFailures).toEqual([
+      'Offline protection unavailable: changes are saved only while this tab is open.',
+    ]);
     expect(server.topics.get(A)?.title).toBe('Two');
+    // The save status keeps reporting saves; the failure is shown on its own (sticky notice).
+    expect(useSyncStore.getState()).toMatchObject({ status: 'saved', message: null });
+  });
+
+  it('a quick re-entry shows what the closed editor was still saving, and the next edit commits', async () => {
+    const first = connect();
+    server.latencyMs = 1_000;
+    store().rename(A, 'Saved while closing');
+    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    connections.splice(connections.indexOf(first), 1);
+    first.disconnect();
+    server.latencyMs = 0;
+
+    // Opened again at once: the snapshot is older than the commit still in flight.
+    connect();
+    expect(store().topics[A]?.title).toBe(A);
+    await vi.waitFor(() => expect(store().topics[A]?.title).toBe('Saved while closing'));
+    expect(store().topics[A]?.version).toBe(2);
+
+    store().rename(A, 'Next edit');
+    await vi.advanceTimersByTimeAsync(500);
+    expect(server.topics.get(A)).toMatchObject({ title: 'Next edit', version: 3 });
+    expect(conflicts).toEqual([]);
+  });
+
+  it('a 403 that is not about board access (CSRF, origin) keeps the edits and retries', async () => {
+    const { sync } = connect();
+    server.failures.push(new ApiError(403, 'FORBIDDEN', 'Missing or invalid CSRF token'));
+    store().rename(A, 'Kept');
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(useSyncStore.getState().status).toBe('error');
+    expect(store().topics[A]?.title).toBe('Kept');
+    expect(sync.unsaved).toBe(true);
+    await vi.waitFor(() => expect(server.topics.get(A)?.title).toBe('Kept'));
+    expect(server.sent[1]!.operationId).toBe(server.sent[0]!.operationId);
+    expect(store().topics[A]?.title).toBe('Kept');
+    expect(conflicts).toEqual([]);
+    await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('saved'));
+  });
+
+  it('a 403 BOARD_PERMISSION_DENIED reverts the unsaved edits', async () => {
+    const { sync } = connect();
+    server.failures.push(
+      new ApiError(403, 'FORBIDDEN', 'No access', [], undefined, 'BOARD_PERMISSION_DENIED'),
+    );
+    store().rename(A, 'Gone');
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(useSyncStore.getState().status).toBe('error');
+    expect(store().topics[A]?.title).toBe(A);
+    expect(sync.unsaved).toBe(false);
+    expect(server.apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports newer local titles of a rejected topic that the revert drops', async () => {
+    connect();
+    server.latencyMs = 1_000;
+    server.rejectTitle = 'BAD';
+    store().rename(A, 'BAD');
+    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    // Typed again while the rejected batch is in flight.
+    store().rename(A, 'Newer');
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(store().topics[A]?.title).toBe(A);
+    expect(conflicts).toEqual([
+      { message: 'Some changes could not be saved.', lost: 'BAD\nNewer' },
+    ]);
   });
 });
 
@@ -565,7 +636,9 @@ describe('offline queue', () => {
       dirty: { [B]: { ...server.topics.get(B)!, title: 'Lost' } },
       updatedAt: '2026-12-02T10:00:00.000Z',
     });
-    server.failures.push(new ApiError(403, 'FORBIDDEN', 'No access'));
+    server.failures.push(
+      new ApiError(403, 'FORBIDDEN', 'No access', [], undefined, 'BOARD_PERMISSION_DENIED'),
+    );
 
     const { sync } = connect(queue());
     await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('error'));

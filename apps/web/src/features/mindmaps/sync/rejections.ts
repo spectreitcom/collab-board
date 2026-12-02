@@ -21,10 +21,17 @@ const BOARD_REASONS = new Set([
 export function isBoardRejection(error: unknown): boolean {
   return (
     error instanceof ApiError &&
-    (error.status === 403 ||
-      (error.reason !== undefined && BOARD_REASONS.has(error.reason)) ||
+    ((error.reason !== undefined && BOARD_REASONS.has(error.reason)) ||
       (error.status === 404 && !error.reason?.startsWith('TOPIC_')))
   );
+}
+
+/**
+ * A 403 that is not about access to the board (the CSRF / Origin check refused the request): nothing is wrong with
+ * the operations, so they are kept and re-sent rather than reverted.
+ */
+export function isRequestRefused(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 403 && !isBoardRejection(error);
 }
 
 /** The two halves a rejected batch is re-sent in (order kept: parents stay before children). */
