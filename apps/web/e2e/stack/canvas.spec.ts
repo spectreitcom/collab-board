@@ -195,7 +195,9 @@ test('locks elements against editing', async ({ page }) => {
   await expect(elementList(page)).toHaveCount(0);
 });
 
-test('zooms with the controls, the mouse wheel and zoom to fit', async ({ page }) => {
+test('zooms with the controls, Cmd/Ctrl + wheel and zoom to fit; the plain wheel pans', async ({
+  page,
+}) => {
   const { at } = await openEditor(page, 'Navigation');
   const zoomLabel = page
     .getByRole('group', { name: 'Zoom' })
@@ -208,13 +210,28 @@ test('zooms with the controls, the mouse wheel and zoom to fit', async ({ page }
 
   const centre = at(400, 300);
   await page.mouse.move(centre.x, centre.y);
-  await page.mouse.wheel(0, -400);
-  await expect(zoomLabel).not.toHaveText('100%');
-
-  // Zoom to fit centres the content.
+  // Without a modifier the wheel scrolls the board instead of zooming.
   await page.keyboard.press('n');
   await page.mouse.click(centre.x, centre.y);
   await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await page.mouse.wheel(0, 250);
+  await expect(zoomLabel).toHaveText('100%');
+  // The 200 × 200 note centred at (400, 300) now spans y −50…150 on screen.
+  await page.mouse.click(centre.x, centre.y);
+  await expect(elementList(page)).toHaveText(['Sticky note']);
+  const scrolled = at(400, 100);
+  await page.mouse.click(scrolled.x, scrolled.y);
+  await expect(elementList(page)).toHaveText(['Sticky note (selected)']);
+  await page.keyboard.press('Escape');
+
+  // Cmd (Ctrl elsewhere) + wheel zooms.
+  await page.keyboard.down('ControlOrMeta');
+  await page.mouse.wheel(0, -400);
+  await page.keyboard.up('ControlOrMeta');
+  await expect(zoomLabel).not.toHaveText('100%');
+
+  // Zoom to fit centres the content.
   await page.getByRole('button', { name: 'Zoom to fit' }).click();
   await expect(zoomLabel).not.toHaveText('100%');
 });
@@ -345,7 +362,9 @@ test('stays smooth with 512 elements', async ({ page }, testInfo) => {
 
   const zoom = await measure(async () => {
     await page.mouse.move(centre.x, centre.y);
+    await page.keyboard.down('ControlOrMeta');
     for (let i = 0; i < 30; i++) await page.mouse.wheel(0, i < 15 ? -60 : 60);
+    await page.keyboard.up('ControlOrMeta');
   });
   await page.getByRole('button', { name: 'Zoom to fit' }).click();
 

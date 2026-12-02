@@ -244,6 +244,16 @@ diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Ka�
 - [ ] **8b.4** UML: klasa z sekcjami atrybutów i metod; dalej diagramy sekwencji i stanów.
 - [ ] **8b.5** Procesy biznesowe: tory (swimlanes), zdarzenia, bramki.
 
+### Poprawki edytora — dodane 2026-12-02 na prośbę użytkownika
+
+- [x] Zoom kółkiem tylko z ⌘ (Ctrl), samo kółko przesuwa widok — ADR-019 (odstępstwo od spec 23).
+- [x] Menu kontekstowe canvasu (prawy przycisk): wytnij / kopiuj / wklej / duplikuj, kolejność, grupowanie, blokada,
+      usuwanie; na pustym canvasie wklej tutaj, zaznacz wszystko, dopasuj widok.
+- [x] Kolor (paleta + własny) i grubość pióra oraz zakreślacza w opcjach narzędzia (zapamiętywane w przeglądarce).
+- [x] Tekst: styl (nagłówki 1–3, akapit, mały tekst), rozmiar czcionki, pogrubienie, kursywa, kolor — w opcjach
+      narzędzia i w panelu właściwości.
+- [x] Wklejanie zwykłego tekstu jako pola tekstowego.
+
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
 Szablony + galeria, tworzenie tablic z szablonu, kopiowanie treści przy duplikowaniu tablicy (przeniesione z Fazy 5), miniatury tablic, lista assetów workspace'u, sprzątanie nieużywanych assetów, SVG/PDF. (MinIO z presigned URL, walidacja i element Image — zrobione w Fazie 4b, ADR-013.)

@@ -938,3 +938,44 @@ Odstępstwa / decyzje:
 - Do poprawy później: dłuższe etykiety końcowe są wyśrodkowane w swoim punkcie i mogą nachodzić na element.
 
 **Następny krok:** 8b.2 — symbole schematu blokowego (osobny projekt).
+
+## Poprawki edytora: zoom, menu kontekstowe, style narzędzi, wklejanie tekstu — ukończone (2026-12-02)
+
+Decyzje: ADR-019.
+
+Zrobione:
+
+- Kółko myszy / przewijanie dwoma palcami przesuwa widok; zoom tylko z ⌘ (Ctrl na innych systemach, gest pinch
+  działa nadal). Shift + kółko przesuwa w poziomie; delty w liniach (Firefox) przeliczane na piksele
+  (`utils/wheel.ts`).
+- Menu kontekstowe (`@radix-ui/react-context-menu` 2.4.1 w `@board/ui`): prawy klik zaznacza kliknięty element (jeśli
+  nie był w zaznaczeniu) — wytnij, kopiuj, wklej, duplikuj, kolejność (podmenu), grupuj / rozgrupuj, zablokuj /
+  odblokuj, usuń; na pustym canvasie: wklej tutaj, zaznacz wszystko, dopasuj widok. Tablice tylko do odczytu: kopiuj,
+  zaznacz wszystko, dopasuj widok.
+- Opcje narzędzia (panel po prawej, gdy aktywne jest pióro, zakreślacz lub tekst): kolor z palety lub własny, grubość
+  linii, styl tekstu; zapamiętywane w `localStorage` (`useToolStyleStore`).
+- Tekst: nowe opcjonalne właściwości `fontWeight`, `fontStyle`, `textStyle` w kontraktach; panel właściwości ma styl
+  (Heading 1–3, Paragraph, Small text), rozmiar, B / I; wysokość pola dopasowuje się do nowego rozmiaru. Renderowanie
+  na canvasie, w edytorze tekstu i w eksporcie PNG (ten sam komponent).
+- Wklejony zwykły tekst tworzy pole tekstowe w miejscu kursora (styl narzędzia tekstu, zawijanie przy 480).
+- Własny kolor w panelu właściwości dla wszystkich elementów z kolorem.
+
+Weryfikacja:
+
+| Sprawdzenie                                       | Wynik                                                                                |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `pnpm format:check`, `lint`, `typecheck`, `build` | OK                                                                                   |
+| `pnpm test --force`                               | OK — API 198, web 156, canvas-engine 97, contracts 58, api-client 13, ui 5, utils 6  |
+| `pnpm test:integration`                           | OK — 72/72                                                                           |
+| Playwright full-stack, dev                        | OK — 42/42 (nowy `editor-tools` ×4; test zoomu i pomiar wydajności z ⌘/Ctrl + kółko) |
+| Ręcznie (zrzuty Playwright)                       | panel opcji pióra, menu kontekstowe na tekście, nagłówek pogrubiony + kursywa        |
+
+**Uwaga operacyjna:** stack dev przebudowany z `--renew-anon-volumes` (nowa zależność w `@board/ui`).
+
+Odstępstwa / ograniczenia:
+
+- Spec 23 „Mouse wheel zoom” zastąpione przez ⌘/Ctrl + kółko (ADR-019).
+- Pogrubienie / kursywa tylko dla pól tekstowych (nie dla karteczek i kształtów).
+- Wklejanie z menu kontekstowego wymaga zgody przeglądarki na odczyt schowka; Ctrl/⌘ + V działa bez niej.
+- Naprawione przy okazji: klawisze wciśnięte w otwartym menu (Escape, strzałki) nie uruchamiają skrótów edytora.
+- Eksport PNG z pogrubionym tekstem nie był sprawdzany ręcznie (ten sam komponent `ElementBody`).
