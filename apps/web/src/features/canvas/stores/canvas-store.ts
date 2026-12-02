@@ -5,6 +5,13 @@ import { immer } from 'zustand/middleware/immer';
 
 import { connectorGeometry, isAttachedTo } from '../model/connectors';
 import { normalizeBox } from '../model/element-model';
+import {
+  ancestorsOf,
+  childrenIndex,
+  groupBounds,
+  layeredOrder,
+  withDescendants,
+} from '../model/hierarchy';
 
 export interface EditorSession {
   boardId: string;
@@ -22,6 +29,8 @@ export interface ElementPatch {
   opacity?: number;
   locked?: boolean;
   visible?: boolean;
+  /** Group or frame the element belongs to (null: none). */
+  parentId?: string | null;
   /** Keys that do not exist on the element's properties are ignored. */
   properties?: Partial<ElementProperties>;
 }
@@ -60,8 +69,8 @@ const changeListeners = new Set<ChangeListener>();
 
 /**
  * Local edits (add, update, remove, reorder, history) are reported to subscribers — the canvas sync turns them into
- * board operations, the undo history records them. Connector geometry that only follows other elements is derived,
- * not reported; nor is server state applied with `applyAuthoritative`.
+ * board operations, the undo history records them. Connector and group geometry that only follows other elements is
+ * derived, not reported; nor is server state applied with `applyAuthoritative`.
  */
 export function subscribeCanvasChanges(listener: ChangeListener): () => void {
   changeListeners.add(listener);
@@ -73,21 +82,33 @@ function changed(ids: readonly string[], previous: Readonly<Record<string, Canva
   for (const listener of changeListeners) listener({ ids, previous });
 }
 
+/** Render order, bottom to top: frames below other elements, each by order key (then id). */
 function orderOf(elements: Record<string, CanvasElement>): string[] {
-  return sortByOrder(Object.values(elements)).map((e) => e.id);
+  return layeredOrder(
+    elements,
+    sortByOrder(Object.values(elements)).map((e) => e.id),
+  );
+}
+
+/** Derived geometry: connectors follow their ends, groups the bounds of their members. */
+function syncDerived(elements: Record<string, CanvasElement>, changed: ReadonlySet<string>): void {
+  const touched = syncConnectors(elements, changed);
+  syncGroups(elements, new Set([...changed, ...touched]));
 }
 
 /**
  * Keeps connector geometry in sync: connectors attached to `changed` elements (or changed themselves) get their end
- * positions and bounding box recomputed.
+ * positions and bounding box recomputed. Returns the connectors it updated.
  */
 function syncConnectors(
   elements: Record<string, CanvasElement>,
   changed: ReadonlySet<string>,
-): void {
+): string[] {
+  const updated: string[] = [];
   for (const element of Object.values(elements)) {
     if (element.type !== 'CONNECTOR') continue;
     if (!changed.has(element.id) && !isAttachedTo(element, changed)) continue;
+    updated.push(element.id);
     const { start, end, bounds } = connectorGeometry(element, elements);
     const { source, target } = element.properties;
     // Replaced rather than mutated: elements may be frozen objects shared with the server state (snapshot, sync).
@@ -101,6 +122,51 @@ function syncConnectors(
       },
     };
   }
+  return updated;
+}
+
+/** Groups containing `changed` elements (or changed themselves) take the bounds of their members. */
+function syncGroups(elements: Record<string, CanvasElement>, changed: ReadonlySet<string>): void {
+  const groups = new Set<string>();
+  for (const id of changed) {
+    if (elements[id]?.type === 'GROUP') groups.add(id);
+    for (const ancestor of ancestorsOf(elements, id)) {
+      if (ancestor.type === 'GROUP') groups.add(ancestor.id);
+    }
+  }
+  if (groups.size === 0) return;
+  const index = childrenIndex(elements);
+  for (const id of groups) {
+    const group = elements[id]!;
+    const bounds = groupBounds(elements, id, index);
+    if (!bounds) continue;
+    const box = normalizeBox('GROUP', { ...bounds, rotation: 0 });
+    if (
+      box.x === group.x &&
+      box.y === group.y &&
+      box.width === group.width &&
+      box.height === group.height &&
+      group.rotation === 0
+    )
+      continue;
+    elements[id] = { ...group, ...box };
+  }
+}
+
+/** `ids` plus everything deleted with them: members of containers, connectors attached to any of them. */
+function withCascade(elements: Record<string, CanvasElement>, ids: Iterable<string>): Set<string> {
+  const removed = withDescendants(elements, ids);
+  let found = true;
+  while (found) {
+    found = false;
+    for (const element of Object.values(elements)) {
+      if (removed.has(element.id) || element.type !== 'CONNECTOR') continue;
+      if (!isAttachedTo(element, removed)) continue;
+      removed.add(element.id);
+      found = true;
+    }
+  }
+  return removed;
 }
 
 /**
@@ -118,7 +184,7 @@ export const useCanvasStore = create<CanvasState>()(
         state.session = session;
         state.elements = Object.fromEntries(elements.map((e) => [e.id, e]));
         // Stored connector positions are only the last known ones: derive them from the loaded elements.
-        syncConnectors(state.elements, new Set(Object.keys(state.elements)));
+        syncDerived(state.elements, new Set(Object.keys(state.elements)));
         state.order = orderOf(state.elements);
       }),
 
@@ -131,7 +197,7 @@ export const useCanvasStore = create<CanvasState>()(
       const previous = get().elements;
       set((state) => {
         for (const element of elements) state.elements[element.id] = element;
-        syncConnectors(state.elements, new Set(elements.map((e) => e.id)));
+        syncDerived(state.elements, new Set(elements.map((e) => e.id)));
         state.order = orderOf(state.elements);
       });
       changed(
@@ -162,6 +228,7 @@ export const useCanvasStore = create<CanvasState>()(
             element.opacity = Math.min(Math.max(fields.opacity, 0), 1);
           if (fields.locked !== undefined) element.locked = fields.locked;
           if (fields.visible !== undefined) element.visible = fields.visible;
+          if (fields.parentId !== undefined) element.parentId = fields.parentId;
           if (properties) {
             const target = element.properties as Record<string, unknown>;
             for (const [key, value] of Object.entries(properties)) {
@@ -184,22 +251,24 @@ export const useCanvasStore = create<CanvasState>()(
           if (state.session) element.updatedBy = state.session.userId;
           updated.push(id);
         }
-        syncConnectors(state.elements, new Set(Object.keys(patches)));
+        syncDerived(state.elements, new Set(Object.keys(patches)));
       });
       changed(updated, previous);
     },
 
-    /** Deleting an element also deletes its connectors (explicit cascade policy, spec 10.13). */
+    /**
+     * Deleting an element also deletes its connectors, and deleting a group or frame its members (explicit cascade
+     * policy, spec 10.13 — the server applies the same policy).
+     */
     remove: (ids) => {
       const previous = get().elements;
-      const removed = new Set<string>();
+      let removed = new Set<string>();
       set((state) => {
-        for (const id of ids) if (state.elements[id]) removed.add(id);
-        for (const element of Object.values(state.elements)) {
-          if (element.type === 'CONNECTOR' && isAttachedTo(element, removed))
-            removed.add(element.id);
-        }
+        removed = withCascade(state.elements, ids);
+        const parents = [...removed].map((id) => state.elements[id]!.parentId);
         for (const id of removed) delete state.elements[id];
+        // Groups that lost members shrink to the rest.
+        syncGroups(state.elements, new Set(parents.filter((p): p is string => p !== null)));
         state.order = orderOf(state.elements);
       });
       changed([...removed], previous);
@@ -222,15 +291,18 @@ export const useCanvasStore = create<CanvasState>()(
 
     applyAuthoritative: (elements, removedIds) =>
       set((state) => {
-        const removed = new Set(removedIds);
-        // Connectors of removed elements were deleted with them on the server (cascade policy).
-        for (const element of Object.values(state.elements)) {
-          if (element.type === 'CONNECTOR' && isAttachedTo(element, removed))
-            removed.add(element.id);
-        }
+        // Connectors and members of removed elements were deleted with them on the server (cascade policy).
+        const removed = withCascade(state.elements, removedIds);
+        const parents = [...removed].map((id) => state.elements[id]?.parentId ?? null);
         for (const id of removed) delete state.elements[id];
         for (const element of elements) state.elements[element.id] = element;
-        syncConnectors(state.elements, new Set([...removedIds, ...elements.map((e) => e.id)]));
+        syncDerived(
+          state.elements,
+          new Set([
+            ...elements.map((e) => e.id),
+            ...parents.filter((p): p is string => p !== null),
+          ]),
+        );
         state.order = orderOf(state.elements);
       }),
 
@@ -241,7 +313,7 @@ export const useCanvasStore = create<CanvasState>()(
           if (element) state.elements[id] = element;
           else delete state.elements[id];
         }
-        syncConnectors(state.elements, new Set(states.keys()));
+        syncDerived(state.elements, new Set(states.keys()));
         state.order = orderOf(state.elements);
       });
       changed([...states.keys()], previous);

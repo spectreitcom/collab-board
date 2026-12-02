@@ -5,7 +5,7 @@ import {
   ElementLockedException,
   ElementNotDeletedException,
   ElementVersionConflictException,
-  GroupingNotSupportedException,
+  InvalidParentException,
   InvalidElementException,
   UnsupportedElementTypeException,
 } from './canvas.exceptions';
@@ -64,8 +64,9 @@ describe('CanvasElement', () => {
     expect(create({ opacity: 1.5 })).toThrow(InvalidElementException);
     expect(create({ orderKey: 'a-0' })).toThrow(InvalidElementException);
     expect(create({ properties: { invalid: true } })).toThrow(InvalidElementException);
-    expect(create({ type: 'FRAME' })).toThrow(UnsupportedElementTypeException);
-    expect(create({ parentId: ElementId.generate() })).toThrow(GroupingNotSupportedException);
+    expect(create({ type: 'LINE' })).toThrow(UnsupportedElementTypeException);
+    const id = ElementId.generate();
+    expect(create({ id, parentId: id })).toThrow(InvalidParentException);
   });
 
   it('applies changes, merges properties and increments the version', () => {

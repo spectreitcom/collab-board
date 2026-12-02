@@ -2,10 +2,12 @@ import type { CanvasElement, ConnectorElement, ConnectorEndpoint } from '@board/
 import {
   type Box,
   type ConnectorEnd,
-  connectorBounds,
+  type ConnectorRoute,
+  connectorRoute,
   type Point,
   type Rect,
   resolveConnector,
+  routeBounds,
 } from '@board/canvas-engine';
 
 import { toBox } from './element-model';
@@ -13,6 +15,8 @@ import { toBox } from './element-model';
 export interface ConnectorGeometry {
   start: Point;
   end: Point;
+  /** The drawn path (straight, orthogonal or curved, spec 10.6). */
+  route: ConnectorRoute;
   bounds: Rect;
 }
 
@@ -34,17 +38,18 @@ function endOf(
   return { box, anchor: endpoint.anchor, point: { x: endpoint.x, y: endpoint.y } };
 }
 
-/** Straight connector between its (attached or free) ends, following attached elements (spec 10.6). */
+/** Connector between its (attached or free) ends, following attached elements (spec 10.6). */
 export function connectorGeometry(
   connector: ConnectorElement,
   elements: Readonly<Record<string, CanvasElement>>,
   overrides?: PositionOverrides,
 ): ConnectorGeometry {
-  const { start, end } = resolveConnector(
+  const resolved = resolveConnector(
     endOf(connector.properties.source, elements, overrides),
     endOf(connector.properties.target, elements, overrides),
   );
-  return { start, end, bounds: connectorBounds(start, end) };
+  const route = connectorRoute(resolved, connector.properties.routing);
+  return { start: resolved.start, end: resolved.end, route, bounds: routeBounds(route.points) };
 }
 
 export function isAttachedTo(connector: ConnectorElement, ids: ReadonlySet<string>): boolean {
@@ -55,7 +60,12 @@ export function isAttachedTo(connector: ConnectorElement, ids: ReadonlySet<strin
   );
 }
 
-/** Elements a connector end may attach to. */
+/** Elements a connector end may attach to (not connectors, nor groups — their members are). */
 export function canAttach(element: CanvasElement | undefined): element is CanvasElement {
-  return element !== undefined && element.type !== 'CONNECTOR' && element.visible;
+  return (
+    element !== undefined &&
+    element.type !== 'CONNECTOR' &&
+    element.type !== 'GROUP' &&
+    element.visible
+  );
 }

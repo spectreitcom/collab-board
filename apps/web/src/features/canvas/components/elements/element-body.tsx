@@ -1,15 +1,25 @@
 import type {
   CanvasElement,
+  FrameElement,
   FreehandElement,
   ImageElement,
   LinkElement,
   ShapeElement,
 } from '@board/contracts';
-import { memo } from 'react';
+import { memo, useContext } from 'react';
 import { Circle, Ellipse, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 
 import { useAssetImage } from '../../hooks/use-asset-image';
-import { FONT_STACKS, TEXT_PADDING } from '../../model/element-model';
+import { FONT_STACKS, FRAME_TITLE_FONT_SIZE, TEXT_PADDING } from '../../model/element-model';
+import { startTextEditing } from '../../model/editor-commands';
+import { useCanvasStore, useToolStore, useViewportStore } from '../../stores';
+import { FRAME_TITLE_OFFSET, RenderZoomContext } from './render-zoom';
+
+function useRenderZoom(): number {
+  const fixed = useContext(RenderZoomContext);
+  const live = useViewportStore((s) => s.viewport.zoom);
+  return fixed ?? live;
+}
 
 /** Transparent fills still take part in hit detection, so the whole shape stays clickable. */
 const HIT_FILL = 'rgba(0,0,0,0)';
@@ -106,7 +116,67 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
     case 'CONNECTOR':
       // Rendered by ConnectorNode (no group: its geometry follows the connected elements).
       return null;
+    case 'FRAME':
+      return <FrameBody element={element} />;
+    case 'GROUP':
+      // Not drawn: members are hit and drawn themselves. The box gives the transformer its bounds.
+      return <Rect width={width} height={height} listening={false} perfectDrawEnabled={false} />;
   }
+});
+
+/** Frame area. Its title is a separate node (`FrameTitle`), so it does not change the transformer's box. */
+function FrameBody({ element }: { element: FrameElement }) {
+  const zoom = useRenderZoom();
+  return (
+    <Rect
+      width={element.width}
+      height={element.height}
+      fill={fillOf(element.properties.backgroundColor)}
+      stroke="rgba(15, 23, 42, 0.18)"
+      strokeWidth={1 / zoom}
+      shadowColor="rgba(15, 23, 42, 0.08)"
+      shadowBlur={6 / zoom}
+      shadowForStrokeEnabled={false}
+      perfectDrawEnabled={false}
+    />
+  );
+}
+
+/**
+ * Frame title above the frame's top-left corner, at a constant size on screen (spec 23 "Frame titles"). Clicking it
+ * selects the frame; the node id is `title-<frame id>` so drags can move it with the frame.
+ */
+export const FrameTitle = memo(function FrameTitle({ id }: { id: string }) {
+  const element = useCanvasStore((s) => s.elements[id]);
+  const editing = useToolStore(
+    (s) => s.interaction.mode === 'EDITING_TEXT' && s.interaction.elementId === id,
+  );
+  const zoom = useRenderZoom();
+  if (element?.type !== 'FRAME' || editing) return null;
+  const title = element.properties.title;
+  return (
+    <Text
+      id={`title-${id}`}
+      name="frame-title"
+      frameId={id}
+      x={element.x}
+      y={element.y}
+      offsetY={FRAME_TITLE_OFFSET / zoom}
+      width={element.width}
+      height={(FRAME_TITLE_FONT_SIZE * 1.4) / zoom}
+      text={title || 'Frame'}
+      fill={title ? '#334155' : '#94a3b8'}
+      fontSize={FRAME_TITLE_FONT_SIZE / zoom}
+      fontFamily={FONT_STACKS.SANS}
+      fontStyle="500"
+      wrap="none"
+      ellipsis
+      visible={element.visible}
+      onDblClick={() => startTextEditing(id)}
+      onDblTap={() => startTextEditing(id)}
+      perfectDrawEnabled={false}
+    />
+  );
 });
 
 function Placeholder({

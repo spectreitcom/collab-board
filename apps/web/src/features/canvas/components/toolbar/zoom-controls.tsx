@@ -1,14 +1,67 @@
-import { Maximize, Minus, Plus } from 'lucide-react';
+import { cn } from '@board/ui/lib/utils';
+import { Grid3x3, Map as MapIcon, Maximize, Minus, Plus } from 'lucide-react';
 import type * as React from 'react';
 
 import { zoomToContent } from '../../model/editor-commands';
-import { useViewportStore } from '../../stores';
+import { useSnapStore, useViewportStore } from '../../stores';
+import { Minimap } from '../editor/minimap';
 
 /** Mouse clicks keep focus on the canvas, so Space still pans afterwards. */
 const keepFocus = (event: React.PointerEvent) => event.preventDefault();
 
 const buttonClass =
   'grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50';
+
+/** Bottom-right view controls (spec 26): minimap, snap to grid and zoom. */
+export function ViewControls() {
+  const minimap = useSnapStore((s) => s.minimap);
+  const setMinimap = useSnapStore((s) => s.setMinimap);
+  const snapToGrid = useSnapStore((s) => s.snapToGrid);
+  return (
+    <div className="flex flex-col items-end gap-2">
+      {minimap ? (
+        <div className="rounded-xl border bg-background p-1 shadow-sm">
+          <Minimap />
+        </div>
+      ) : null}
+      <div className="flex items-center gap-2">
+        <div
+          role="group"
+          aria-label="View options"
+          className="flex items-center gap-0.5 rounded-xl border bg-background p-1 shadow-sm"
+        >
+          <button
+            type="button"
+            onPointerDown={keepFocus}
+            className={cn(buttonClass, minimap && 'text-primary')}
+            aria-label="Minimap"
+            aria-pressed={minimap}
+            title={minimap ? 'Hide minimap' : 'Show minimap'}
+            onClick={() => setMinimap(!minimap)}
+          >
+            <MapIcon className="size-4" aria-hidden />
+          </button>
+          <button
+            type="button"
+            onPointerDown={keepFocus}
+            className={cn(buttonClass, snapToGrid && 'bg-primary/10 text-primary')}
+            aria-label="Snap to grid"
+            aria-pressed={snapToGrid}
+            title={
+              snapToGrid
+                ? 'Snapping to the grid (click to snap to elements)'
+                : 'Snapping to elements (click to snap to the grid)'
+            }
+            onClick={() => useSnapStore.getState().setSnapToGrid(!snapToGrid)}
+          >
+            <Grid3x3 className="size-4" aria-hidden />
+          </button>
+        </div>
+        <ZoomControls />
+      </div>
+    </div>
+  );
+}
 
 export function ZoomControls() {
   const zoom = useViewportStore((s) => s.viewport.zoom);

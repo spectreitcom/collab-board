@@ -4,8 +4,8 @@ import {
   ElementLockedException,
   ElementNotDeletedException,
   ElementVersionConflictException,
-  GroupingNotSupportedException,
   InvalidElementException,
+  InvalidParentException,
   UnsupportedElementTypeException,
 } from './canvas.exceptions';
 import {
@@ -141,6 +141,19 @@ export class CanvasElement extends AggregateRoot<ElementId> {
     return ids;
   }
 
+  get locked(): boolean {
+    return this.props.locked;
+  }
+
+  /** Throws unless the element is live and at `expectedVersion`. */
+  assertCurrent(expectedVersion: number): void {
+    this.assertEditable(expectedVersion);
+  }
+
+  get parentId(): string | null {
+    return this.props.parentId;
+  }
+
   isAttachedToAny(ids: ReadonlySet<string>): boolean {
     return this.referencedElementIds.some((id) => ids.has(id));
   }
@@ -178,8 +191,9 @@ export class CanvasElement extends AggregateRoot<ElementId> {
   }
 
   /**
-   * Deletion caused by deleting a connected element (spec 10.13: explicit cascade policy — connectors are deleted
-   * with the elements they are attached to, regardless of their own lock).
+   * Deletion caused by deleting a connected element or a container (spec 10.13: explicit cascade policy — connectors
+   * are deleted with the elements they are attached to, members with their group or frame, regardless of their own
+   * lock).
    */
   deleteByCascade(ctx: EditContext): void {
     if (this.isDeleted) return;
@@ -231,8 +245,8 @@ export class CanvasElement extends AggregateRoot<ElementId> {
       throw new InvalidElementException('Opacity must be between 0 and 1', props.id);
     if (!isValidOrderKey(props.orderKey))
       throw new InvalidElementException('Invalid order key', props.id);
-    // Parent relationships (groups, frames) arrive in Phase 7; until then every element is top-level,
-    // which also rules out circular parent-child relationships.
-    if (props.parentId !== null) throw new GroupingNotSupportedException();
+    // Rules that need the parent (its type, cycles) are checked for the whole batch (`hierarchyViolation`).
+    if (props.parentId === props.id)
+      throw new InvalidParentException('An element cannot contain itself', props.id);
   }
 }

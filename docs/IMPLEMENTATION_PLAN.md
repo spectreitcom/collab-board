@@ -209,7 +209,18 @@ Spec umieszcza undo/redo i eksport PNG w fazach 7 i 10, ale wymaga ich w MVP. Wy
 
 ### Faza 7 – Zaawansowany edytor
 
-Grupowanie, ramki, kopiuj/wklej, wyrównanie, snapping, minimapa, pełne skróty, floating toolbar, konektory łamane/krzywe. (Proste konektory, rysowanie odręczne, duplikowanie i panel właściwości — zrobione w Fazach 4/4b.)
+(Proste konektory, rysowanie odręczne, duplikowanie i panel właściwości — zrobione w Fazach 4/4b.)
+
+- [x] Kontrakty i backend: typy `FRAME` / `GROUP`, zmiana `parentId`, reguły hierarchii (bez zagnieżdżonych ramek, bez cykli), kaskadowe usuwanie członków, routing konektorów (ADR-017).
+- [x] Grupowanie / rozgrupowanie (Ctrl/⌘ + G, Ctrl/⌘ + Shift + G), przesuwanie grupy, zaznaczanie wewnątrz grupy (dwuklik).
+- [x] Ramki: narzędzie F, tytuły (edycja w miejscu), członkostwo elementów, eksport PNG ramki.
+- [x] Kopiuj / wytnij / wklej przez schowek systemowy (także między tablicami), duplikowanie z członkami.
+- [x] Wyrównanie i rozkład (panel właściwości); snapping do elementów z liniami pomocniczymi i do siatki (przełącznik), Alt wyłącza.
+- [x] Minimapa, pływający pasek kontekstowy, okno skrótów (`?`).
+- [x] Konektory łamane (orthogonal) i krzywe (bezier).
+- [x] Testy jednostkowe, integracyjne i E2E.
+
+**Status (2026-12-02): ukończona** — szczegóły w `PROGRESS.md`. Odłożone: skalowanie/obrót grup, przycinanie zawartości ramek, snapping przy zmianie rozmiaru.
 
 ### Faza 8 – Udostępnianie i komentarze (sekcje 12, 13, 17)
 
@@ -248,4 +259,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-MVP ukończone (Fazy 1–6b) + role tablicowe z Fazy 8. Dalej: Faza 7 (zaawansowany edytor).
+MVP ukończone (Fazy 1–6b), role tablicowe z Fazy 8 i Faza 7 (zaawansowany edytor). Dalej: reszta Fazy 8 (zaproszenia do
+tablic, share linki, komentarze, wzmianki, powiadomienia).

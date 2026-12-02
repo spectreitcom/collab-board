@@ -4,6 +4,7 @@ import {
   Circle,
   Diamond,
   Eraser,
+  Frame,
   Hand,
   Highlighter,
   ImagePlus,
@@ -54,7 +55,10 @@ const GROUPS: ToolButton[][] = [
     { id: 'highlighter', label: 'Highlighter', shortcut: 'M', icon: Highlighter },
     { id: 'eraser', label: 'Eraser', shortcut: 'E', icon: Eraser },
   ],
-  [{ id: 'connector', label: 'Connector', shortcut: 'L', icon: Spline }],
+  [
+    { id: 'connector', label: 'Connector', shortcut: 'L', icon: Spline },
+    { id: 'frame', label: 'Frame', shortcut: 'F', icon: Frame },
+  ],
 ];
 
 /** Mouse clicks keep focus on the canvas, so Space still pans afterwards. */

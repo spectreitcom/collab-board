@@ -25,6 +25,11 @@ export function rememberPointer(screen: Point | null): void {
   lastPointer = screen;
 }
 
+/** The pointer over the canvas in world coordinates, or null when it is elsewhere. */
+export function pointerWorld(): Point | null {
+  return lastPointer ? screenToWorld(lastPointer, useViewportStore.getState().viewport) : null;
+}
+
 /** World point for inserted content: the last pointer position over the canvas, else the centre of the view. */
 export function insertionPoint(): Point {
   const { viewport, screen } = useViewportStore.getState();

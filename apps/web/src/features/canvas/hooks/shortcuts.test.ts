@@ -21,13 +21,21 @@ describe('resolveShortcut', () => {
     expect(resolveShortcut(key('m'))).toEqual({ type: 'tool', tool: 'highlighter' });
     expect(resolveShortcut(key('e'))).toEqual({ type: 'tool', tool: 'eraser' });
     expect(resolveShortcut(key('l'))).toEqual({ type: 'tool', tool: 'connector' });
+    expect(resolveShortcut(key('f'))).toEqual({ type: 'tool', tool: 'frame' });
     expect(resolveShortcut(key('x'))).toBeNull();
   });
 
   it('treats Ctrl and Cmd alike', () => {
     expect(resolveShortcut(key('a', { ctrlKey: true }))).toEqual({ type: 'selectAll' });
     expect(resolveShortcut(key('d', { metaKey: true }))).toEqual({ type: 'duplicate' });
+    // Copy, cut and paste go through the clipboard events.
     expect(resolveShortcut(key('v', { metaKey: true }))).toBeNull();
+    expect(resolveShortcut(key('c', { ctrlKey: true }))).toBeNull();
+    expect(resolveShortcut(key('g', { ctrlKey: true }))).toEqual({ type: 'group' });
+    expect(resolveShortcut(key('G', { metaKey: true, shiftKey: true }))).toEqual({
+      type: 'ungroup',
+    });
+    expect(resolveShortcut(key('?', { shiftKey: true }))).toEqual({ type: 'help' });
   });
 
   it('maps delete, escape and arrow nudges (Shift = 10 px)', () => {

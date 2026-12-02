@@ -7,7 +7,7 @@ import type { CanvasElement, CanvasElementDraft, ElementOperation } from '@board
  */
 
 const GEOMETRY = ['x', 'y', 'width', 'height', 'rotation'] as const;
-const FIELDS = [...GEOMETRY, 'opacity', 'locked', 'visible', 'orderKey'] as const;
+const FIELDS = [...GEOMETRY, 'opacity', 'locked', 'visible', 'orderKey', 'parentId'] as const;
 type Field = (typeof FIELDS)[number];
 
 export function toDraft(element: CanvasElement): CanvasElementDraft {

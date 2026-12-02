@@ -760,3 +760,78 @@ anonimowym wolumenie); pierwszy przebieg E2E przed przebudową nie przeszedł z 
 Uprawnienia jawne zostają po usunięciu z workspace'u, ale nie dają dostępu (polityka wymaga członkostwa).
 
 **Następny krok:** Faza 7 — zaawansowany edytor.
+
+## Faza 7 – Zaawansowany edytor — ukończona (2026-12-02)
+
+Gałąź `feat/advanced-editor`. Decyzja architektoniczna: ADR-017 (grupy i ramki jako relacje `parentId`).
+
+**Kontrakty i backend (moduł Canvas):**
+
+- Nowe typy elementów `FRAME` (tytuł ≤ 200 znaków, tło) i `GROUP` (bez właściwości); `ElementChanges.parentId`;
+  `ConnectorProperties.routing`: `straight` | `orthogonal` | `curved`.
+- Funkcja domenowa `hierarchyViolation` (bez frameworka): rodzic to żywy `GROUP`/`FRAME` tej samej tablicy, ramki nie są
+  zagnieżdżane, brak cykli, głębokość ≤ 16. Sprawdzana dla stanu końcowego batcha (kolejność operacji bez znaczenia);
+  brakujący/usunięty rodzic → konflikt wersji, błędna struktura → `INVALID_PARENT` (422). Usunięty wyjątek
+  `GROUPING_NOT_SUPPORTED`.
+- Kaskada w `ApplyBoardOperationsHandler`: usunięcie kontenera usuwa członków (rekurencyjnie, także zablokowanych) i
+  konektory przypięte do usuniętych elementów — chyba że batch przenosi ich gdzie indziej (rozgrupowanie). Zablokowany
+  element można usunąć tylko kaskadą. Nowa metoda repozytorium `findLiveChildren`.
+- Bez migracji: kolumna `parent_id` i indeks istniały od Fazy 5.
+
+**Frontend:**
+
+- Model hierarchii (`model/hierarchy.ts`): członkowie, przodkowie, efektywna blokada (blokada grupy blokuje członków),
+  cel kliknięcia (cała grupa; dwuklik — poziom głębiej), członkostwo w ramkach (środek elementu w ramce), kolejność
+  renderowania (ramki pod wszystkim).
+- Store: geometria grup wyliczana z członków (jak konektory — nie jest raportowana jako zmiana), kaskada przy usuwaniu,
+  `parentId` w łatkach. Grupowanie/rozgrupowanie/utworzenie ramki to jedna zmiana (`restoreStates`) → jeden krok undo i
+  jeden atomowy batch.
+- Sync: przy dzieleniu na batche kontenery tworzone idą pierwsze, usuwane ostatnie; usunięcia wynikające z kaskady nie
+  są wysyłane (serwer je zwraca); elementy usunięte kaskadą serwera (np. dodane przez kogoś innego) znikają lokalnie.
+- Komendy: `groupSelection` / `ungroupSelection`, `alignSelection` / `distributeSelection` (`@board/canvas-engine`
+  `alignRects`, `distributeRects`), `translateEach` (przesunięcie z członkami + członkostwo w ramkach), `addFrame`,
+  `cloneElements` (duplikowanie i wklejanie z przemapowaniem id, rodziców i końców konektorów).
+- Schowek: zdarzenia `copy` / `cut` / `paste` (JSON z markerem `board-elements`, walidowany Zod); wklejanie w miejscu
+  kursora, bez kursora obok oryginałów; działa między tablicami (referencje do nieskopiowanych elementów odpinane).
+- Snapping przy przeciąganiu (`snapToElements`, `snapRectToGrid` w canvas-engine): krawędzie i środki widocznych
+  elementów w promieniu 6 px ekranu, różowe linie pomocnicze; przełącznik „Snap to grid” (siatka 24, zapamiętywany);
+  Alt wyłącza.
+- Ramki: narzędzie **F**, tytuł nad ramką o stałym rozmiarze na ekranie (osobny węzeł, nie wpływa na transformer),
+  edycja dwuklikiem lub w panelu, brak obrotu; zmiana rozmiaru aktualizuje członkostwo. Eksport PNG: opcja „Frame …”
+  (obszar ramki, przycięty).
+- Konektory łamane i krzywe (`connectorRoute`: kierunki wyjścia z boków elementów, uproszczone łamanie; krzywa Béziera);
+  wybór „Straight / Elbow / Curved” w panelu.
+- UI: sekcja „Group and align” w panelu, pływający pasek nad zaznaczeniem (kolory, duplikuj, grupuj, blokuj, usuń;
+  ukryty podczas gestów), minimapa (Canvas 2D, klik/przeciągnięcie przenosi widok; domyślnie zwinięta, zapamiętywana),
+  okno skrótów (`?` i przycisk w nagłówku). Panel właściwości przewija się zamiast wchodzić pod kontrolki widoku.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                                      | Wynik                                                                               |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6)                  | OK                                                                                  |
+| `pnpm test --force`                                                              | OK — API 188, web 112, canvas-engine 80, contracts 51, api-client 13, ui 5, utils 6 |
+| `pnpm test:integration`                                                          | OK — 68 (nowy: grupy/ramki, kaskada, `INVALID_PARENT`)                              |
+| Playwright smoke                                                                 | OK — 5                                                                              |
+| Playwright full-stack, dev (dwa przebiegi)                                       | OK — 35/35 (nowe: `advanced-editor.spec.ts` ×2)                                     |
+| Playwright full-stack, obrazy produkcyjne (`board-ci`, port 8080), dwa przebiegi | OK — 35/35                                                                          |
+
+**Znalezione i naprawione w trakcie:** minimapa zasłaniała dół panelu właściwości, a pływający pasek — uchwyt obrotu
+transformera (3 testy E2E z Faz 4–5) → pasek 66 px nad zaznaczeniem, minimapa domyślnie zwinięta, panel przewijany.
+
+**Uwaga operacyjna:** stack dev przebudowany z `--renew-anon-volumes`. Pierwszy przebieg na `board-ci` trafił w limit
+rejestracji (`AUTH_RATE_LIMIT_PER_MINUTE=10`, 429 — konfiguracja uruchomienia, nie kod); kolejne przebiegi z
+`AUTH_RATE_LIMIT_PER_MINUTE=1000`. `board-ci` zatrzymany (`stop`).
+
+**Odstępstwa / odłożone:**
+
+- Grupowanie jako zwykły batch (CREATE + UPDATE `parentId`) zamiast osobnych typów operacji `GROUP_ELEMENTS` /
+  `UNGROUP_ELEMENTS` (zostają zarezerwowane) — ADR-017.
+- Grupy tylko się przesuwają (bez skalowania i obrotu — spec 23 dopuszcza później); ramki nie przycinają zawartości;
+  snapping tylko przy przesuwaniu (nie przy zmianie rozmiaru).
+- Zaznaczanie prostokątem trzeba zacząć poza ramką (przeciągnięcie wnętrza ramki ją przesuwa).
+- „Add comment” w pływającym pasku i narzędzie **C** — z komentarzami (Faza 8). Osobne narzędzia Line/Arrow nie
+  powstały: linie i strzałki to konektory (L), bez lub z grotami.
+- Obrazy wklejone na tablicę z innego workspace'u pokazują placeholder dla osób bez dostępu do assetu.
+
+**Następny krok:** reszta Fazy 8 — zaproszenia do tablic, share linki, komentarze, wzmianki, powiadomienia.

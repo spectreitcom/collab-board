@@ -2,11 +2,14 @@ import {
   type CanvasElement,
   type ConnectorElement,
   type ConnectorEndpoint,
+  type ConnectorRouting,
   COORDINATE_LIMIT,
   ELEMENT_MAX_SIZE,
   ELEMENT_MIN_SIZE,
   type EditableElementType,
   type FontFamily,
+  type FrameElement,
+  type GroupElement,
   type FreehandTool,
   type LinkPreview,
   type ShapeElementType,
@@ -71,6 +74,14 @@ export const PEN_COLORS = [
   '#9333ea',
   '#ea580c',
 ] as const;
+export const FRAME_COLORS = [
+  '#ffffff',
+  '#f1f5f9',
+  '#fef9c3',
+  '#dcfce7',
+  '#dbeafe',
+  '#fce7f3',
+] as const;
 export const HIGHLIGHTER_COLORS = ['#facc15', '#4ade80', '#f472b6', '#60a5fa', '#fb923c'] as const;
 
 export const PEN_STYLE: Record<FreehandTool, { color: string; width: number; opacity: number }> = {
@@ -105,7 +116,13 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   LINK: 'Link',
   FREEHAND: 'Drawing',
   CONNECTOR: 'Connector',
+  FRAME: 'Frame',
+  GROUP: 'Group',
 };
+
+export const DEFAULT_FRAME_SIZE = { width: 800, height: 600 } as const;
+/** Frame titles are drawn above the frame, at a constant screen size. */
+export const FRAME_TITLE_FONT_SIZE = 13;
 
 const STICKY_DEFAULTS: StickyNoteProperties = {
   text: '',
@@ -284,6 +301,7 @@ export function createConnectorElement(
   source: ConnectorEndpoint,
   target: ConnectorEndpoint,
   context: ElementContext,
+  routing: ConnectorRouting = 'straight',
 ): ConnectorElement {
   const base = baseFields(
     'CONNECTOR',
@@ -296,7 +314,7 @@ export function createConnectorElement(
     properties: {
       source,
       target,
-      routing: 'straight',
+      routing,
       strokeColor: '#334155',
       strokeWidth: 2,
       strokeStyle: 'solid',
@@ -304,6 +322,33 @@ export function createConnectorElement(
       endArrowhead: 'arrow',
       points: [],
     },
+  };
+}
+
+/** A frame occupying `rect` (spec 23: frames with titles). */
+export function createFrameElement(
+  rect: Rect,
+  title: string,
+  context: ElementContext,
+): FrameElement {
+  return {
+    ...baseFields('FRAME', rect, context),
+    type: 'FRAME',
+    properties: { title, backgroundColor: FRAME_COLORS[0] },
+  };
+}
+
+/** A group around members occupying `bounds`; the members reference it through `parentId`. */
+export function createGroupElement(
+  bounds: Rect,
+  parentId: string | null,
+  context: ElementContext,
+): GroupElement {
+  return {
+    ...baseFields('GROUP', bounds, context),
+    parentId,
+    type: 'GROUP',
+    properties: {},
   };
 }
 
@@ -332,6 +377,8 @@ export function hitShapeOf(type: EditableElementType): HitShape {
     case 'LINK':
     case 'FREEHAND':
     case 'CONNECTOR':
+    case 'FRAME':
+    case 'GROUP':
       return 'rect';
   }
 }
@@ -361,6 +408,8 @@ export function textOf(element: CanvasElement): string | null {
     case 'LINK':
     case 'FREEHAND':
     case 'CONNECTOR':
+    case 'FRAME':
+    case 'GROUP':
       return null;
   }
 }
@@ -381,6 +430,12 @@ export function describeElement(element: CanvasElement): string {
       return element.properties.tool === 'highlighter' ? 'Highlight' : 'Drawing';
     case 'CONNECTOR':
       return 'Connector';
+    case 'FRAME': {
+      const title = element.properties.title.trim();
+      return title ? `Frame: ${title}` : 'Frame';
+    }
+    case 'GROUP':
+      return 'Group';
     case 'STICKY_NOTE':
     case 'TEXT':
     case 'RECTANGLE':
@@ -400,6 +455,7 @@ export type ColorProperty = 'backgroundColor' | 'fillColor' | 'color' | 'strokeC
 export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
   switch (element.type) {
     case 'STICKY_NOTE':
+    case 'FRAME':
       return 'backgroundColor';
     case 'TEXT':
       return 'color';
@@ -413,6 +469,7 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
       return 'strokeColor';
     case 'IMAGE':
     case 'LINK':
+    case 'GROUP':
       return null;
   }
 }
@@ -420,6 +477,7 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
 export function currentColor(element: CanvasElement): string | null {
   switch (element.type) {
     case 'STICKY_NOTE':
+    case 'FRAME':
       return element.properties.backgroundColor;
     case 'TEXT':
       return element.properties.color;
@@ -433,6 +491,7 @@ export function currentColor(element: CanvasElement): string | null {
       return element.properties.strokeColor;
     case 'IMAGE':
     case 'LINK':
+    case 'GROUP':
       return null;
   }
 }
@@ -453,8 +512,11 @@ export function paletteFor(element: CanvasElement): readonly string[] {
     case 'DIAMOND':
     case 'TRIANGLE':
       return SHAPE_FILLS;
+    case 'FRAME':
+      return FRAME_COLORS;
     case 'IMAGE':
     case 'LINK':
+    case 'GROUP':
       return [];
   }
 }

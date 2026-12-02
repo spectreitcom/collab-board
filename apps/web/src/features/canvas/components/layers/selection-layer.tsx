@@ -11,13 +11,20 @@ import { pointsToFlat, resolveConnector } from '@board/canvas-engine';
 import { memo, useEffect, useRef } from 'react';
 import { Arrow, Circle, Layer, Line, Rect, Transformer } from 'react-konva';
 
-import { moveConnectorEnd, updateElements } from '../../model/editor-commands';
+import { connectorGeometry } from '../../model/connectors';
+import {
+  moveConnectorEnd,
+  refreshFrameMembership,
+  updateElements,
+} from '../../model/editor-commands';
 import { PEN_STYLE, toBox } from '../../model/element-model';
+import { isEffectivelyLocked } from '../../model/hierarchy';
 import {
   type ElementPatch,
   IDLE,
   useCanvasStore,
   useSelectionStore,
+  useSnapStore,
   useToolStore,
   useViewportStore,
 } from '../../stores';
@@ -32,6 +39,7 @@ export const SelectionLayer = memo(function SelectionLayer() {
       <SelectionTransformer />
       <ConnectorSelection />
       <InteractionOverlay />
+      <SnapGuides />
     </Layer>
   );
 });
@@ -57,6 +65,13 @@ function SelectionTransformer() {
   const onlyImages = useCanvasStore(
     (s) => selectedIds.length > 0 && selectedIds.every((id) => s.elements[id]?.type === 'IMAGE'),
   );
+  // Groups move as a whole (nested transformations come later, spec 23); frames resize but never rotate.
+  const hasGroup = useCanvasStore((s) =>
+    selectedIds.some((id) => s.elements[id]?.type === 'GROUP'),
+  );
+  const hasFrame = useCanvasStore((s) =>
+    selectedIds.some((id) => s.elements[id]?.type === 'FRAME'),
+  );
 
   useEffect(() => {
     const transformer = ref.current;
@@ -69,7 +84,12 @@ function SelectionTransformer() {
           .filter((id) => {
             const element = elements[id];
             // Connectors follow their ends; they are edited with their end handles instead.
-            return element && !element.locked && element.visible && element.type !== 'CONNECTOR';
+            return (
+              element &&
+              !isEffectivelyLocked(elements, id) &&
+              element.visible &&
+              element.type !== 'CONNECTOR'
+            );
           })
           .map((id) => stage.findOne(`#${id}`))
           .filter((node): node is Konva.Node => node !== undefined);
@@ -85,6 +105,8 @@ function SelectionTransformer() {
       ref={ref}
       name="transformer"
       keepRatio={onlyImages}
+      resizeEnabled={!hasGroup}
+      rotateEnabled={!hasGroup && !hasFrame}
       shiftBehavior={onlyImages ? 'inverted' : 'default'}
       flipEnabled={false}
       ignoreStroke
@@ -136,6 +158,10 @@ function SelectionTransformer() {
           patches[element.id] = box;
         }
         updateElements(patches);
+        // A resized frame takes in the elements now inside it and lets go of the others.
+        if (transformer.nodes().some((node) => elements[node.id()]?.type === 'FRAME')) {
+          refreshFrameMembership();
+        }
         useToolStore.getState().setInteraction(IDLE);
       }}
     />
@@ -151,8 +177,10 @@ function ConnectorSelection() {
     return element?.type === 'CONNECTOR' ? element : null;
   });
   const zoom = useViewportStore((s) => s.viewport.zoom);
+  const elements = useCanvasStore((s) => s.elements);
   if (!connector) return null;
   const p = connector.properties;
+  const { route } = connectorGeometry(connector, elements);
   const handle = (end: 'source' | 'target') => {
     const point = p[end];
     return (
@@ -165,7 +193,7 @@ function ConnectorSelection() {
         fill={point.elementId ? ACCENT : '#ffffff'}
         stroke={ACCENT}
         strokeWidth={2 / zoom}
-        draggable={canEdit && !connector.locked}
+        draggable={canEdit && !isEffectivelyLocked(elements, connector.id)}
         onDragEnd={(event) => {
           moveConnectorEnd(connector.id, end, { x: event.target.x(), y: event.target.y() });
         }}
@@ -175,7 +203,8 @@ function ConnectorSelection() {
   return (
     <>
       <Line
-        points={[p.source.x, p.source.y, p.target.x, p.target.y]}
+        points={route.points}
+        bezier={route.bezier}
         stroke={ACCENT}
         strokeWidth={p.strokeWidth + 8 / zoom}
         opacity={0.25}
@@ -266,5 +295,31 @@ function InteractionOverlay() {
       strokeWidth={1 / zoom}
       dash={[4 / zoom, 4 / zoom]}
     />
+  );
+}
+
+/** Alignment guides while dragging (spec 23). */
+function SnapGuides() {
+  const guides = useSnapStore((s) => s.guides);
+  const zoom = useViewportStore((s) => s.viewport.zoom);
+  if (guides.length === 0) return null;
+  return (
+    <>
+      {guides.map((guide, index) => (
+        <Line
+          key={index}
+          name="snap-guide"
+          points={
+            guide.orientation === 'vertical'
+              ? [guide.position, guide.from, guide.position, guide.to]
+              : [guide.from, guide.position, guide.to, guide.position]
+          }
+          stroke="#ec4899"
+          strokeWidth={1 / zoom}
+          dash={[4 / zoom, 3 / zoom]}
+          listening={false}
+        />
+      ))}
+    </>
   );
 }

@@ -6,6 +6,7 @@ import { Layer } from 'react-konva';
 import { toBox } from '../../model/element-model';
 import { useCanvasStore, useSelectionStore, useViewportStore } from '../../stores';
 import { ConnectorNode } from '../elements/connector-node';
+import { FrameTitle } from '../elements/element-body';
 import { ElementNode } from '../elements/element-node';
 
 function visibleElementIds(
@@ -65,6 +66,9 @@ export const ElementsLayer = memo(function ElementsLayer() {
         ) : (
           <ElementNode key={id} id={id} />
         ),
+      )}
+      {visibleIds.map((id) =>
+        elements[id]?.type === 'FRAME' ? <FrameTitle key={`title-${id}`} id={id} /> : null,
       )}
     </Layer>
   );

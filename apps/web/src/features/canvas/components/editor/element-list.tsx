@@ -23,8 +23,12 @@ export function ElementList() {
             data-width={Math.round(element.width)}
             data-height={Math.round(element.height)}
             data-color={currentColor(element)}
+            data-routing={element.type === 'CONNECTOR' ? element.properties.routing : undefined}
           >
             {describeElement(element)}
+            {element.parentId && elements[element.parentId]
+              ? ` (in ${describeElement(elements[element.parentId]!)})`
+              : ''}
             {element.locked ? ' (locked)' : ''}
             {selectedIds.includes(id) ? ' (selected)' : ''}
           </li>

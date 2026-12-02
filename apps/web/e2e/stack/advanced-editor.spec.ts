@@ -1,0 +1,179 @@
+import { expect, type Page, test } from '@playwright/test';
+
+import { createBoard, createWorkspace, open, register, uniqueEmail } from './helpers';
+
+/* Phase 7: groups, frames, copy/paste, alignment, connector routing, minimap and shortcuts (spec 23–26). */
+
+const items = (page: Page) =>
+  page.getByRole('list', { name: 'Board elements' }).getByRole('listitem');
+
+async function geometry(page: Page, index: number) {
+  return items(page)
+    .nth(index)
+    .evaluate((item) => {
+      const d = (item as HTMLElement).dataset;
+      return { x: Number(d.x), y: Number(d.y), width: Number(d.width), height: Number(d.height) };
+    });
+}
+
+async function canvasPoint(page: Page) {
+  const canvas = page.getByTestId('board-canvas');
+  await expect(canvas.locator('canvas').first()).toBeVisible();
+  const box = (await canvas.boundingBox())!;
+  return (x: number, y: number) => ({ x: box.x + x, y: box.y + y });
+}
+
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await page.mouse.up();
+}
+
+const saved = (page: Page) =>
+  expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+async function newBoard(page: Page, name: string) {
+  await register(page, uniqueEmail('editor'), 'Editor User');
+  await createWorkspace(page, 'Advanced');
+  await createBoard(page, name);
+  return { url: page.url(), at: await canvasPoint(page) };
+}
+
+async function rectangleAt(page: Page, point: { x: number; y: number }) {
+  await page.keyboard.press('r');
+  await page.mouse.click(point.x, point.y);
+}
+
+test('groups move together, frames carry their contents, and both persist', async ({ page }) => {
+  const { url, at } = await newBoard(page, 'Structure');
+  // Rectangles 160 × 120 centred on the clicks: 220–380 and 520–680, 240–360.
+  await rectangleAt(page, at(300, 300));
+  await rectangleAt(page, at(600, 300));
+
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+g');
+  await expect(items(page)).toHaveText([
+    'Rectangle (in Group)',
+    'Rectangle (in Group)',
+    'Group (selected)',
+  ]);
+  // Dragging one member moves the whole group (no other element to snap to).
+  await drag(page, at(300, 300), at(300, 400));
+  await expect.poll(() => geometry(page, 0)).toMatchObject({ x: 220, y: 340 });
+  await expect.poll(() => geometry(page, 1)).toMatchObject({ x: 520, y: 340 });
+
+  // A click selects the group, a double click a member inside it.
+  await page.mouse.click(at(300, 400).x, at(300, 400).y);
+  await expect(items(page).last()).toHaveText('Group (selected)');
+  await page.mouse.dblclick(at(300, 400).x, at(300, 400).y);
+  await expect(items(page).first()).toHaveText('Rectangle (in Group) (selected)');
+
+  // Escape clears the selection; select all takes the group (top-level items only).
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+a');
+  await expect(items(page).last()).toHaveText('Group (selected)');
+  await page.keyboard.press('Control+Shift+g');
+  await expect(items(page)).toHaveText(['Rectangle (selected)', 'Rectangle (selected)']);
+
+  // A frame drawn around the rectangles takes them in; it is drawn below them.
+  await page.keyboard.press('f');
+  await drag(page, at(150, 200), at(760, 560));
+  await expect(items(page)).toHaveText([
+    'Frame: Frame 1 (selected)',
+    'Rectangle (in Frame: Frame 1)',
+    'Rectangle (in Frame: Frame 1)',
+  ]);
+
+  // Rename it from the title above its top-left corner.
+  await page.mouse.dblclick(at(170, 190).x, at(170, 190).y);
+  const title = page.getByLabel('Frame title');
+  await title.fill('Sprint');
+  await title.press('Enter');
+  await expect(items(page).first()).toHaveText('Frame: Sprint (selected)');
+
+  // Dragging the frame body moves its contents.
+  await drag(page, at(700, 250), at(700, 300));
+  await expect.poll(() => geometry(page, 0)).toMatchObject({ x: 150, y: 250 });
+  await expect.poll(() => geometry(page, 1)).toMatchObject({ y: 390 });
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveText([
+    'Frame: Sprint',
+    'Rectangle (in Frame: Sprint)',
+    'Rectangle (in Frame: Sprint)',
+  ]);
+  await expect.poll(() => geometry(page, 2)).toMatchObject({ x: 520, y: 390 });
+
+  // Deleting the frame deletes its contents (cascade), and undo brings everything back.
+  await page.mouse.click(at(700, 300).x, at(700, 300).y);
+  await page.keyboard.press('Delete');
+  await expect(items(page)).toHaveCount(0);
+  await saved(page);
+  await page.keyboard.press('Control+z');
+  await expect(items(page)).toHaveCount(3);
+  await saved(page);
+  await open(page, url);
+  await expect(items(page)).toHaveCount(3);
+});
+
+test('copies, pastes, aligns and routes connectors; shows the minimap and shortcuts', async ({
+  page,
+  context,
+}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const { url, at } = await newBoard(page, 'Arrange');
+  await rectangleAt(page, at(300, 300));
+  await rectangleAt(page, at(600, 380));
+
+  // Copy the second rectangle and paste it centred on the pointer.
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.mouse.move(at(900, 500).x, at(900, 500).y);
+  await page.keyboard.press('ControlOrMeta+v');
+  await expect(items(page)).toHaveCount(3);
+  await expect.poll(() => geometry(page, 2)).toMatchObject({ x: 820, y: 440 });
+  await expect(items(page).nth(2)).toHaveText('Rectangle (selected)');
+
+  // Align the tops of all three from the properties panel, then distribute them.
+  await page.keyboard.press('Control+a');
+  await page.getByRole('complementary', { name: 'Properties' }).getByLabel('Align top').click();
+  await expect.poll(() => geometry(page, 1)).toMatchObject({ y: 240 });
+  await expect.poll(() => geometry(page, 2)).toMatchObject({ y: 240 });
+
+  // The floating toolbar offers the same actions next to the selection.
+  const floating = page.getByRole('toolbar', { name: 'Selection actions' });
+  await expect(floating.getByRole('button', { name: 'Group' })).toBeVisible();
+  await floating.getByRole('button', { name: 'Group' }).click();
+  await expect(items(page).last()).toHaveText('Group (selected)');
+  await floating.getByRole('button', { name: 'Ungroup' }).click();
+  await page.keyboard.press('Escape');
+
+  // An elbow connector between the first two rectangles.
+  await page.keyboard.press('l');
+  await drag(page, at(300, 300), at(600, 300));
+  await expect(items(page).last()).toHaveText('Connector (selected)');
+  await page.getByRole('radio', { name: 'Elbow' }).click();
+  await expect(items(page).last()).toHaveAttribute('data-routing', 'orthogonal');
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(4);
+  await expect(items(page).last()).toHaveAttribute('data-routing', 'orthogonal');
+
+  // Minimap (hidden until opened, then remembered) and snap-to-grid toggles; "?" opens the shortcuts.
+  const minimap = page.getByRole('button', { name: 'Minimap' });
+  await expect(page.getByTestId('minimap')).toBeHidden();
+  await minimap.click();
+  await expect(page.getByTestId('minimap')).toBeVisible();
+  await open(page, url);
+  await expect(page.getByTestId('minimap')).toBeVisible();
+  await minimap.click();
+  await expect(page.getByTestId('minimap')).toBeHidden();
+  const snap = page.getByRole('button', { name: 'Snap to grid' });
+  await snap.click();
+  await expect(snap).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Shift+?');
+  await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
+});

@@ -34,8 +34,17 @@ export function ExportDialog({ boardName }: { boardName: string }) {
     message: null,
   });
   const empty = useCanvasStore((s) => s.order.length === 0);
-  const hasSelection = useSelectionStore((s) => s.selectedIds.length > 0);
-  const effectiveScope = scope === 'selection' && !hasSelection ? 'board' : scope;
+  const selectedIds = useSelectionStore((s) => s.selectedIds);
+  const hasSelection = selectedIds.length > 0;
+  const frameTitle = useCanvasStore((s) => {
+    const ids = selectedIds;
+    const element = ids.length === 1 ? s.elements[ids[0]!] : undefined;
+    return element?.type === 'FRAME' ? element.properties.title || 'Frame' : null;
+  });
+  const effectiveScope =
+    (scope === 'selection' && !hasSelection) || (scope === 'frame' && frameTitle === null)
+      ? 'board'
+      : scope;
 
   const run = async () => {
     setStatus({ busy: true, message: null });
@@ -81,7 +90,7 @@ export function ExportDialog({ boardName }: { boardName: string }) {
         <DialogHeader>
           <DialogTitle>Export as PNG</DialogTitle>
           <DialogDescription>
-            Download an image of the board or of the selected elements.
+            Download an image of the board, the selected elements or a frame.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -112,6 +121,17 @@ export function ExportDialog({ boardName }: { boardName: string }) {
               />
               Selected elements{hasSelection ? '' : ' (nothing selected)'}
             </label>
+            {frameTitle !== null ? (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name={`${id}-scope`}
+                  checked={effectiveScope === 'frame'}
+                  onChange={() => setScope('frame')}
+                />
+                Frame “{frameTitle}”
+              </label>
+            ) : null}
           </fieldset>
           <div className="grid gap-2">
             <Label htmlFor={`${id}-scale`}>Resolution</Label>

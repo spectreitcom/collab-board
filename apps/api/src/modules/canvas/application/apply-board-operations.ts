@@ -27,12 +27,18 @@ import {
   ElementDeletedException,
   ElementId,
   ElementIdTakenException,
+  ElementLockedException,
   ELEMENT_TYPE_RULES,
   type ElementTypeRules,
   ElementVersionConflictException,
+  type HierarchyNode,
+  hierarchyViolation,
+  InvalidParentException,
+  MAX_NESTING_DEPTH,
   OPERATION_JOURNAL,
   type OperationJournal,
   OperationIdReusedException,
+  unknownAncestors,
 } from '../domain';
 import { CanvasAccess } from './canvas-access';
 import { CanvasOperationsAppliedEvent } from './events';
@@ -79,6 +85,15 @@ function changesOf(op: Exclude<ElementOperation, { type: 'CREATE_ELEMENT' }>): E
     case 'RESTORE_ELEMENT':
       return {};
   }
+}
+
+function toHierarchyNode(element: CanvasElement): HierarchyNode {
+  return {
+    id: element.id,
+    type: element.type,
+    parentId: element.parentId,
+    deleted: element.isDeleted,
+  };
 }
 
 /**
@@ -200,21 +215,20 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
     if (await this.elements.existsOnOtherBoard(boardId, newIds))
       throw new ElementIdTakenException();
 
-    // Connectors attached to deleted elements are deleted with them (cascade policy, spec 10.13).
-    const deletedIds = operations
-      .filter((op) => op.type === 'DELETE_ELEMENT')
-      .map((op) => op.elementId as ElementId);
     const working = new Map<string, CanvasElement>(loaded);
-    for (const connector of await this.elements.findConnectorsAttachedTo(boardId, deletedIds)) {
-      if (!working.has(connector.id)) working.set(connector.id, connector);
-    }
+    await this.loadCascadeCandidates(
+      boardId,
+      operations.filter((op) => op.type === 'DELETE_ELEMENT').map((op) => op.elementId),
+      working,
+    );
     // Snapshots of the stored state, for conflict responses (aggregates are mutated below).
     const stored = new Map<string, CanvasElement>(
       [...working].map(([id, e]) => [id, CanvasElement.restore(e.toSnapshot())]),
     );
 
     const changed = new Map<string, CanvasElement>();
-    const cascaded = new Set<string>();
+    // Locked elements may only go with a deleted container or connected element (cascade), never on their own.
+    const lockedDeletes: string[] = [];
     try {
       for (const op of operations) {
         if (op.type === 'CREATE_ELEMENT') {
@@ -229,16 +243,12 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
         if (!element) throw new ConflictSignal([op.elementId]);
         switch (op.type) {
           case 'DELETE_ELEMENT':
-            // Already removed earlier in this batch by the cascade.
-            if (cascaded.has(element.id) && element.isDeleted) continue;
-            element.delete(op.expectedVersion, ctx);
-            for (const other of working.values()) {
-              if (other.type !== 'CONNECTOR' || other.isDeleted) continue;
-              if (!other.isAttachedToAny(new Set([element.id]))) continue;
-              other.deleteByCascade(ctx);
-              cascaded.add(other.id);
-              changed.set(other.id, other);
+            if (element.locked) {
+              element.assertCurrent(op.expectedVersion);
+              lockedDeletes.push(element.id);
+              continue;
             }
+            element.delete(op.expectedVersion, ctx);
             break;
           case 'RESTORE_ELEMENT':
             element.restoreDeleted(op.expectedVersion, ctx);
@@ -252,7 +262,11 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
         }
         changed.set(element.id, element);
       }
+      this.cascadeDeletions(working, changed, ctx);
+      const lockedSurvivor = lockedDeletes.find((id) => !working.get(id)!.isDeleted);
+      if (lockedSurvivor) throw new ElementLockedException(lockedSurvivor);
       await this.assertConnectorEndpoints(boardId, changed, working);
+      await this.assertHierarchy(boardId, changed, working);
     } catch (error) {
       if (
         error instanceof ConflictSignal ||
@@ -265,6 +279,97 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
       throw error;
     }
     return [...changed.values()];
+  }
+
+  /**
+   * Loads what deleting `deletedIds` may cascade to (spec 10.13 explicit cascade policy): members of deleted groups
+   * and frames (recursively) and connectors attached to any of them.
+   */
+  private async loadCascadeCandidates(
+    boardId: string,
+    deletedIds: readonly string[],
+    working: Map<string, CanvasElement>,
+  ): Promise<void> {
+    if (deletedIds.length === 0) return;
+    const affected = new Set<string>(deletedIds);
+    let parents = [...deletedIds];
+    for (let depth = 0; parents.length > 0 && depth < MAX_NESTING_DEPTH; depth++) {
+      const children = await this.elements.findLiveChildren(boardId, parents);
+      parents = [];
+      for (const child of children) {
+        if (affected.has(child.id)) continue;
+        affected.add(child.id);
+        parents.push(child.id);
+        if (!working.has(child.id)) working.set(child.id, child);
+      }
+    }
+    const connectors = await this.elements.findConnectorsAttachedTo(boardId, [
+      ...affected,
+    ] as ElementId[]);
+    for (const connector of connectors) {
+      if (!working.has(connector.id)) working.set(connector.id, connector);
+    }
+  }
+
+  /**
+   * After the operations: live elements whose container was deleted, and connectors attached to deleted elements,
+   * are deleted too — unless the batch moved them elsewhere (ungrouping deletes the group and re-parents its members).
+   */
+  private cascadeDeletions(
+    working: ReadonlyMap<string, CanvasElement>,
+    changed: Map<string, CanvasElement>,
+    ctx: EditContext,
+  ): void {
+    const deleted = new Set<string>(
+      [...changed.values()].filter((e) => e.isDeleted).map((e) => e.id),
+    );
+    if (deleted.size === 0) return;
+    let found = true;
+    while (found) {
+      found = false;
+      for (const element of working.values()) {
+        if (element.isDeleted) continue;
+        const orphaned = element.parentId !== null && deleted.has(element.parentId);
+        if (!orphaned && !element.isAttachedToAny(deleted)) continue;
+        element.deleteByCascade(ctx);
+        deleted.add(element.id);
+        changed.set(element.id, element);
+        found = true;
+      }
+    }
+  }
+
+  /** Spec 10.13: parents are live groups or frames of the board; no nested frames, no cycles. */
+  private async assertHierarchy(
+    boardId: string,
+    changed: ReadonlyMap<string, CanvasElement>,
+    working: Map<string, CanvasElement>,
+  ): Promise<void> {
+    const nodes = [...changed.values()].filter((e) => !e.isDeleted && e.parentId !== null);
+    if (nodes.length === 0) return;
+    const lookup = (id: string): HierarchyNode | undefined => {
+      const element = working.get(id);
+      return element && toHierarchyNode(element);
+    };
+    for (let depth = 0; depth <= MAX_NESTING_DEPTH; depth++) {
+      const unknown = [
+        ...new Set(nodes.flatMap((e) => unknownAncestors(toHierarchyNode(e), lookup))),
+      ];
+      if (unknown.length === 0) break;
+      const found = await this.elements.findByIds(boardId, unknown);
+      for (const element of found) working.set(element.id, element);
+      // Ids that are not on this board stay unknown: reported as missing parents below.
+      if (found.length < unknown.length) break;
+    }
+    const missing: string[] = [];
+    for (const element of nodes) {
+      const violation = hierarchyViolation(toHierarchyNode(element), lookup);
+      if (!violation) continue;
+      if (violation.kind === 'invalid')
+        throw new InvalidParentException(violation.message, element.id);
+      missing.push(violation.parentId);
+    }
+    if (missing.length > 0) throw new ConflictSignal([...new Set(missing)]);
   }
 
   /** Spec 10.13: connectors reference live elements of the same board. */

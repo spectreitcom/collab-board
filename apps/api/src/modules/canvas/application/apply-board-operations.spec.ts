@@ -55,6 +55,14 @@ class InMemoryElements implements CanvasElementRepository {
         .filter((e) => e.boardId === boardId && !e.isDeleted && e.isAttachedToAny(set)),
     );
   }
+  findLiveChildren(boardId: string, parentIds: readonly string[]): Promise<CanvasElement[]> {
+    const set = new Set(parentIds);
+    return Promise.resolve(
+      [...this.rows.values()]
+        .filter((row) => row.boardId === boardId && !row.deletedAt && set.has(row.parentId ?? ''))
+        .map((row) => CanvasElement.restore(row)),
+    );
+  }
   saveAll(elements: readonly CanvasElement[]): Promise<void> {
     for (const e of elements) this.rows.set(e.id, e.toSnapshot());
     return Promise.resolve();
@@ -180,6 +188,36 @@ function connector(from: string, to: string | null): CanvasElementDraft {
     },
   };
 }
+
+function container(type: 'GROUP' | 'FRAME', id = crypto.randomUUID()): CanvasElementDraft {
+  const base = {
+    id,
+    x: 0,
+    y: 0,
+    width: 400,
+    height: 400,
+    rotation: 0,
+    orderKey: 'a0',
+    opacity: 1,
+    locked: false,
+    visible: true,
+    parentId: null,
+  };
+  return type === 'GROUP'
+    ? { ...base, type, properties: {} }
+    : { ...base, type, properties: { title: 'Frame', backgroundColor: '#ffffff' } };
+}
+
+const reparent = (
+  id: string,
+  expectedVersion: number,
+  parentId: string | null,
+): ElementOperation => ({
+  type: 'UPDATE_ELEMENT',
+  elementId: id,
+  expectedVersion,
+  payload: { changes: { parentId } },
+});
 
 const create = (element: CanvasElementDraft): ElementOperation => ({
   type: 'CREATE_ELEMENT',
@@ -332,5 +370,85 @@ describe('ApplyBoardOperationsHandler', () => {
   it('requires edit permission', async () => {
     const { apply } = setup(false);
     await expect(apply(alice, [create(note())])).rejects.toThrow(CanvasEditDeniedException);
+  });
+
+  describe('groups and frames (spec 10.13, 23)', () => {
+    it('groups elements atomically and ungroups them by deleting the group', async () => {
+      const { apply, elements } = setup();
+      const a = note();
+      const b = note();
+      await apply(alice, [create(a), create(b)]);
+      const group = container('GROUP');
+      await apply(alice, [create(group), reparent(a.id, 1, group.id), reparent(b.id, 1, group.id)]);
+      expect(elements.get(a.id)?.parentId).toBe(group.id);
+      // Ungroup: members are moved out in the same batch, so the group's deletion does not cascade to them.
+      const result = await apply(alice, [
+        remove(group.id, 1),
+        reparent(a.id, 2, null),
+        reparent(b.id, 2, null),
+      ]);
+      expect(result.elements).toHaveLength(3);
+      expect(elements.get(a.id)).toMatchObject({ parentId: null, deletedAt: null });
+      expect(elements.get(group.id)?.deletedAt).not.toBeNull();
+    });
+
+    it('deletes members (recursively, locked ones too) and their connectors with the container', async () => {
+      const { apply, elements } = setup();
+      const frame = container('FRAME');
+      const group = { ...container('GROUP'), parentId: frame.id };
+      const a = { ...note(), parentId: group.id, locked: true };
+      const outside = note();
+      const link = connector(a.id, outside.id);
+      await apply(alice, [create(frame), create(group), create(a), create(outside), create(link)]);
+      const result = await apply(alice, [remove(frame.id, 1)]);
+      expect(result.elements.map((e) => e.id).sort()).toEqual(
+        [frame.id, group.id, a.id, link.id].sort(),
+      );
+      expect(elements.get(outside.id)?.deletedAt).toBeNull();
+    });
+
+    it('never deletes a locked element on its own', async () => {
+      const { apply } = setup();
+      const a = { ...note(), locked: true };
+      await apply(alice, [create(a)]);
+      await expect(apply(alice, [remove(a.id, 1)])).rejects.toMatchObject({
+        reason: 'ELEMENT_LOCKED',
+      });
+    });
+
+    it('rejects nested frames, non-container parents and cycles', async () => {
+      const { apply } = setup();
+      const frame = container('FRAME');
+      const a = note();
+      const g1 = container('GROUP');
+      const g2 = { ...container('GROUP'), parentId: g1.id };
+      await apply(alice, [create(frame), create(a), create(g1), create(g2)]);
+      await expect(
+        apply(alice, [create({ ...container('FRAME'), parentId: frame.id })]),
+      ).rejects.toMatchObject({ reason: 'INVALID_PARENT' });
+      await expect(apply(alice, [create({ ...note(), parentId: a.id })])).rejects.toMatchObject({
+        reason: 'INVALID_PARENT',
+      });
+      await expect(apply(alice, [reparent(g1.id, 1, g2.id)])).rejects.toMatchObject({
+        reason: 'INVALID_PARENT',
+      });
+    });
+
+    it('reports a deleted or unknown parent as a conflict', async () => {
+      const { apply } = setup();
+      const group = container('GROUP');
+      await apply(alice, [create(group)]);
+      await apply(alice, [remove(group.id, 1)]);
+      const error = (await apply(bob, [create({ ...note(), parentId: group.id })]).catch(
+        (e: unknown) => e,
+      )) as CanvasConflictException;
+      expect(error).toBeInstanceOf(CanvasConflictException);
+      expect(error.conflicts[0]?.elementId).toBe(group.id);
+      const unknown = crypto.randomUUID();
+      const missing = (await apply(bob, [create({ ...note(), parentId: unknown })]).catch(
+        (e: unknown) => e,
+      )) as CanvasConflictException;
+      expect(missing.conflicts).toEqual([{ elementId: unknown, element: null }]);
+    });
   });
 });

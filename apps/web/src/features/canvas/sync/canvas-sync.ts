@@ -6,6 +6,7 @@ import type {
 } from '@board/contracts';
 import { ApiError, canvasConflictsOf } from '@board/api-client';
 
+import { isAttachedTo } from '../model/connectors';
 import type { SyncStatus } from '../stores/sync-store';
 import { diffElement } from './operation-diff';
 
@@ -203,15 +204,29 @@ export class CanvasSync {
 
   private nextBatch(): PendingBatch | null {
     const current = this.currentElements();
-    const typeOf = (id: string) => (current[id] ?? this.confirmed.get(id))?.type;
-    // Connectors last: deleting an element deletes its connectors first on the server (cascade).
-    const ids = [...this.dirty].sort(
-      (a, b) => Number(typeOf(a) === 'CONNECTOR') - Number(typeOf(b) === 'CONNECTOR'),
-    );
+    // When changes do not fit one batch: new or changed containers first (members may reference them), connectors
+    // after the elements they attach to, deleted containers last (their deletion cascades on the server to members
+    // that are not moved out of them first, e.g. when ungrouping).
+    const rank = (id: string) => {
+      const element = current[id] ?? this.confirmed.get(id);
+      if (element?.type === 'FRAME' || element?.type === 'GROUP') return current[id] ? 0 : 3;
+      return element?.type === 'CONNECTOR' ? 2 : 1;
+    };
+    const ids = [...this.dirty].sort((a, b) => rank(a) - rank(b));
+    // Deletions the server derives itself (members of deleted containers, connectors of deleted elements) are not
+    // sent: they arrive with the result. Locked members could not be deleted on their own anyway.
+    const removed = new Set(ids.filter((id) => !current[id] && this.confirmed.has(id)));
+    const implied = (id: string) => {
+      const base = this.confirmed.get(id);
+      if (!base || current[id]) return false;
+      if (base.parentId !== null && removed.has(base.parentId)) return true;
+      return base.type === 'CONNECTOR' && isAttachedTo(base, removed);
+    };
     const operations: ElementOperation[] = [];
     const batchIds: string[] = [];
     let bytes = 0;
     for (const id of ids) {
+      if (implied(id)) continue;
       const diff = diffElement(this.confirmed.get(id), current[id], this.tombstones.get(id));
       if (!diff) {
         this.dirty.delete(id);
@@ -282,10 +297,14 @@ export class CanvasSync {
   private commit(result: BoardOperationResult): void {
     this.revision = newer(this.revision, result.revision);
     const live: CanvasElement[] = [];
+    // Deleted by the server's cascade although still present locally (e.g. a member added by someone else).
+    const cascaded: string[] = [];
+    const current = this.currentElements();
     for (const element of result.elements) {
       if (element.deletedAt) {
         this.confirmed.delete(element.id);
         this.tombstones.set(element.id, element);
+        if (current[element.id] && !this.dirty.has(element.id)) cascaded.push(element.id);
       } else {
         this.confirmed.set(element.id, element);
         this.tombstones.delete(element.id);
@@ -294,6 +313,7 @@ export class CanvasSync {
     }
     if (!this.frozen) {
       this.options.acknowledge(live);
+      if (cascaded.length > 0) this.options.applyAuthoritative([], cascaded);
       this.options.onRevision?.(this.revision);
     }
   }

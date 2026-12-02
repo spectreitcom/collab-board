@@ -69,6 +69,14 @@ export class PrismaCanvasElementRepository implements CanvasElementRepository {
     return rows.map(elementFromRow);
   }
 
+  async findLiveChildren(boardId: string, parentIds: readonly string[]): Promise<CanvasElement[]> {
+    if (parentIds.length === 0) return [];
+    const rows = await this.tx.executor.canvasElement.findMany({
+      where: { boardId, deletedAt: null, parentId: { in: [...parentIds] } },
+    });
+    return rows.map(elementFromRow);
+  }
+
   async saveAll(elements: readonly CanvasElement[]): Promise<void> {
     for (const element of elements) {
       const { properties, ...data } = element.toSnapshot();

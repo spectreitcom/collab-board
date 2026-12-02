@@ -4,6 +4,8 @@ import { useEffect, useRef } from 'react';
 import { Layer, Rect as KonvaRect, Stage } from 'react-konva';
 
 import { ConnectorNode } from '../components/elements/connector-node';
+import { FrameTitle } from '../components/elements/element-body';
+import { RenderZoomContext } from '../components/elements/render-zoom';
 import { ElementNode } from '../components/elements/element-node';
 import { useCanvasStore } from '../stores';
 
@@ -45,13 +47,18 @@ export function ExportScene({
             fill={BACKGROUND}
           />
         )}
-        {ids.map((id) =>
-          elements[id]?.type === 'CONNECTOR' ? (
-            <ConnectorNode key={id} id={id} />
-          ) : (
-            <ElementNode key={id} id={id} />
-          ),
-        )}
+        <RenderZoomContext.Provider value={1}>
+          {ids.map((id) =>
+            elements[id]?.type === 'CONNECTOR' ? (
+              <ConnectorNode key={id} id={id} />
+            ) : (
+              <ElementNode key={id} id={id} />
+            ),
+          )}
+          {ids.map((id) =>
+            elements[id]?.type === 'FRAME' ? <FrameTitle key={`title-${id}`} id={id} /> : null,
+          )}
+        </RenderZoomContext.Provider>
       </Layer>
     </Stage>
   );

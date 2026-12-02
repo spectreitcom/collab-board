@@ -2,6 +2,7 @@ import { memo } from 'react';
 import { Group } from 'react-konva';
 
 import { activateElement } from '../../model/editor-commands';
+import { isEffectivelyLocked } from '../../model/hierarchy';
 import { useCanvasStore, useToolStore } from '../../stores';
 import { onElementDragEnd, onElementDragMove, onElementDragStart } from '../../utils/element-drag';
 import { ElementBody } from './element-body';
@@ -9,6 +10,8 @@ import { ElementBody } from './element-body';
 /** One canvas element. Subscribes only to its own record, so other elements' changes do not re-render it. */
 export const ElementNode = memo(function ElementNode({ id }: { id: string }) {
   const element = useCanvasStore((s) => s.elements[id]);
+  // Members of a locked group stay where they are.
+  const locked = useCanvasStore((s) => isEffectivelyLocked(s.elements, id));
   const canEdit = useCanvasStore((s) => s.session?.canEdit ?? false);
   const selectToolActive = useToolStore((s) => s.activeTool === 'select' && !s.spacePressed);
   const editing = useToolStore(
@@ -25,10 +28,10 @@ export const ElementNode = memo(function ElementNode({ id }: { id: string }) {
       rotation={element.rotation}
       opacity={element.opacity}
       visible={element.visible}
-      draggable={canEdit && selectToolActive && !element.locked && !editing}
+      draggable={canEdit && selectToolActive && !locked && !editing && element.type !== 'GROUP'}
       onDragStart={(e) => onElementDragStart(e, id)}
       onDragMove={(e) => onElementDragMove(e, id)}
-      onDragEnd={onElementDragEnd}
+      onDragEnd={(e) => onElementDragEnd(e, id)}
       onDblClick={() => activateElement(id)}
       onDblTap={() => activateElement(id)}
     >

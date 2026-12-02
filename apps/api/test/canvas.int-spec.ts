@@ -271,6 +271,54 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     });
   });
 
+  it('stores groups and frames, cascades deletions to members and rejects invalid parents', async () => {
+    const { owner, board } = await setup();
+    const frame: CanvasElementDraft = {
+      ...note(),
+      type: 'FRAME',
+      width: 800,
+      height: 600,
+      properties: { title: 'Sprint', backgroundColor: '#ffffff' },
+    };
+    const group: CanvasElementDraft = {
+      ...note(),
+      type: 'GROUP',
+      parentId: frame.id,
+      properties: {},
+    };
+    const a = { ...note(10), parentId: group.id, locked: true };
+    const b = { ...note(300), parentId: group.id };
+    // Members first: the hierarchy is checked for the final state of the batch.
+    await submit(
+      owner,
+      batch(board.id, [create(a), create(b), create(group), create(frame)]),
+    ).expect(200);
+    const snapshot = bodyOf<CanvasSnapshot>(
+      await owner.get(`/boards/${board.id}/canvas`).expect(200),
+    );
+    expect(snapshot.elements.find((e) => e.id === a.id)?.parentId).toBe(group.id);
+
+    const nested = { ...frame, id: randomUUID(), parentId: frame.id };
+    expect(errorOf(await submit(owner, batch(board.id, [create(nested)])).expect(422)).reason).toBe(
+      'INVALID_PARENT',
+    );
+
+    const deleted = bodyOf<BoardOperationResult>(
+      await submit(
+        owner,
+        batch(board.id, [
+          { type: 'DELETE_ELEMENT', elementId: frame.id, expectedVersion: 1, payload: {} },
+        ]),
+      ).expect(200),
+    );
+    expect(deleted.elements.map((e) => e.id).sort()).toEqual(
+      [frame.id, group.id, a.id, b.id].sort(),
+    );
+    expect(deleted.elements.every((e) => e.deletedAt !== null)).toBe(true);
+    const after = bodyOf<CanvasSnapshot>(await owner.get(`/boards/${board.id}/canvas`).expect(200));
+    expect(after.elements).toEqual([]);
+  });
+
   it('enforces permissions: viewers and archived boards are read-only', async () => {
     const { owner, member, outsider, board } = await setup();
     const res = await submit(member, batch(board.id, [create(note())])).expect(403);

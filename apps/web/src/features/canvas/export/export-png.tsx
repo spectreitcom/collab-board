@@ -1,16 +1,18 @@
 import type { CanvasElement } from '@board/contracts';
-import { boundingRect, type Rect, unionRects } from '@board/canvas-engine';
+import { boundingRect, type Rect, rectsIntersect, unionRects } from '@board/canvas-engine';
 import type Konva from 'konva';
 import { createRoot } from 'react-dom/client';
 
 import { preloadAssetImages } from '../hooks/use-asset-image';
 import { toBox } from '../model/element-model';
+import { withDescendants } from '../model/hierarchy';
 import { useCanvasStore, useSelectionStore } from '../stores';
 import { ExportScene } from './export-scene';
 
 /** Spec 18 export options (MVP: PNG rendered by the frontend canvas engine). */
 export interface PngExportOptions {
-  scope: 'board' | 'selection';
+  /** `frame`: the area of the selected frame (spec 23 "Frame-based exports"). */
+  scope: 'board' | 'selection' | 'frame';
   /** Resolution multiplier (1× = one pixel per board unit). */
   scale: number;
   transparent: boolean;
@@ -28,16 +30,40 @@ export interface PngExport {
 export const MAX_EXPORT_SIDE = 8_192;
 const PADDING = 24;
 
-/** Elements to export, bottom to top (invisible elements are skipped). */
-export function exportElements(scope: PngExportOptions['scope']): CanvasElement[] {
-  const { elements, order } = useCanvasStore.getState();
-  const selected = new Set(useSelectionStore.getState().selectedIds);
-  return order
-    .map((id) => elements[id]!)
-    .filter((e) => e.visible && (scope === 'board' || selected.has(e.id)));
+/** The single selected frame, if any. */
+export function selectedFrame(): CanvasElement | null {
+  const { elements } = useCanvasStore.getState();
+  const ids = useSelectionStore.getState().selectedIds;
+  const element = ids.length === 1 ? elements[ids[0]!] : undefined;
+  return element?.type === 'FRAME' ? element : null;
 }
 
-export function exportBounds(elements: readonly CanvasElement[]): Rect | null {
+/**
+ * Elements to export, bottom to top (invisible elements are skipped). A selection includes the members of selected
+ * groups and frames; a frame export takes everything that overlaps the frame (it is cropped to the frame).
+ */
+export function exportElements(scope: PngExportOptions['scope']): CanvasElement[] {
+  const { elements, order } = useCanvasStore.getState();
+  const frame = scope === 'frame' ? selectedFrame() : null;
+  if (frame) {
+    const area = boundingRect(toBox(frame));
+    return order
+      .map((id) => elements[id]!)
+      .filter(
+        (e) => e.visible && e.type !== 'GROUP' && rectsIntersect(area, boundingRect(toBox(e))),
+      );
+  }
+  const selected = withDescendants(elements, useSelectionStore.getState().selectedIds);
+  return order
+    .map((id) => elements[id]!)
+    .filter((e) => e.visible && e.type !== 'GROUP' && (scope === 'board' || selected.has(e.id)));
+}
+
+export function exportBounds(
+  elements: readonly CanvasElement[],
+  frame: CanvasElement | null = null,
+): Rect | null {
+  if (frame) return boundingRect(toBox(frame));
   const bounds = unionRects(elements.map((e) => boundingRect(toBox(e))));
   if (!bounds) return null;
   return {
@@ -54,7 +80,7 @@ export function exportBounds(elements: readonly CanvasElement[]): Rect | null {
  */
 export async function exportPng(options: PngExportOptions): Promise<PngExport | null> {
   const elements = exportElements(options.scope);
-  const bounds = exportBounds(elements);
+  const bounds = exportBounds(elements, options.scope === 'frame' ? selectedFrame() : null);
   if (!bounds) return null;
 
   await preloadAssetImages(

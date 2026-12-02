@@ -3,7 +3,7 @@
  * (canvas/elements) — `zod-element-type-rules.spec.ts` checks that both stay equal.
  */
 
-/** Element types the server accepts today (lines, arrows, frames and groups arrive in later phases). */
+/** Element types the server accepts today (lines and arrows are connectors). */
 export const ELEMENT_TYPES = [
   'STICKY_NOTE',
   'TEXT',
@@ -15,6 +15,8 @@ export const ELEMENT_TYPES = [
   'LINK',
   'FREEHAND',
   'CONNECTOR',
+  'FRAME',
+  'GROUP',
 ] as const;
 export type ElementType = (typeof ELEMENT_TYPES)[number];
 
@@ -25,6 +27,7 @@ export function isElementType(value: string): value is ElementType {
 export const COORDINATE_LIMIT = 1_000_000;
 export const ELEMENT_MAX_SIZE = 100_000;
 export const ORDER_KEY_MAX_LENGTH = 128;
+export const MAX_NESTING_DEPTH = 16;
 const ORDER_KEY = /^[0-9A-Za-z]+$/;
 
 /** Element-specific properties: JSON data validated per type by `ElementTypeRules`. */

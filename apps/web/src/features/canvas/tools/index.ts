@@ -2,6 +2,7 @@ import type { ToolId } from '../stores';
 import { connectorTool } from './connector-tool';
 import { createTool } from './create-tool';
 import { eraserTool } from './eraser-tool';
+import { frameTool } from './frame-tool';
 import { freehandTool } from './freehand-tool';
 import { handTool } from './hand-tool';
 import { selectTool } from './select-tool';
@@ -22,4 +23,5 @@ export const TOOLS: Record<ToolId, CanvasTool> = {
   highlighter: freehandTool('highlighter', 'highlighter'),
   eraser: eraserTool,
   connector: connectorTool,
+  frame: frameTool,
 };

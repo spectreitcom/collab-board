@@ -16,6 +16,9 @@ const WHEEL_ZOOM_SPEED = 0.0015;
 const PINCH_ZOOM_SPEED = 0.01;
 
 function targetElementId(target: Konva.Node): string | null {
+  // Frame titles stand for their frame.
+  if (target.hasName('frame-title'))
+    return (target.getAttr('frameId') as string | undefined) ?? null;
   return target.findAncestor('.element', true)?.id() ?? null;
 }
 

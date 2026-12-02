@@ -13,6 +13,8 @@ export interface CanvasElementRepository {
     boardId: string,
     elementIds: readonly ElementId[],
   ): Promise<CanvasElement[]>;
+  /** Elements on the board, not deleted, whose parent is one of these elements (direct members only). */
+  findLiveChildren(boardId: string, parentIds: readonly string[]): Promise<CanvasElement[]>;
   saveAll(elements: readonly CanvasElement[]): Promise<void>;
 }
 

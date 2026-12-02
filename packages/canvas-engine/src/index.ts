@@ -58,10 +58,24 @@ export {
   simplifyPolyline,
 } from './polyline.js';
 export {
+  ORTHOGONAL_MARGIN,
   anchorPoint,
   connectorBounds,
+  connectorRoute,
   resolveConnector,
+  routeBounds,
   type Anchor,
   type AnchorSide,
   type ConnectorEnd,
+  type ConnectorRoute,
+  type ConnectorRouting,
+  type ResolvedConnector,
 } from './connector.js';
+export {
+  alignRects,
+  distributeRects,
+  type AlignMode,
+  type DistributeAxis,
+  type Placed,
+} from './align.js';
+export { snapRectToGrid, snapToElements, type SnapGuide, type SnapResult } from './snapping.js';

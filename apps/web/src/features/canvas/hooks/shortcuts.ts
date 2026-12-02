@@ -8,6 +8,9 @@ export type ShortcutAction =
   | { type: 'cancel' }
   | { type: 'selectAll' }
   | { type: 'duplicate' }
+  | { type: 'group' }
+  | { type: 'ungroup' }
+  | { type: 'help' }
   | { type: 'undo' }
   | { type: 'redo' }
   | { type: 'nudge'; dx: number; dy: number }
@@ -27,8 +30,9 @@ export interface KeyInput {
 }
 
 /**
- * Single-key tool shortcuts (spec section 25). L opens the connector tool (there is no separate line tool yet), M the
- * highlighter and E the eraser (not in the spec table); F and C belong to tools added in later phases.
+ * Single-key tool shortcuts (spec section 25). L opens the connector tool (lines and arrows are connectors), M the
+ * highlighter and E the eraser (not in the spec table); C belongs to the comment tool (Phase 8). Copy, cut and paste
+ * are handled through the clipboard events, not here.
  */
 const TOOL_KEYS: Record<string, ToolId> = {
   v: 'select',
@@ -41,6 +45,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
   m: 'highlighter',
   e: 'eraser',
   l: 'connector',
+  f: 'frame',
 };
 
 const ARROWS: Record<string, [number, number]> = {
@@ -60,6 +65,7 @@ export function resolveShortcut(input: KeyInput): ShortcutAction | null {
     if (key === 'y' && !input.shiftKey) return { type: 'redo' };
     if (key === 'a' && !input.shiftKey) return { type: 'selectAll' };
     if (key === 'd' && !input.shiftKey) return { type: 'duplicate' };
+    if (key === 'g') return { type: input.shiftKey ? 'ungroup' : 'group' };
     if (input.code === 'BracketRight')
       return { type: 'reorder', action: input.shiftKey ? 'front' : 'forward' };
     if (input.code === 'BracketLeft')
@@ -79,6 +85,7 @@ export function resolveShortcut(input: KeyInput): ShortcutAction | null {
     return { type: 'nudge', dx: arrow[0] * step, dy: arrow[1] * step };
   }
   if (input.shiftKey && input.code === 'Digit1') return { type: 'zoomFit' };
+  if (input.key === '?') return { type: 'help' };
   if (input.shiftKey) return null;
   const tool = TOOL_KEYS[key];
   return tool ? { type: 'tool', tool } : null;

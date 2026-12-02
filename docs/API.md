@@ -114,7 +114,11 @@ read-only (only restore/delete). Responses never reveal boards or workspaces the
 Canvas operations: every operation on an existing element carries `expectedVersion`; the actor always comes from the
 session. Reasons: `ELEMENT_VERSION_CONFLICT` (409, body adds `conflicts: [{ elementId, element | null }]`, nothing was
 applied), `OPERATION_ID_REUSED` (409), `ELEMENT_ID_TAKEN` (409), `ELEMENT_LOCKED`, `INVALID_ELEMENT`,
-`GROUPING_NOT_SUPPORTED`, `BOARD_MISMATCH` (422), `BOARD_PERMISSION_DENIED` (403). JSON bodies may be up to 2 MB.
+`INVALID_PARENT`, `BOARD_MISMATCH` (422), `BOARD_PERMISSION_DENIED` (403). JSON bodies may be up to 2 MB.
+Groups and frames (ADR-017): `UPDATE_ELEMENT` may change `parentId`; the parent must be a live `GROUP` or `FRAME` of the
+board (a deleted or unknown parent is a version conflict), frames are never nested and cycles are rejected
+(`INVALID_PARENT`). Deleting a container also deletes its members and their connectors — the result lists every
+affected element.
 `GET /boards/:id/elements[/:elementId]` from spec 20 is not implemented yet (the snapshot covers the editor's needs).
 
 Real-time editing uses Socket.IO on `/socket.io` with the same commands and error contract — see

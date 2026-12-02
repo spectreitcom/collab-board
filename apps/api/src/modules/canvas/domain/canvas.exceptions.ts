@@ -89,12 +89,18 @@ export class ConnectorEndpointNotFoundException extends DomainException {
   }
 }
 
-/** Groups and frames (parent relationships) arrive in Phase 7. */
-export class GroupingNotSupportedException extends DomainException {
-  readonly reason = 'GROUPING_NOT_SUPPORTED';
+/**
+ * Spec 10.13: parents are groups or frames of the same board, frames are never nested, and parent-child
+ * relationships are never circular.
+ */
+export class InvalidParentException extends DomainException {
+  readonly reason = 'INVALID_PARENT';
   readonly category = 'RULE_VIOLATION' as const;
-  constructor() {
-    super('Grouping elements is not supported yet');
+  constructor(
+    message: string,
+    readonly elementId: string,
+  ) {
+    super(message);
   }
 }
 

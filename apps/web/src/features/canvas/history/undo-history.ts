@@ -37,14 +37,20 @@ const METADATA = new Set([
 ]);
 
 /**
- * Content of an element for comparisons: server metadata is ignored, and so is connector geometry that only follows
- * attached elements (it changes without being a user change).
+ * Content of an element for comparisons: server metadata is ignored, and so is derived geometry — connectors follow
+ * attached elements, groups their members (it changes without being a user change).
  */
 function content(element: CanvasElement | null): string {
   if (!element) return 'null';
   const fields: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(element)) {
     if (!METADATA.has(key)) fields[key] = value;
+  }
+  if (element.type === 'GROUP') {
+    delete fields.x;
+    delete fields.y;
+    delete fields.width;
+    delete fields.height;
   }
   if (element.type === 'CONNECTOR') {
     delete fields.x;

@@ -1,4 +1,11 @@
-import type { CanvasElement, ConnectorEndpoint, FreehandTool, LinkPreview } from '@board/contracts';
+import {
+  type CanvasElement,
+  type ConnectorEndpoint,
+  type ConnectorRouting,
+  FRAME_TITLE_MAX_LENGTH,
+  type FreehandTool,
+  type LinkPreview,
+} from '@board/contracts';
 import {
   boundingRect,
   distanceToPolyline,
@@ -29,6 +36,7 @@ import {
   type BoxElementType,
   createConnectorElement,
   createElement,
+  createFrameElement,
   createFreehandElement,
   createImageElement,
   createLinkElement,
@@ -40,6 +48,15 @@ import {
   textOf,
   toBox,
 } from './element-model';
+import {
+  ancestorsOf,
+  frameMembership,
+  isEffectivelyLocked,
+  outermostGroup,
+  removalSet,
+  selectionTarget,
+  withDescendants,
+} from './hierarchy';
 
 /*
  * Editor commands: the only place that changes the canvas model in response to user intent. Shortcuts, the
@@ -68,19 +85,45 @@ export function selectedElements(): CanvasElement[] {
     .filter((e): e is CanvasElement => e !== undefined);
 }
 
-/** Selected elements that normal editing may change (locked ones are skipped — spec 10.13). */
-function editableSelection(): CanvasElement[] {
-  return canEdit() ? selectedElements().filter((e) => !e.locked) : [];
+/**
+ * Selected elements that normal editing may change (locked ones, also inside locked groups, are skipped — spec
+ * 10.13).
+ */
+export function editableSelection(): CanvasElement[] {
+  if (!canEdit()) return [];
+  const { elements } = canvas();
+  return selectedElements().filter((e) => !isEffectivelyLocked(elements, e.id));
 }
 
+/** Hit targets in render order. Groups are not drawn — their members are hit instead. */
 export function hitTargets(): HitTarget[] {
   return orderedElements()
-    .filter((e) => e.visible)
+    .filter((e) => e.visible && e.type !== 'GROUP')
     .map((e) => ({ id: e.id, box: toBox(e), shape: hitShapeOf(e.type) }));
 }
 
+/** Frame `parentId` for top-level items after they moved or a frame changed (only changes). */
+export function membershipPatches(ids: Iterable<string>): Record<string, ElementPatch> {
+  const { elements, order } = canvas();
+  const patches: Record<string, ElementPatch> = {};
+  for (const [id, parentId] of frameMembership(elements, order, ids)) {
+    if (!isEffectivelyLocked(elements, id)) patches[id] = { parentId };
+  }
+  return patches;
+}
+
+/** Ids of top-level items (outside groups) — candidates for joining or leaving frames. */
+function topLevelIds(): string[] {
+  const { elements } = canvas();
+  return Object.values(elements)
+    .filter(
+      (e) => e.type !== 'FRAME' && (e.parentId === null || elements[e.parentId]?.type === 'FRAME'),
+    )
+    .map((e) => e.id);
+}
+
 /** Context for a new element on top of the board, or null on read-only boards. */
-function newElementContext(): ElementContext | null {
+export function newElementContext(): ElementContext | null {
   const session = canvas().session;
   if (!session?.canEdit) return null;
   return {
@@ -91,10 +134,42 @@ function newElementContext(): ElementContext | null {
   };
 }
 
+/** Adds a new element; elements placed inside a frame become its members. */
 function insert(element: CanvasElement, select = true): CanvasElement {
-  canvas().add([element]);
-  if (select) selection().select([element.id]);
-  return element;
+  const { elements, order } = canvas();
+  let placed = element;
+  if (element.type !== 'FRAME' && element.parentId === null) {
+    const parentId = frameMembership({ ...elements, [element.id]: element }, order, [
+      element.id,
+    ]).get(element.id);
+    if (parentId) placed = { ...element, parentId };
+  }
+  canvas().add([placed]);
+  if (select) selection().select([placed.id]);
+  return placed;
+}
+
+/** Frame tool (spec 24 FrameTool): top-level elements under the new frame become its members (one change). */
+export function addFrame(rect: Rect): CanvasElement | null {
+  const context = newElementContext();
+  if (!context) return null;
+  const { elements, order } = canvas();
+  const count = Object.values(elements).filter((e) => e.type === 'FRAME').length;
+  const frame = createFrameElement(rect, `Frame ${count + 1}`, context);
+  const states = new Map<string, CanvasElement | null>([[frame.id, frame]]);
+  const withFrame = { ...elements, [frame.id]: frame };
+  for (const [id, parentId] of frameMembership(withFrame, [...order, frame.id], topLevelIds())) {
+    if (!isEffectivelyLocked(elements, id)) states.set(id, { ...elements[id]!, parentId });
+  }
+  canvas().restoreStates(states);
+  selection().select([frame.id]);
+  return frame;
+}
+
+/** After a frame moved or was resized: elements now inside it join it, elements now outside leave it. */
+export function refreshFrameMembership(): void {
+  const patches = membershipPatches(topLevelIds());
+  if (Object.keys(patches).length > 0) updateElements(patches);
 }
 
 export function addElement(type: BoxElementType, rect: Rect): CanvasElement | null {
@@ -159,11 +234,12 @@ export function attachableElementAt(point: Point, excludeId?: string | null): st
 export function addConnector(
   source: ConnectorEndpoint,
   target: ConnectorEndpoint,
+  routing: ConnectorRouting = 'straight',
 ): CanvasElement | null {
   const context = newElementContext();
   if (!context) return null;
   if (source.elementId !== null && source.elementId === target.elementId) return null;
-  return insert(createConnectorElement(source, target, context));
+  return insert(createConnectorElement(source, target, context, routing));
 }
 
 /** Moves one end of a connector: attaches it to the element under `point`, or leaves it free there. */
@@ -186,7 +262,13 @@ export function eraseStrokesAt(point: Point, radius: number): void {
     return distanceToPolyline(toLocal(point, toBox(element)), element.properties.points) <= reach;
   });
   if (hits.length === 0) return;
-  canvas().remove(hits.map((e) => e.id));
+  removeElements(hits.map((e) => e.id));
+}
+
+/** Removes elements with their members, and groups left empty (one change). */
+function removeElements(ids: readonly string[]): void {
+  if (ids.length === 0) return;
+  canvas().remove([...removalSet(canvas().elements, ids)]);
   selection().retain(new Set(canvas().order));
 }
 
@@ -198,18 +280,38 @@ export function updateElements(patches: Record<string, ElementPatch>): void {
     const element = elements[id];
     if (!element) continue;
     // Locked elements only accept the unlock itself.
-    if (element.locked && !(Object.keys(patch).length === 1 && patch.locked === false)) continue;
+    const unlockOnly = Object.keys(patch).length === 1 && patch.locked !== undefined;
+    if (isEffectivelyLocked(elements, id) && !unlockOnly) continue;
     allowed[id] = patch;
   }
   if (Object.keys(allowed).length > 0) canvas().update(allowed);
 }
 
+/** Applies a style patch to the selection; selected groups pass it on to their members. */
 export function updateSelection(patch: ElementPatch | ((e: CanvasElement) => ElementPatch)): void {
+  const { elements } = canvas();
   const patches: Record<string, ElementPatch> = {};
-  for (const element of editableSelection()) {
-    patches[element.id] = typeof patch === 'function' ? patch(element) : patch;
+  const targets = withDescendants(
+    elements,
+    editableSelection().map((e) => e.id),
+  );
+  for (const id of targets) {
+    const element = elements[id]!;
+    if (element.type === 'GROUP') continue;
+    // Members of a selected frame keep their own style.
+    if (!selection().selectedIds.includes(id) && !insideSelectedGroup(id)) continue;
+    patches[id] = typeof patch === 'function' ? patch(element) : patch;
   }
   updateElements(patches);
+}
+
+function insideSelectedGroup(id: string): boolean {
+  const selected = new Set(selection().selectedIds);
+  for (const ancestor of ancestorsOf(canvas().elements, id)) {
+    if (ancestor.type !== 'GROUP') return false;
+    if (selected.has(ancestor.id)) return true;
+  }
+  return false;
 }
 
 export function setSelectionLocked(locked: boolean): void {
@@ -219,57 +321,128 @@ export function setSelectionLocked(locked: boolean): void {
   canvas().update(patches);
 }
 
+/** Deletes the selection; groups and frames go with their members (spec 10.13 cascade policy). */
 export function deleteSelection(): void {
-  const ids = editableSelection().map((e) => e.id);
-  if (ids.length === 0) return;
-  canvas().remove(ids);
-  selection().retain(new Set(canvas().order));
+  removeElements(editableSelection().map((e) => e.id));
 }
 
 export function deleteElement(id: string): void {
   if (!canEdit()) return;
-  canvas().remove([id]);
-  selection().retain(new Set(canvas().order));
+  removeElements([id]);
 }
 
 export function duplicateSelection(): void {
   const source = canEdit() ? selectedElements() : [];
   if (source.length === 0) return;
-  const session = canvas().session!;
-  const ordered = orderedElements().filter((e) => source.includes(e));
-  const keys = keysAbove(orderedElements(), ordered.length);
+  const { elements } = canvas();
+  const ids = withDescendants(
+    elements,
+    source.map((e) => e.id),
+  );
+  const copies = cloneElements(
+    orderedElements().filter((e) => ids.has(e.id)),
+    { x: DUPLICATE_OFFSET, y: DUPLICATE_OFFSET },
+    'keep',
+  );
+  if (copies.length === 0) return;
+  canvas().add(copies.map((c) => c.element));
+  const roots = new Set(source.map((e) => e.id));
+  selection().select(copies.filter((c) => roots.has(c.sourceId)).map((c) => c.element.id));
+}
+
+/**
+ * Copies of `originals` (in order) with fresh ids, moved by `offset`, on top of the board. Parents inside the set
+ * follow the copies; parents outside it are kept (`keep`: duplicating inside a group or frame) or dropped
+ * (`detach`: pasting). Connector ends attached to copied elements follow the copies; other attached ends stay
+ * (`keep`) or become free ends (`detach`).
+ */
+export function cloneElements(
+  originals: readonly CanvasElement[],
+  offset: Point,
+  outside: 'keep' | 'detach',
+): { sourceId: string; element: CanvasElement }[] {
+  const session = canvas().session;
+  if (!session || originals.length === 0) return [];
+  const { elements } = canvas();
+  const keys = keysAbove(orderedElements(), originals.length);
   const now = new Date().toISOString();
-  const newIds = new Map(ordered.map((element) => [element.id, crypto.randomUUID()]));
-  const copies: CanvasElement[] = ordered.map((element, index) => {
+  const newIds = new Map(originals.map((element) => [element.id, crypto.randomUUID()]));
+  return originals.map((element, index) => {
+    const parentId =
+      element.parentId === null
+        ? null
+        : (newIds.get(element.parentId) ??
+          (outside === 'keep' && elements[element.parentId] ? element.parentId : null));
     const copy: CanvasElement = {
       ...structuredClone(element),
       id: newIds.get(element.id)!,
-      x: element.x + DUPLICATE_OFFSET,
-      y: element.y + DUPLICATE_OFFSET,
+      boardId: session.boardId,
+      x: element.x + offset.x,
+      y: element.y + offset.y,
       orderKey: keys[index]!,
+      parentId,
       locked: false,
       version: 1,
       createdBy: session.userId,
       updatedBy: session.userId,
       createdAt: now,
       updatedAt: now,
+      deletedAt: null,
     };
     if (copy.type === 'CONNECTOR') {
-      // Ends attached to duplicated elements follow the copies; other ends stay where they were attached.
       for (const end of [copy.properties.source, copy.properties.target]) {
         if (end.elementId && newIds.has(end.elementId)) end.elementId = newIds.get(end.elementId)!;
-        end.x += DUPLICATE_OFFSET;
-        end.y += DUPLICATE_OFFSET;
+        else if (end.elementId && (outside === 'detach' || !elements[end.elementId]))
+          end.elementId = null;
+        end.x += offset.x;
+        end.y += offset.y;
       }
     }
-    return copy;
+    return { sourceId: element.id, element: copy };
   });
-  canvas().add(copies);
-  selection().select(copies.map((c) => c.id));
+}
+
+/** Moves the selection (groups and frames with their members), then updates frame membership. */
+export function moveSelection(dx: number, dy: number): void {
+  translateElements(
+    editableSelection().map((e) => e.id),
+    dx,
+    dy,
+  );
+}
+
+/** Moves `ids` with their members by (dx, dy) and updates frame membership — one change. */
+export function translateElements(ids: readonly string[], dx: number, dy: number): void {
+  if (dx === 0 && dy === 0) return;
+  translateEach(new Map(ids.map((id) => [id, { x: dx, y: dy }])));
+}
+
+/** Moves each item (with its members) by its own delta and updates frame membership — one change. */
+export function translateEach(moves: ReadonlyMap<string, Point>): void {
+  if (!canEdit() || moves.size === 0) return;
+  const { elements } = canvas();
+  const patches: Record<string, ElementPatch> = {};
+  for (const [root, delta] of moves) {
+    for (const id of withDescendants(elements, [root])) {
+      const element = elements[id]!;
+      if (patches[id] || element.type === 'CONNECTOR' || isEffectivelyLocked(elements, id))
+        continue;
+      patches[id] = { x: element.x + delta.x, y: element.y + delta.y };
+    }
+  }
+  // Membership is evaluated at the new positions.
+  const moved: Record<string, CanvasElement> = { ...elements };
+  for (const [id, patch] of Object.entries(patches)) {
+    moved[id] = { ...moved[id]!, x: patch.x!, y: patch.y! };
+  }
+  for (const [id, parentId] of frameMembership(moved, canvas().order, moves.keys())) {
+    if (!isEffectivelyLocked(elements, id)) patches[id] = { ...patches[id], parentId };
+  }
+  updateElements(patches);
 }
 
 export function nudgeSelection(dx: number, dy: number): void {
-  updateSelection((e) => ({ x: e.x + dx, y: e.y + dy }));
+  moveSelection(dx, dy);
 }
 
 export function reorderSelection(action: ReorderAction): void {
@@ -279,10 +452,11 @@ export function reorderSelection(action: ReorderAction): void {
   if (changes.size > 0) canvas().setOrderKeys(changes);
 }
 
+/** Selects every top-level item (whole groups and frames with their contents). */
 export function selectAll(): void {
   selection().select(
     orderedElements()
-      .filter((e) => e.visible)
+      .filter((e) => e.visible && e.parentId === null)
       .map((e) => e.id),
   );
 }
@@ -330,6 +504,11 @@ export function commitText(id: string, text: string, contentHeight?: number): vo
     tools.setInteraction(IDLE);
   }
   if (!element || !canEdit()) return;
+  if (element.type === 'FRAME') {
+    const title = text.trim().slice(0, FRAME_TITLE_MAX_LENGTH);
+    if (title !== element.properties.title) updateElements({ [id]: { properties: { title } } });
+    return;
+  }
   const current = textOf(element);
   if (current === null) return;
   if (element.type === 'TEXT' && text.trim() === '') {
@@ -348,18 +527,30 @@ export function commitText(id: string, text: string, contentHeight?: number): vo
   if (Object.keys(patch).length > 0) updateElements({ [id]: patch });
 }
 
-/** Double click: edit the element's text unless it is locked, has no text, or the board is read-only. */
+/**
+ * Double click: edit the element's text (or a frame's title) unless it is locked, has no text, or the board is
+ * read-only.
+ */
 export function startTextEditing(id: string): void {
   const element = canvas().elements[id];
-  if (!element || element.locked || !canEdit() || !isTextElementType(element.type)) return;
+  if (!element || isEffectivelyLocked(canvas().elements, id) || !canEdit()) return;
+  if (!isTextElementType(element.type) && element.type !== 'FRAME') return;
   selection().select([id]);
   useToolStore.getState().setInteraction({ mode: 'EDITING_TEXT', elementId: id });
 }
 
-/** Double click: edits text, plays a video card in place, or opens a link card in a new tab. */
+/**
+ * Double click: selects inside a selected group; otherwise edits text (or a frame title), plays a video card in
+ * place, or opens a link card in a new tab.
+ */
 export function activateElement(id: string): void {
-  const element = canvas().elements[id];
+  const { elements } = canvas();
+  const element = elements[id];
   if (!element) return;
+  if (outermostGroup(elements, id) !== id && !selection().selectedIds.includes(id)) {
+    selection().select([selectionTarget(elements, id, selection().selectedIds)]);
+    return;
+  }
   if (element.type === 'LINK') {
     if (element.properties.embed) useMediaStore.getState().play(id);
     else window.open(element.properties.url, '_blank', 'noopener,noreferrer');

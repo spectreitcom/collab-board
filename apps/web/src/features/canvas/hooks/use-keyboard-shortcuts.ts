@@ -11,6 +11,8 @@ import {
   zoomToContent,
 } from '../model/editor-commands';
 import { redo, undo } from '../history/history-store';
+import { groupSelection, ungroupSelection } from '../model/arrange-commands';
+import { useShortcutHelpStore } from '../stores/shortcut-help-store';
 import { useToolStore, useViewportStore } from '../stores';
 import { isControlTarget, isTypingTarget, resolveShortcut, type ShortcutAction } from './shortcuts';
 
@@ -27,6 +29,13 @@ function run(action: ShortcutAction): void {
       return selectAll();
     case 'duplicate':
       return duplicateSelection();
+    case 'group':
+      groupSelection();
+      return;
+    case 'ungroup':
+      return ungroupSelection();
+    case 'help':
+      return useShortcutHelpStore.getState().toggle();
     case 'undo':
       undo();
       return;

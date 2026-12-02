@@ -96,3 +96,14 @@ describe('canvas operation contracts', () => {
     expect(batch(MAX_OPERATIONS_PER_BATCH + 1)).toBe(false);
   });
 });
+
+describe('parent changes', () => {
+  it('accepts moving an element into or out of a group or frame', () => {
+    const base = { type: 'UPDATE_ELEMENT', elementId: crypto.randomUUID(), expectedVersion: 1 };
+    const parse = (parentId: unknown) =>
+      ElementOperationSchema.safeParse({ ...base, payload: { changes: { parentId } } }).success;
+    expect(parse(crypto.randomUUID())).toBe(true);
+    expect(parse(null)).toBe(true);
+    expect(parse('not-an-id')).toBe(false);
+  });
+});

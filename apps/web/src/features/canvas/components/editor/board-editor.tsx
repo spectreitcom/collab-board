@@ -1,5 +1,6 @@
 import type { Board, CanvasSnapshot, UserProfile } from '@board/contracts';
 import { useQueryClient } from '@tanstack/react-query';
+import { cn } from '@board/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
 import { ChevronLeft, Settings } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -11,21 +12,29 @@ import { PresenceBar } from '~/features/collaboration/components/presence-bar';
 import { connectBoardSession, trackCursor } from '~/features/collaboration/realtime/board-session';
 
 import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
-import { onMediaDragOver, onMediaDrop, usePasteMedia } from '../../hooks/use-media-input';
+import { onMediaDragOver, onMediaDrop, useClipboard } from '../../hooks/use-media-input';
 import { rememberPointer } from '../../services/media';
-import { resetEditorStores, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
+import {
+  resetEditorStores,
+  useCanvasStore,
+  useSnapStore,
+  useToolStore,
+  useViewportStore,
+} from '../../stores';
 import { connectHistory } from '../../history/history-store';
 import { TOOLS } from '../../tools';
 import { PropertiesPanel } from '../properties-panel/properties-panel';
 import { ToolBar } from '../toolbar/tool-bar';
-import { ZoomControls } from '../toolbar/zoom-controls';
+import { ViewControls } from '../toolbar/zoom-controls';
 import { BoardStage } from './board-stage';
 import { ElementList } from './element-list';
 import { EmbedOverlay } from './embed-overlay';
 import { ExportDialog } from './export-dialog';
+import { FloatingToolbar } from './floating-toolbar';
 import { HistoryNotice } from './history-notice';
 import { MediaStatus } from './media-status';
 import { SaveStatus } from './save-status';
+import { ShortcutHelpButton, ShortcutHelpDialog } from './shortcut-help';
 import { TextEditorOverlay } from './text-editor-overlay';
 
 /**
@@ -78,7 +87,7 @@ export function BoardEditor({
   }, [canEdit]);
 
   useKeyboardShortcuts();
-  usePasteMedia();
+  useClipboard();
 
   return (
     <div className="flex h-dvh flex-col">
@@ -95,12 +104,12 @@ export function BoardEditor({
             <ToolBar />
           </div>
         </div>
-        <div className="absolute top-3 right-3">
-          <PropertiesPanel />
-        </div>
+        <PropertiesArea />
         <div className="absolute right-3 bottom-3">
-          <ZoomControls />
+          <ViewControls />
         </div>
+        <FloatingToolbar />
+        <ShortcutHelpDialog />
         <HistoryNotice />
         <div className="absolute bottom-3 left-3">
           <MediaStatus />
@@ -133,6 +142,7 @@ function EditorHeader({ board, userId }: { board: Board; userId: string }) {
       <div className="ml-auto flex items-center gap-1">
         <PresenceBar selfUserId={userId} />
         <ExportDialog boardName={board.name} />
+        <ShortcutHelpButton />
         <FavoriteButton board={board} />
         <Link
           to="/boards/$boardId/settings"
@@ -189,6 +199,23 @@ function CanvasViewport() {
       style={{ cursor }}
     >
       {ready ? <BoardStage /> : null}
+    </div>
+  );
+}
+
+/** The properties panel scrolls instead of running under the view controls (and the minimap, when shown). */
+function PropertiesArea() {
+  const minimap = useSnapStore((s) => s.minimap);
+  return (
+    <div
+      className={cn(
+        'pointer-events-none absolute top-3 right-3 flex flex-col',
+        minimap ? 'bottom-56' : 'bottom-16',
+      )}
+    >
+      <div className="pointer-events-auto min-h-0 overflow-y-auto rounded-xl">
+        <PropertiesPanel />
+      </div>
     </div>
   );
 }

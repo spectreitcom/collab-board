@@ -8,7 +8,9 @@ import {
   ConnectorElementSchema,
   ELEMENT_MAX_SIZE,
   ELEMENT_MIN_SIZE,
+  FrameElementSchema,
   FreehandElementSchema,
+  GroupElementSchema,
   ImageElementSchema,
   LinkElementSchema,
   ORDER_KEY_MAX_LENGTH,
@@ -58,6 +60,8 @@ export const CanvasElementDraftSchema = z
     LinkElementSchema.omit(SERVER_FIELDS),
     FreehandElementSchema.omit(SERVER_FIELDS),
     ConnectorElementSchema.omit(SERVER_FIELDS),
+    FrameElementSchema.omit(SERVER_FIELDS),
+    GroupElementSchema.omit(SERVER_FIELDS),
   ])
   .superRefine((element, ctx) => {
     const min = ELEMENT_MIN_SIZE[element.type];
@@ -86,6 +90,8 @@ export const ElementChangesSchema = z
     locked: z.boolean(),
     visible: z.boolean(),
     orderKey: OrderKeySchema,
+    /** Moves the element into a group or frame, or out of it (null). */
+    parentId: IdSchema.nullable(),
     properties: z.record(z.string(), z.unknown()),
   })
   .partial()
@@ -155,7 +161,8 @@ export const ReorderElementOperationSchema = z.strictObject({
 
 /**
  * One change to one element (spec 11). `expectedVersion` (optimistic concurrency, spec 10.13) is required for every
- * operation on an existing element. GROUP_ELEMENTS / UNGROUP_ELEMENTS arrive with groups (Phase 7).
+ * operation on an existing element. Grouping is a batch that creates a GROUP element and sets the members'
+ * `parentId`; ungrouping deletes the group and resets `parentId` (ADR-017).
  */
 export const ElementOperationSchema = z.discriminatedUnion('type', [
   CreateElementOperationSchema,

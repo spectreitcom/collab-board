@@ -155,8 +155,11 @@ Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations
   shapes `RECTANGLE` / `ELLIPSE` / `DIAMOND` / `TRIANGLE` (fill, stroke, border style and radius, text), and since
   Phase 4b `IMAGE` (asset id, original size, alt text), `LINK` (URL, title, description, site, preview asset, optional
   video embed `{ provider, videoId }`), `FREEHAND` (local points ≤ 5 000, colour, width, tension, `pen`/`highlighter`)
-  and `CONNECTOR` (source/target ends — attached element + anchor, or a free point — straight routing, style,
-  arrowheads). Lines, arrows, frames and groups join with their phases.
+  and `CONNECTOR` (source/target ends — attached element + anchor, or a free point — `straight`, `orthogonal` or
+  `curved` routing, style, arrowheads; lines and arrows are connectors), and since Phase 7 `FRAME` (title, background)
+  and `GROUP` (no properties; box = bounds of its members). See ADR-017.
+- Groups and frames: members reference their container through `parentId` and keep board-space coordinates; frames are
+  top-level, groups may be nested (depth ≤ 16) and sit inside a frame; deleting a container deletes its members.
 - Connector rules: never attached to itself or to another connector; the box is the bounding box of its ends, kept in
   sync with the connected elements; deleting an element deletes its connectors (cascade policy, spec 10.13);
   duplicating elements remaps connectors between duplicated elements to the copies.
@@ -168,13 +171,16 @@ Backend (ADR-009, ADR-010):
 - **Aggregate `CanvasElement`** (one per element — the canvas is not an aggregate, spec 10.2): `create`, `change`
   (move/resize/rotate/reorder/properties/lock), `delete`, `deleteByCascade`, `restoreDeleted`. Every change checks the
   expected version and increments `version`; deleted elements cannot be modified; a locked element accepts only being
-  unlocked; geometry, opacity and order key are validated; `parentId` must be null until groups (Phase 7).
+  unlocked; geometry, opacity and order key are validated; an element cannot be its own parent. Rules that need other
+  elements (parent type, nested frames, cycles, depth) are checked by the domain function `hierarchyViolation` for the
+  final state of each batch.
 - **Port `ElementTypeRules`** (domain) — properties validation and minimum sizes per type, implemented in infrastructure
   with the shared Zod schemas, so the domain stays framework-free. Limits mirrored in the domain are checked against the
   contracts by a unit test.
 - **Command `ApplyBoardOperationsCommand`** (ApplyCanvasOperationsCommand in spec 10.10): row lock on the board's canvas
-  state, idempotency by `(board, operationId)`, operations in order, cascade deletion of connectors, connector ends must be
-  live elements of the same board, one revision per batch, journal entry; conflicts → `CanvasConflictException` with the
+  state, idempotency by `(board, operationId)`, operations in order, cascade deletion of connectors and of the members of
+  deleted groups/frames (locked elements only through the cascade), connector ends and parents must be live elements of
+  the same board, one revision per batch, journal entry; conflicts → `CanvasConflictException` with the
   authoritative states.
 - **Queries** `GetCanvasSnapshotQuery`, `GetCanvasChangesQuery` (read model, `REPEATABLE READ`), `GetCanvasRevisionQuery`.
 - **Event** `CanvasOperationsAppliedEvent` (spec 10.12 CanvasOperationsApplied), published in-process after commit.

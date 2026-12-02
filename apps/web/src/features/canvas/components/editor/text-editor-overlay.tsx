@@ -1,8 +1,9 @@
-import type { CanvasElement } from '@board/contracts';
+import { type CanvasElement, FRAME_TITLE_MAX_LENGTH, type FrameElement } from '@board/contracts';
 import { type Viewport, worldToScreen } from '@board/canvas-engine';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { commitText } from '../../model/editor-commands';
+import { FRAME_TITLE_OFFSET } from '../elements/render-zoom';
 import { FONT_STACKS, TEXT_PADDING, type TextElementType } from '../../model/element-model';
 import { editingElementId, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
 
@@ -11,8 +12,52 @@ export function TextEditorOverlay() {
   const editingId = useToolStore((s) => editingElementId(s.interaction));
   const element = useCanvasStore((s) => (editingId ? s.elements[editingId] : undefined));
   const viewport = useViewportStore((s) => s.viewport);
+  if (element?.type === 'FRAME') {
+    return <FrameTitleEditor key={element.id} element={element} viewport={viewport} />;
+  }
   if (!element || !isTextElement(element)) return null;
   return <TextEditor key={element.id} element={element} viewport={viewport} />;
+}
+
+/** Single-line input over a frame's title (spec 23 "Frame titles"). */
+function FrameTitleEditor({ element, viewport }: { element: FrameElement; viewport: Viewport }) {
+  const [value, setValue] = useState(element.properties.title);
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = () => {
+    if (done.current) return;
+    done.current = true;
+    commitText(element.id, value);
+  };
+  const origin = worldToScreen({ x: element.x, y: element.y }, viewport);
+  return (
+    <input
+      ref={ref}
+      aria-label="Frame title"
+      value={value}
+      maxLength={FRAME_TITLE_MAX_LENGTH}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={finish}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Enter' || event.key === 'Escape') {
+          event.preventDefault();
+          ref.current?.blur();
+        }
+      }}
+      className="absolute m-0 rounded-sm border-0 bg-background px-1 text-[13px] font-medium text-slate-700 outline-2 outline-blue-600"
+      style={{
+        left: origin.x - 4,
+        top: origin.y - FRAME_TITLE_OFFSET - 2,
+        width: Math.max(160, Math.min(element.width * viewport.zoom, 480)),
+        height: FRAME_TITLE_OFFSET,
+      }}
+    />
+  );
 }
 
 type TextElement = Extract<CanvasElement, { type: TextElementType }>;

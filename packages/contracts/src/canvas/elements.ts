@@ -5,8 +5,8 @@ import { VideoEmbedSchema, WebUrlSchema } from './embeds.js';
 
 /*
  * Canvas element contracts (spec sections 10.3–10.8). Shared by the editor (local model since Phase 4) and the
- * API (persistence from Phase 5). The union grows with each element type the editor supports; types not listed
- * here (lines, arrows, frames, groups) arrive in later phases.
+ * API (persistence from Phase 5). Lines and arrows are connectors (with or without arrowheads); the remaining types
+ * of spec 10.1 arrive in later phases.
  */
 
 /** Board-space coordinates are limited to keep numbers well inside double precision. */
@@ -17,6 +17,9 @@ export const ORDER_KEY_MAX_LENGTH = 128;
 /** Spec 10.7: "Validate the maximum number of points" (pairs of x, y). */
 export const FREEHAND_MAX_POINTS = 5_000;
 export const CONNECTOR_MAX_WAYPOINTS = 100;
+export const FRAME_TITLE_MAX_LENGTH = 200;
+/** Parent chains (frame → groups → element) deeper than this are rejected. */
+export const MAX_NESTING_DEPTH = 16;
 
 export const ShapeElementTypeSchema = z.enum(['RECTANGLE', 'ELLIPSE', 'DIAMOND', 'TRIANGLE']);
 export type ShapeElementType = z.infer<typeof ShapeElementTypeSchema>;
@@ -30,6 +33,8 @@ export const EditableElementTypeSchema = z.enum([
   'LINK',
   'FREEHAND',
   'CONNECTOR',
+  'FRAME',
+  'GROUP',
 ]);
 export type EditableElementType = z.infer<typeof EditableElementTypeSchema>;
 
@@ -48,7 +53,17 @@ export const ELEMENT_MIN_SIZE: Readonly<
   // Strokes and connectors take the size of their points; a straight horizontal line is 1 unit high.
   FREEHAND: { width: 1, height: 1 },
   CONNECTOR: { width: 1, height: 1 },
+  FRAME: { width: 40, height: 40 },
+  // A group's box is the bounds of its members.
+  GROUP: { width: 1, height: 1 },
 };
+
+/** Elements that can contain others through `parentId` (spec 23 "Groups and Frames"). */
+export const CONTAINER_ELEMENT_TYPES = ['FRAME', 'GROUP'] as const;
+export type ContainerElementType = (typeof CONTAINER_ELEMENT_TYPES)[number];
+export function isContainerType(type: string): type is ContainerElementType {
+  return (CONTAINER_ELEMENT_TYPES as readonly string[]).includes(type);
+}
 
 const CoordinateSchema = z.number().min(-COORDINATE_LIMIT).max(COORDINATE_LIMIT);
 const DimensionSchema = z.number().positive().max(ELEMENT_MAX_SIZE);
@@ -159,6 +174,10 @@ export const ConnectorEndpointSchema = z.object({
 });
 export type ConnectorEndpoint = z.infer<typeof ConnectorEndpointSchema>;
 
+/** Straight (MVP), orthogonal (elbows) or curved (bezier) routes between the ends (spec 10.6). */
+export const ConnectorRoutingSchema = z.enum(['straight', 'orthogonal', 'curved']);
+export type ConnectorRouting = z.infer<typeof ConnectorRoutingSchema>;
+
 export const ArrowheadSchema = z.enum(['none', 'arrow']);
 export type Arrowhead = z.infer<typeof ArrowheadSchema>;
 
@@ -166,14 +185,13 @@ export const ConnectorPropertiesSchema = z
   .object({
     source: ConnectorEndpointSchema,
     target: ConnectorEndpointSchema,
-    /** MVP: straight connectors (spec 10.6); orthogonal and curved routing come later. */
-    routing: z.literal('straight'),
+    routing: ConnectorRoutingSchema,
     strokeColor: ColorSchema,
     strokeWidth: z.number().min(1).max(32),
     strokeStyle: BorderStyleSchema,
     startArrowhead: ArrowheadSchema,
     endArrowhead: ArrowheadSchema,
-    /** Intermediate points (world coordinates) for future routings; empty for straight connectors. */
+    /** Manual intermediate points (world coordinates); reserved — routes are computed, so this stays empty. */
     points: z
       .array(z.object({ x: CoordinateSchema, y: CoordinateSchema }))
       .max(CONNECTOR_MAX_WAYPOINTS),
@@ -183,6 +201,17 @@ export const ConnectorPropertiesSchema = z
     path: ['target'],
   });
 export type ConnectorProperties = z.infer<typeof ConnectorPropertiesSchema>;
+
+/** A frame: a titled area; elements whose `parentId` is the frame move with it (spec 23). Frames are never nested. */
+export const FramePropertiesSchema = z.object({
+  title: z.string().max(FRAME_TITLE_MAX_LENGTH),
+  backgroundColor: ColorSchema,
+});
+export type FrameProperties = z.infer<typeof FramePropertiesSchema>;
+
+/** A group has no own properties: its members reference it through `parentId`; its box is their bounds. */
+export const GroupPropertiesSchema = z.object({});
+export type GroupProperties = z.infer<typeof GroupPropertiesSchema>;
 
 const ElementBaseSchema = z.object({
   id: IdSchema,
@@ -240,6 +269,15 @@ export const ConnectorElementSchema = ElementBaseSchema.extend({
   type: z.literal('CONNECTOR'),
   properties: ConnectorPropertiesSchema,
 });
+export const FrameElementSchema = ElementBaseSchema.extend({
+  type: z.literal('FRAME'),
+  properties: FramePropertiesSchema,
+});
+/** Geometry is the bounding box of the members, kept in sync by the editor. */
+export const GroupElementSchema = ElementBaseSchema.extend({
+  type: z.literal('GROUP'),
+  properties: GroupPropertiesSchema,
+});
 
 export const CanvasElementSchema = z
   .discriminatedUnion('type', [
@@ -250,6 +288,8 @@ export const CanvasElementSchema = z
     LinkElementSchema,
     FreehandElementSchema,
     ConnectorElementSchema,
+    FrameElementSchema,
+    GroupElementSchema,
   ])
   .superRefine((element, ctx) => {
     const min = ELEMENT_MIN_SIZE[element.type];
@@ -269,6 +309,8 @@ export type ImageElement = z.infer<typeof ImageElementSchema>;
 export type LinkElement = z.infer<typeof LinkElementSchema>;
 export type FreehandElement = z.infer<typeof FreehandElementSchema>;
 export type ConnectorElement = z.infer<typeof ConnectorElementSchema>;
+export type FrameElement = z.infer<typeof FrameElementSchema>;
+export type GroupElement = z.infer<typeof GroupElementSchema>;
 export type CanvasElement = z.infer<typeof CanvasElementSchema>;
 
 /** Element properties by type, for type-safe updates. */
@@ -286,4 +328,6 @@ export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.
   LINK: LinkPropertiesSchema,
   FREEHAND: FreehandPropertiesSchema,
   CONNECTOR: ConnectorPropertiesSchema,
+  FRAME: FramePropertiesSchema,
+  GROUP: GroupPropertiesSchema,
 };

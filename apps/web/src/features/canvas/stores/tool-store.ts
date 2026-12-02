@@ -14,7 +14,8 @@ export type ToolId =
   | 'pen'
   | 'highlighter'
   | 'eraser'
-  | 'connector';
+  | 'connector'
+  | 'frame';
 
 /**
  * Explicit interaction state machine (spec section 24). Every gesture starts from IDLE and returns to it;

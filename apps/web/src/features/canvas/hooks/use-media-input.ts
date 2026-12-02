@@ -2,16 +2,40 @@ import { normalizeUserUrl } from '@board/contracts';
 import { screenToWorld } from '@board/canvas-engine';
 import { type DragEvent, useEffect } from 'react';
 
+import { copySelection, cutSelection, parseClipboard, pasteElements } from '../model/clipboard';
 import { canEdit } from '../model/editor-commands';
-import { insertImages, insertLink, isSupportedImage } from '../services/media';
+import {
+  insertImages,
+  insertionPoint,
+  insertLink,
+  isSupportedImage,
+  pointerWorld,
+} from '../services/media';
 import { useViewportStore } from '../stores';
 import { isTypingTarget } from './shortcuts';
 
-/** Ctrl/⌘ + V: images from the clipboard are uploaded, a pasted URL becomes a link card (or a video). */
-export function usePasteMedia(): void {
+/**
+ * Clipboard (spec 25): Ctrl/⌘ + C / X copy or cut the selection; Ctrl/⌘ + V pastes copied elements at the pointer,
+ * uploads pasted images, and turns a pasted URL into a link card (or a video). Text fields keep their own clipboard.
+ */
+export function useClipboard(): void {
   useEffect(() => {
+    const onCopy = (event: ClipboardEvent) => {
+      if (isTypingTarget(event.target) || !event.clipboardData || hasTextSelection()) return;
+      if (copySelection(event.clipboardData)) event.preventDefault();
+    };
+    const onCut = (event: ClipboardEvent) => {
+      if (isTypingTarget(event.target) || !event.clipboardData || hasTextSelection()) return;
+      if (cutSelection(event.clipboardData)) event.preventDefault();
+    };
     const onPaste = (event: ClipboardEvent) => {
       if (isTypingTarget(event.target) || !canEdit() || !event.clipboardData) return;
+      const copied = parseClipboard(event.clipboardData.getData('text/plain'));
+      if (copied) {
+        event.preventDefault();
+        pasteElements(copied, pointerWorld(), insertionPoint());
+        return;
+      }
       const files = [...event.clipboardData.files].filter(isSupportedImage);
       if (files.length > 0) {
         event.preventDefault();
@@ -24,9 +48,21 @@ export function usePasteMedia(): void {
         void insertLink(text);
       }
     };
+    window.addEventListener('copy', onCopy);
+    window.addEventListener('cut', onCut);
     window.addEventListener('paste', onPaste);
-    return () => window.removeEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('cut', onCut);
+      window.removeEventListener('paste', onPaste);
+    };
   }, []);
+}
+
+/** Text selected on the page (e.g. in a dialog) is copied as text, not as elements. */
+function hasTextSelection(): boolean {
+  const selection = window.getSelection();
+  return selection !== null && !selection.isCollapsed && selection.toString().length > 0;
 }
 
 function worldAt(event: DragEvent<HTMLElement>) {

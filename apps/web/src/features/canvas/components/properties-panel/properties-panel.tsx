@@ -1,20 +1,32 @@
 import type {
   CanvasElement,
   ConnectorElement,
+  FrameElement,
   FreehandElement,
+  GroupElement,
   ImageElement,
   LinkElement,
 } from '@board/contracts';
-import { ELEMENT_MIN_SIZE } from '@board/contracts';
+import { ELEMENT_MIN_SIZE, FRAME_TITLE_MAX_LENGTH } from '@board/contracts';
 import { resizeKeepingRatio, rotateAroundCenter } from '@board/canvas-engine';
 import { Button } from '@board/ui/components/button';
 import { cn } from '@board/ui/lib/utils';
 import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalSpaceAround,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalSpaceAround,
   ArrowDown,
   ArrowDownToLine,
   ArrowUp,
   ArrowUpToLine,
   Copy,
+  Group,
+  Ungroup,
   ExternalLink,
   Lock,
   LockOpen,
@@ -25,14 +37,32 @@ import { type ReactNode, useId, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import {
+  alignSelection,
+  canAlignSelection,
+  canDistributeSelection,
+  canGroupSelection,
+  canUngroupSelection,
+  distributeSelection,
+  groupSelection,
+  ungroupSelection,
+} from '../../model/arrange-commands';
+import {
   deleteSelection,
   duplicateSelection,
+  refreshFrameMembership,
   reorderSelection,
   setSelectionLocked,
+  translateElements,
   updateElements,
   updateSelection,
 } from '../../model/editor-commands';
-import { colorPropertyOf, currentColor, paletteFor, toBox } from '../../model/element-model';
+import {
+  colorPropertyOf,
+  currentColor,
+  ELEMENT_LABEL,
+  paletteFor,
+  toBox,
+} from '../../model/element-model';
 import { useCanvasStore, useMediaStore, useSelectionStore } from '../../stores';
 
 /** Contextual properties for the selection (spec section 26). Hidden on read-only boards. */
@@ -55,7 +85,9 @@ export function PropertiesPanel() {
       className="grid w-60 gap-4 rounded-xl border bg-background p-3 text-sm shadow-sm [&>*]:min-w-0"
     >
       <p className="font-medium">
-        {single ? 'Selected element' : `${selected.length} elements selected`}
+        {single
+          ? `Selected ${ELEMENT_LABEL[single.type].toLowerCase()}`
+          : `${selected.length} elements selected`}
       </p>
       {allLocked ? (
         <p className="text-muted-foreground">Locked elements cannot be edited.</p>
@@ -64,9 +96,10 @@ export function PropertiesPanel() {
           <ColorSection elements={selected} />
           {single ? <TypeSection element={single} /> : null}
           <OpacitySection elements={selected} />
-          {single && single.type !== 'CONNECTOR' ? (
+          {single && single.type !== 'CONNECTOR' && single.type !== 'GROUP' ? (
             <GeometrySection key={single.id} element={single} />
           ) : null}
+          <StructureSection count={selected.length} />
           <Section title="Arrange">
             <div className="grid grid-cols-4 gap-1">
               <IconButton label="Bring to front" onClick={() => reorderSelection('front')}>
@@ -123,10 +156,12 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 function IconButton({
   label,
   onClick,
+  disabled = false,
   children,
 }: {
   label: string;
   onClick: () => void;
+  disabled?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -135,7 +170,8 @@ function IconButton({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="grid h-8 place-items-center rounded-md border outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 [&_svg]:size-4"
+      disabled={disabled}
+      className="grid h-8 place-items-center rounded-md border outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4"
     >
       {children}
     </button>
@@ -225,6 +261,16 @@ function ConnectorSection({ element }: { element: ConnectorElement }) {
     updateElements({ [element.id]: { properties } });
   return (
     <Section title="Line">
+      <ChoiceGroup
+        label="Line shape"
+        value={p.routing}
+        options={[
+          { value: 'straight', label: 'Straight' },
+          { value: 'orthogonal', label: 'Elbow' },
+          { value: 'curved', label: 'Curved' },
+        ]}
+        onChange={(routing) => set({ routing })}
+      />
       <ChoiceGroup
         label="Line style"
         value={p.strokeStyle}
@@ -364,6 +410,10 @@ function TypeSection({ element }: { element: CanvasElement }) {
       return <ImageSection key={element.id} element={element} />;
     case 'LINK':
       return <LinkSection element={element} />;
+    case 'FRAME':
+      return <FrameSection key={element.id} element={element} />;
+    case 'GROUP':
+      return <GroupSection element={element} />;
     case 'STICKY_NOTE':
     case 'TEXT':
     case 'RECTANGLE':
@@ -436,39 +486,38 @@ function NumberField({
 function GeometrySection({ element }: { element: CanvasElement }) {
   const [keepRatio, setKeepRatio] = useState(false);
   const min = ELEMENT_MIN_SIZE[element.type];
+  const frame = element.type === 'FRAME';
   const resize = (change: { width?: number; height?: number }) => {
     const size = keepRatio
       ? resizeKeepingRatio(element, change, min)
       : { width: change.width ?? element.width, height: change.height ?? element.height };
     updateElements({ [element.id]: size });
+    if (frame) refreshFrameMembership();
   };
+  // Frames move with their members.
+  const move = (x: number, y: number) =>
+    translateElements([element.id], x - element.x, y - element.y);
 
   return (
     <Section title="Position and size">
       <div className="grid grid-cols-2 gap-2">
-        <NumberField
-          label="X"
-          value={element.x}
-          onCommit={(x) => updateElements({ [element.id]: { x } })}
-        />
-        <NumberField
-          label="Y"
-          value={element.y}
-          onCommit={(y) => updateElements({ [element.id]: { y } })}
-        />
+        <NumberField label="X" value={element.x} onCommit={(x) => move(x, element.y)} />
+        <NumberField label="Y" value={element.y} onCommit={(y) => move(element.x, y)} />
         <NumberField label="Width" value={element.width} onCommit={(width) => resize({ width })} />
         <NumberField
           label="Height"
           value={element.height}
           onCommit={(height) => resize({ height })}
         />
-        <NumberField
-          label="Rotation"
-          value={element.rotation}
-          onCommit={(rotation) =>
-            updateElements({ [element.id]: rotateAroundCenter(toBox(element), rotation) })
-          }
-        />
+        {frame ? null : (
+          <NumberField
+            label="Rotation"
+            value={element.rotation}
+            onCommit={(rotation) =>
+              updateElements({ [element.id]: rotateAroundCenter(toBox(element), rotation) })
+            }
+          />
+        )}
       </div>
       <label className="flex items-center gap-2 text-xs">
         <input
@@ -479,6 +528,126 @@ function GeometrySection({ element }: { element: CanvasElement }) {
         />
         Keep aspect ratio
       </label>
+    </Section>
+  );
+}
+
+function FrameSection({ element }: { element: FrameElement }) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    updateElements({
+      [element.id]: { properties: { title: draft.trim().slice(0, FRAME_TITLE_MAX_LENGTH) } },
+    });
+    setDraft(null);
+  };
+  return (
+    <Section title="Frame">
+      <label htmlFor={id} className="grid gap-1 text-xs text-muted-foreground">
+        Title
+        <input
+          id={id}
+          value={draft ?? element.properties.title}
+          maxLength={FRAME_TITLE_MAX_LENGTH}
+          placeholder="Frame"
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit();
+          }}
+          className="h-8 w-full rounded-md border bg-transparent px-2 text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        />
+      </label>
+    </Section>
+  );
+}
+
+function GroupSection({ element }: { element: GroupElement }) {
+  const members = useCanvasStore(
+    (s) => Object.values(s.elements).filter((e) => e.parentId === element.id).length,
+  );
+  return (
+    <Section title="Group">
+      <p className="text-xs text-muted-foreground">
+        {members === 1 ? '1 element' : `${members} elements`} — double-click one to select it.
+      </p>
+    </Section>
+  );
+}
+
+/** Grouping, alignment and distribution (spec 10.10). Re-rendered with the selection. */
+function StructureSection({ count }: { count: number }) {
+  // Recomputed when the selection or its elements change (the panel re-renders then).
+  const group = canGroupSelection();
+  const ungroup = canUngroupSelection();
+  const align = canAlignSelection();
+  const distribute = canDistributeSelection();
+  if (count === 0 || (!group && !ungroup && !align)) return null;
+  return (
+    <Section title="Group and align">
+      {group || ungroup ? (
+        <div className="flex flex-wrap gap-1.5">
+          {group ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => groupSelection()}
+              title="Group (Ctrl G)"
+            >
+              <Group aria-hidden />
+              Group
+            </Button>
+          ) : null}
+          {ungroup ? (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={ungroupSelection}
+              title="Ungroup (Ctrl Shift G)"
+            >
+              <Ungroup aria-hidden />
+              Ungroup
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {align ? (
+        <div className="grid grid-cols-4 gap-1">
+          <IconButton label="Align left" onClick={() => alignSelection('left')}>
+            <AlignStartVertical />
+          </IconButton>
+          <IconButton label="Align centre" onClick={() => alignSelection('center')}>
+            <AlignCenterVertical />
+          </IconButton>
+          <IconButton label="Align right" onClick={() => alignSelection('right')}>
+            <AlignEndVertical />
+          </IconButton>
+          <IconButton
+            label="Distribute horizontally"
+            disabled={!distribute}
+            onClick={() => distributeSelection('horizontal')}
+          >
+            <AlignHorizontalSpaceAround />
+          </IconButton>
+          <IconButton label="Align top" onClick={() => alignSelection('top')}>
+            <AlignStartHorizontal />
+          </IconButton>
+          <IconButton label="Align middle" onClick={() => alignSelection('middle')}>
+            <AlignCenterHorizontal />
+          </IconButton>
+          <IconButton label="Align bottom" onClick={() => alignSelection('bottom')}>
+            <AlignEndHorizontal />
+          </IconButton>
+          <IconButton
+            label="Distribute vertically"
+            disabled={!distribute}
+            onClick={() => distributeSelection('vertical')}
+          >
+            <AlignVerticalSpaceAround />
+          </IconButton>
+        </div>
+      ) : null}
     </Section>
   );
 }

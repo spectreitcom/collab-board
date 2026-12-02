@@ -311,4 +311,60 @@ describe('CanvasSync', () => {
     expect(model[b.id]).toMatchObject({ x: 1, version: 5 });
     expect(sync.baseRevision).toBe('42');
   });
+
+  it('sends grouping as one batch: the group first, then the members with their new parent', async () => {
+    const a = rect();
+    const b = rect(200);
+    const sync = createSync([a, b]);
+    const group = {
+      ...rect(),
+      id: crypto.randomUUID(),
+      type: 'GROUP',
+      properties: {},
+    } as CanvasElement;
+    model[a.id] = { ...a, parentId: group.id };
+    model[group.id] = group;
+    model[b.id] = { ...b, parentId: group.id };
+    sync.markChanged([a.id, group.id, b.id]);
+    await sync.flush();
+    expect(sent(0).operations.map((op) => [op.type, op.elementId])).toEqual([
+      ['CREATE_ELEMENT', group.id],
+      ['UPDATE_ELEMENT', a.id],
+      ['UPDATE_ELEMENT', b.id],
+    ]);
+    expect(sent(0).operations[1]).toMatchObject({ payload: { changes: { parentId: group.id } } });
+  });
+
+  it('leaves the deletion of members to the server cascade and removes what it deleted', async () => {
+    const group = {
+      ...rect(),
+      id: crypto.randomUUID(),
+      type: 'GROUP',
+      properties: {},
+    } as CanvasElement;
+    const member = { ...rect(), parentId: group.id, locked: true };
+    // A member added by someone else that this client already knows about.
+    const other = { ...rect(300), parentId: group.id };
+    const sync = createSync([group, member, other]);
+    apply.mockImplementationOnce((batch) =>
+      Promise.resolve({
+        ...serverResult(batch, '6'),
+        elements: [
+          { ...group, version: 2, deletedAt: '2026-12-02T11:00:00.000Z' },
+          { ...member, version: 2, deletedAt: '2026-12-02T11:00:00.000Z' },
+          { ...other, version: 2, deletedAt: '2026-12-02T11:00:00.000Z' },
+        ],
+      }),
+    );
+    delete model[group.id];
+    delete model[member.id];
+    sync.markChanged([member.id, group.id]);
+    await sync.flush();
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(sent(0).operations.map((op) => [op.type, op.elementId])).toEqual([
+      ['DELETE_ELEMENT', group.id],
+    ]);
+    expect(model[other.id]).toBeUndefined();
+    expect(sync.unsaved).toBe(false);
+  });
 });

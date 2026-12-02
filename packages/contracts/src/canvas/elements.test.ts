@@ -197,5 +197,42 @@ describe('media, drawing and connector elements', () => {
         properties: { ...connector.properties, source: end(null), target: end(null) },
       }),
     ).toBe(true);
+    for (const routing of ['orthogonal', 'curved']) {
+      expect(ok({ ...connector, properties: { ...connector.properties, routing } })).toBe(true);
+    }
+    expect(ok({ ...connector, properties: { ...connector.properties, routing: 'zigzag' } })).toBe(
+      false,
+    );
+  });
+});
+
+describe('frames, groups and connector routing (Phase 7)', () => {
+  const { properties: _p, type: _t, ...base } = note;
+
+  it('accepts frames with a title and groups without properties', () => {
+    expect(
+      ok({ ...base, type: 'FRAME', properties: { title: 'Sprint', backgroundColor: '#ffffff' } }),
+    ).toBe(true);
+    expect(
+      ok({
+        ...base,
+        type: 'FRAME',
+        properties: { title: 'x'.repeat(201), backgroundColor: '#ffffff' },
+      }),
+    ).toBe(false);
+    expect(ok({ ...base, type: 'GROUP', width: 1, height: 1, properties: {} })).toBe(true);
+    expect(
+      ok({
+        ...base,
+        type: 'FRAME',
+        width: 10,
+        height: 10,
+        properties: { title: '', backgroundColor: '#ffffff' },
+      }),
+    ).toBe(false);
+  });
+
+  it('accepts members of a container', () => {
+    expect(ok({ ...note, parentId: '6f1c7a3e-2b1d-4c5e-9f00-1a2b3c4d5e70' })).toBe(true);
   });
 });
