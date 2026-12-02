@@ -302,3 +302,31 @@ describe('connector labels and arrowheads', () => {
     expect(connectorLabel({ ...properties, middleLabel: 'yes' }, 'middle')).toBe('yes');
   });
 });
+
+describe('text box styling', () => {
+  const text = (extra: Record<string, unknown> = {}) => ({
+    ...note,
+    type: 'TEXT',
+    width: 240,
+    height: 48,
+    properties: {
+      text: 'Title',
+      color: '#111827',
+      fontFamily: 'SANS',
+      fontSize: 24,
+      textAlign: 'left',
+      ...extra,
+    },
+  });
+
+  it('accepts text boxes saved before styling existed', () => {
+    expect(ok(text())).toBe(true);
+  });
+
+  it('accepts weight, slant and text style', () => {
+    expect(ok(text({ fontWeight: 'bold', fontStyle: 'italic', textStyle: 'heading1' }))).toBe(true);
+    expect(ok(text({ fontWeight: 'heavy' }))).toBe(false);
+    expect(ok(text({ fontStyle: 'oblique' }))).toBe(false);
+    expect(ok(text({ textStyle: 'heading9' }))).toBe(false);
+  });
+});

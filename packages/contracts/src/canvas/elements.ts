@@ -99,12 +99,27 @@ export const StickyNotePropertiesSchema = z.object({
 });
 export type StickyNoteProperties = z.infer<typeof StickyNotePropertiesSchema>;
 
+export const FontWeightSchema = z.enum(['normal', 'bold']);
+export type FontWeight = z.infer<typeof FontWeightSchema>;
+export const FontStyleSchema = z.enum(['normal', 'italic']);
+export type FontStyle = z.infer<typeof FontStyleSchema>;
+/** Semantic role of a text box; picking one applies its size and weight preset. */
+export const TextStyleSchema = z.enum(['heading1', 'heading2', 'heading3', 'body', 'small']);
+export type TextStyle = z.infer<typeof TextStyleSchema>;
+
 export const TextPropertiesSchema = z.object({
   text: TextContentSchema,
   color: ColorSchema,
   fontFamily: FontFamilySchema,
   fontSize: FontSizeSchema,
   textAlign: TextAlignSchema,
+  /**
+   * Added after text boxes were first saved, so optional (missing reads as `normal` / `normal` / `body`). Flat fields:
+   * property patches merge shallowly.
+   */
+  fontWeight: FontWeightSchema.optional(),
+  fontStyle: FontStyleSchema.optional(),
+  textStyle: TextStyleSchema.optional(),
 });
 export type TextProperties = z.infer<typeof TextPropertiesSchema>;
 
