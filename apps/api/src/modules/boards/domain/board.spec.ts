@@ -59,12 +59,12 @@ describe('Board', () => {
 
   it('grantAtLeast never lowers a role and ignores the owner', () => {
     const b = board();
-    expect(b.grantAtLeast(other, 'COMMENTER', owner, now)).toBe(true);
-    expect(b.grantAtLeast(other, 'VIEWER', owner, now)).toBe(false);
+    expect(b.grantAtLeast(other, 'COMMENTER', owner, now, 'SHARE_LINK')).toBe(true);
+    expect(b.grantAtLeast(other, 'VIEWER', owner, now, 'SHARE_LINK')).toBe(false);
     expect(b.explicitRole(other)).toBe('COMMENTER');
-    expect(b.grantAtLeast(other, 'EDITOR', owner, now)).toBe(true);
+    expect(b.grantAtLeast(other, 'EDITOR', owner, now, 'INVITATION')).toBe(true);
     expect(b.explicitRole(other)).toBe('EDITOR');
-    expect(b.grantAtLeast(owner, 'VIEWER', owner, now)).toBe(false);
+    expect(b.grantAtLeast(owner, 'VIEWER', owner, now, 'SHARE_LINK')).toBe(false);
     expect(b.explicitRole(owner)).toBeNull();
   });
 

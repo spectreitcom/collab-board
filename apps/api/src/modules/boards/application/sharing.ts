@@ -115,6 +115,7 @@ export class BoardJoiner {
     role: GrantableBoardRole;
     grantedBy: UserId;
     now: Date;
+    source: 'INVITATION' | 'SHARE_LINK';
     /** Saved in the same transaction (e.g. the accepted invitation). */
     invitations?: BoardInvitation[];
   }): Promise<void> {
@@ -124,7 +125,7 @@ export class BoardJoiner {
     await this.tx.run(async () => {
       if (!alreadyEnough) {
         await this.enrollment.ensureMember(board.workspaceId, userId, input.grantedBy);
-        board.grantAtLeast(userId, role, input.grantedBy, input.now);
+        board.grantAtLeast(userId, role, input.grantedBy, input.now, input.source);
       }
       await this.uow.commitAll({ boards: [board], invitations: input.invitations });
     });
@@ -286,6 +287,7 @@ export class AcceptBoardInvitationHandler implements ICommandHandler<
       role: invitation.role,
       grantedBy: invitation.invitedBy,
       now,
+      source: 'INVITATION',
       invitations: [invitation],
     });
     return { boardId: board.id };
@@ -490,6 +492,7 @@ export class JoinBoardViaShareLinkHandler implements ICommandHandler<
       role: link.role,
       grantedBy: link.createdBy,
       now,
+      source: 'SHARE_LINK',
     });
     return { boardId: board.id };
   }

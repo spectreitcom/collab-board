@@ -142,7 +142,10 @@ export class ManualClock implements Clock {
   }
 }
 
-export const passthroughTransactions: TransactionManager = { run: (work) => work() };
+export const passthroughTransactions: TransactionManager = {
+  run: (work) => work(),
+  afterCommit: (callback) => void callback(),
+};
 
 export class RecordingEventBus {
   readonly published: DomainEvent[] = [];

@@ -1,0 +1,36 @@
+// Notifications bounded context (spec section 17). Owned by apps/api/src/modules/notifications.
+
+enum NotificationType {
+  WORKSPACE_INVITATION
+  BOARD_INVITATION
+  USER_MENTION
+  COMMENT_REPLY
+  BOARD_PERMISSION_CHANGED
+
+  @@map("notification_type")
+}
+
+model Notification {
+  id            String           @id @db.Uuid
+  /// Recipient; references users.id (Identity context) — no cross-context foreign key.
+  userId        String           @map("user_id") @db.Uuid
+  type          NotificationType
+  actorId       String?          @map("actor_id") @db.Uuid
+  /// Actor's display name when the notification was created.
+  actorName     String?          @map("actor_name") @db.VarChar(80)
+  /// Type-specific data (board/workspace names and ids, excerpt) — the `data` of the API contract.
+  data          Json
+  /// What it is about (invitation, comment thread), to mark related notifications read.
+  subjectId     String?          @map("subject_id") @db.Uuid
+  /// Outbox event that produced it: delivery is at-least-once, one notification per event and recipient.
+  sourceEventId String           @map("source_event_id") @db.Uuid
+  createdAt     DateTime         @map("created_at") @db.Timestamptz(3)
+  readAt        DateTime?        @map("read_at") @db.Timestamptz(3)
+
+  @@unique([sourceEventId, userId])
+  /// The user's list (newest first) and unread count.
+  @@index([userId, createdAt(sort: Desc), id(sort: Desc)])
+  @@index([userId, readAt])
+  @@index([subjectId])
+  @@map("notifications")
+}

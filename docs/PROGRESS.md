@@ -883,3 +883,19 @@ nie były uruchamiane w tym kroku.
 - Moduł „Sharing” ze spec 6 nie jest wydzielony — zaproszenia i linki w module Boards (ADR-018).
 
 **Następny krok:** 8.2 — powiadomienia (moduł Notifications, outbox → PostgreSQL + WebSocket `user:{id}`).
+
+## Faza 8.2 – Powiadomienia — w toku (2026-12-02)
+
+Zrobione (fundament, bez modułu Notifications i bez UI):
+
+- `TransactionManager.afterCommit` (wywołania po commicie najbardziej zewnętrznej transakcji, nigdy po rollbacku).
+- Porty: `UserChannel` (Collaboration, pokój `user:{id}`), `BoardDirectory.describe`, `WorkspaceDirectory.describe`,
+  `BoardAccessSummary.canComment`; zdarzenia uprawnień tablic mają `source` (`DIRECT` / `INVITATION` / `SHARE_LINK`).
+- Kontrakty `notifications` (typy ze spec 17, lista z kursorem, licznik, zdarzenia `notification:created`,
+  `notifications:changed`); schemat Prisma i migracja `20261202120429_notifications` (tabela jeszcze nieużywana).
+
+Weryfikacja: format, lint, typecheck, `pnpm test` (API 197), build — OK; `pnpm test:integration` — 72/72 w 2 z 3
+przebiegów, w pierwszym 1 test nie przeszedł (niestabilny, nie zidentyfikowany — do zbadania).
+
+Pozostało: moduł Notifications (domena, komendy/zapytania, handlery outboxa, REST), akceptacja zaproszenia do
+workspace'u po id, dzwonek w UI, testy, dokumentacja.

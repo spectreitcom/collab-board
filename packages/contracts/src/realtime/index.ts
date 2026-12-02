@@ -38,6 +38,9 @@ export const ServerEvent = {
   presenceJoined: 'presence:joined',
   presenceLeft: 'presence:left',
   presenceUpdated: 'presence:updated',
+  /** Sent to the user's own room (`user:{id}`), spec 17. */
+  notificationCreated: 'notification:created',
+  notificationsChanged: 'notifications:changed',
 } as const;
 
 /** Largest accepted Socket.IO message (operation batches with freehand strokes). */

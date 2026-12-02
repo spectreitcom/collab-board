@@ -10,6 +10,7 @@ import {
   BoardRenamed,
   BoardRestored,
   BoardVisibilityChanged,
+  type PermissionSource,
 } from './board.events';
 import {
   BoardArchivedException,
@@ -150,7 +151,13 @@ export class Board extends AggregateRoot<BoardId> {
    * Gives a user a role on the board, or changes it (spec 12 Grant/ChangeBoardPermission). The caller checks that the
    * actor may manage the board and that the user belongs to its workspace. Idempotent for an unchanged role.
    */
-  grantPermission(userId: string, role: string, actorId: UserId, now: Date): void {
+  grantPermission(
+    userId: string,
+    role: string,
+    actorId: UserId,
+    now: Date,
+    source: PermissionSource = 'DIRECT',
+  ): void {
     this.assertEditable();
     if (!(GRANTABLE_BOARD_ROLES as readonly string[]).includes(role))
       throw new InvalidBoardRoleException();
@@ -167,19 +174,25 @@ export class Board extends AggregateRoot<BoardId> {
     });
     this.permissionsChanged = true;
     const Event = existing ? BoardPermissionChanged : BoardPermissionGranted;
-    this.raise(new Event(this.id, this.workspaceId, actorId, now, userId, grantable));
+    this.raise(new Event(this.id, this.workspaceId, actorId, now, userId, grantable, source));
   }
 
   /**
    * Grants a role through an accepted invitation or a share link: never lowers an existing explicit role and is a
    * no-op for the owner (spec 12: links never grant ownership). Returns whether access changed.
    */
-  grantAtLeast(userId: string, role: GrantableBoardRole, grantedBy: UserId, now: Date): boolean {
+  grantAtLeast(
+    userId: string,
+    role: GrantableBoardRole,
+    grantedBy: UserId,
+    now: Date,
+    source: Exclude<PermissionSource, 'DIRECT'>,
+  ): boolean {
     this.assertEditable();
     if (userId === this.props.ownerId) return false;
     const current = this.explicitRole(userId);
     if (strongerRole(current, role) === current) return false;
-    this.grantPermission(userId, role, grantedBy, now);
+    this.grantPermission(userId, role, grantedBy, now, source);
     return true;
   }
 

@@ -103,10 +103,16 @@ function setup(canEdit = true) {
   const directory: BoardDirectory = {
     access: (boardId): Promise<BoardAccessSummary | null> =>
       Promise.resolve(
-        boardId === BOARD ? { boardId, workspaceId: 'ws', canView: true, canEdit } : null,
+        boardId === BOARD
+          ? { boardId, workspaceId: 'ws', canView: true, canEdit, canComment: canEdit }
+          : null,
       ),
+    describe: () => Promise.resolve(null),
   };
-  const tx: TransactionManager = { run: (work) => work() };
+  const tx: TransactionManager = {
+    run: (work) => work(),
+    afterCommit: (callback) => void callback(),
+  };
   const published: unknown[] = [];
   const handler = new ApplyBoardOperationsHandler(
     new CanvasAccess(directory),

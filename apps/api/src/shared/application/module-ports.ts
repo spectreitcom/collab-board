@@ -29,6 +29,8 @@ export const WORKSPACE_DIRECTORY = Symbol('WorkspaceDirectory');
 export interface WorkspaceDirectory {
   membership(workspaceId: string, userId: string): Promise<WorkspaceMembershipSummary | null>;
   memberships(userId: string): Promise<WorkspaceMembershipSummary[]>;
+  /** Name of a workspace, without access checks (internal use, e.g. notifications); null when deleted. */
+  describe(workspaceId: string): Promise<{ id: string; name: string } | null>;
 }
 
 /** Cryptographically random tokens stored only as hashes (invitations, later share links). */
@@ -43,12 +45,15 @@ export interface BoardAccessSummary {
   workspaceId: string;
   canView: boolean;
   canEdit: boolean;
+  canComment: boolean;
 }
 
 /** Implemented by the Boards module (BoardAccessPolicy). Returns null when the caller cannot see the board. */
 export const BOARD_DIRECTORY = Symbol('BoardDirectory');
 export interface BoardDirectory {
   access(boardId: string, userId: string): Promise<BoardAccessSummary | null>;
+  /** Name of a board, without access checks (internal use, e.g. notifications); null when deleted. */
+  describe(boardId: string): Promise<{ id: string; name: string; workspaceId: string } | null>;
 }
 
 export interface AuthenticatedSession {
@@ -78,4 +83,13 @@ export interface WorkspaceEnrollment {
     userId: string,
     invitedBy: string,
   ): Promise<{ joined: boolean }>;
+}
+
+/**
+ * Implemented by the Collaboration module: pushes an event to every open connection of a user (`user:{id}` room).
+ * Fire-and-forget; call after the data is committed.
+ */
+export const USER_CHANNEL = Symbol('UserChannel');
+export interface UserChannel {
+  emitToUser(userId: string, event: string, payload: unknown): void;
 }
