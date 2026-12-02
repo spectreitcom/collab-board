@@ -230,6 +230,20 @@ Spec umieszcza undo/redo i eksport PNG w fazach 7 i 10, ale wymaga ich w MVP. Wy
 - [ ] **8.2** Powiadomienia (sekcja 17): moduł Notifications, zdarzenia z outboxa → PostgreSQL, dostarczanie przez WebSocket, zaproszenia (workspace, tablica), zmiany uprawnień.
 - [ ] **8.3** Wątki komentarzy (element / współrzędne), odpowiedzi, edycja/usuwanie, rozwiązywanie, wzmianki z powiadomieniami, narzędzie **C**.
 
+### Faza 8b – Narzędzia diagramowe — dodana 2026-12-02 na prośbę użytkownika
+
+Planowanie algorytmów, procesów biznesowych, schematów baz danych (encje, relacje) i diagramów UML. Na razie
+diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Każda część ma osobny projekt w
+`docs/superpowers/specs/`.
+
+- [x] **8b.1** Konektory: etykiety (początek / środek / koniec), groty notacji ogólnej, UML i ER (kurza stopka),
+      edycja w panelu i podwójnym kliknięciem — `2026-12-02-diagram-connectors-design.md`.
+- [ ] **8b.2** Algorytmy: symbole schematu blokowego (start/stop, wejście/wyjście, podproces, pętla), szybkie
+      dokładanie kolejnego kroku.
+- [ ] **8b.3** Bazy danych (ER): encja jako tabela z kolumnami (nazwa, typ, PK/FK), relacje.
+- [ ] **8b.4** UML: klasa z sekcjami atrybutów i metod; dalej diagramy sekwencji i stanów.
+- [ ] **8b.5** Procesy biznesowe: tory (swimlanes), zdarzenia, bramki.
+
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
 Szablony + galeria, tworzenie tablic z szablonu, kopiowanie treści przy duplikowaniu tablicy (przeniesione z Fazy 5), miniatury tablic, lista assetów workspace'u, sprzątanie nieużywanych assetów, SVG/PDF. (MinIO z presigned URL, walidacja i element Image — zrobione w Fazie 4b, ADR-013.)
@@ -262,4 +276,4 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 ## 4. Następny krok
 
 MVP ukończone (Fazy 1–6b), Faza 7 i z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki). Dalej: 8.2
-(powiadomienia), potem 8.3 (komentarze i wzmianki).
+(powiadomienia), potem 8.3 (komentarze i wzmianki). Równolegle Faza 8b (narzędzia diagramowe): 8b.1 gotowe, dalej 8b.2.

@@ -899,3 +899,38 @@ przebiegów, w pierwszym 1 test nie przeszedł (niestabilny, nie zidentyfikowany
 
 Pozostało: moduł Notifications (domena, komendy/zapytania, handlery outboxa, REST), akceptacja zaproszenia do
 workspace'u po id, dzwonek w UI, testy, dokumentacja.
+
+## Faza 8b.1 – Konektory diagramowe: etykiety i groty notacji — ukończona (2026-12-02)
+
+Projekt: `docs/superpowers/specs/2026-12-02-diagram-connectors-design.md`, plan:
+`docs/superpowers/plans/2026-12-02-diagram-connectors.md`.
+
+Zrobione:
+
+- Kontrakty: `startLabel` / `middleLabel` / `endLabel` (opcjonalne, maks. 200 znaków), `ArrowheadSchema` rozszerzony o
+  `open-arrow`, `circle`, UML (`triangle`, `diamond`, `diamond-filled`) i ER (`er-one`, `er-only-one`,
+  `er-zero-or-one`, `er-many`, `er-one-or-many`, `er-zero-or-many`); `connectorLabel()`, `CONNECTOR_LABEL_FIELD`.
+- `@board/canvas-engine`: `connector-path.ts` (spłaszczanie trasy, punkt na odległości, przycinanie, pozycje etykiet,
+  najbliższy slot) i `arrowheads.ts` (prymitywy grotów).
+- Web: konektor rysowany jednym kształtem Konva (`connector-drawing.ts`) — linia przycięta pod pełnymi grotami, groty,
+  etykiety z tłem; panel właściwości (listy grotów pogrupowane wg notacji, trzy pola etykiet); edycja etykiety
+  podwójnym kliknięciem (slot najbliższy kliknięciu, tryb `EDITING_LABEL`).
+
+Weryfikacja:
+
+| Sprawdzenie                                                  | Wynik                                                                 |
+| ------------------------------------------------------------ | --------------------------------------------------------------------- |
+| format (pliki śledzone), lint, typecheck, `pnpm test`, build | OK — API 198, web 121, canvas-engine 97, contracts 56                 |
+| `pnpm test:integration`                                      | OK — 72/72                                                            |
+| Playwright full-stack `advanced-editor`                      | OK — 3/3 (nowy: etykiety + grot ER, zapis i przeładowanie)            |
+| Ręcznie (zrzuty Playwright na stacku dev)                    | wszystkie notacje, podążanie za przeciąganym elementem, edycja inline |
+
+Odstępstwa / decyzje:
+
+- Etykiety jako trzy płaskie pola zamiast obiektu `labels` — łatki właściwości są scalane płytko, więc równoczesna
+  edycja różnych slotów nie nadpisuje się.
+- Jeden własny `Shape` Konva zamiast `Arrow` — ścieżka przeciągania (`element-drag.ts`) i eksport PNG bez zmian.
+- Eksport PNG nie był sprawdzany ręcznie (używa tego samego `ConnectorNode`).
+- Do poprawy później: dłuższe etykiety końcowe są wyśrodkowane w swoim punkcie i mogą nachodzić na element.
+
+**Następny krok:** 8b.2 — symbole schematu blokowego (osobny projekt).

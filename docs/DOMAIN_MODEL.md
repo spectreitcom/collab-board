@@ -163,7 +163,7 @@ Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations
   Phase 4b `IMAGE` (asset id, original size, alt text), `LINK` (URL, title, description, site, preview asset, optional
   video embed `{ provider, videoId }`), `FREEHAND` (local points ≤ 5 000, colour, width, tension, `pen`/`highlighter`)
   and `CONNECTOR` (source/target ends — attached element + anchor, or a free point — `straight`, `orthogonal` or
-  `curved` routing, style, arrowheads; lines and arrows are connectors), and since Phase 7 `FRAME` (title, background)
+  `curved` routing, style, per-end arrowheads — general, UML and ER crow's foot notations — and optional start/middle/end labels; lines and arrows are connectors), and since Phase 7 `FRAME` (title, background)
   and `GROUP` (no properties; box = bounds of its members). See ADR-017.
 - Groups and frames: members reference their container through `parentId` and keep board-space coordinates; frames are
   top-level, groups may be nested (depth ≤ 16) and sit inside a frame; deleting a container deletes its members.

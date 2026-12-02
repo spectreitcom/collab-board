@@ -177,3 +177,42 @@ test('copies, pastes, aligns and routes connectors; shows the minimap and shortc
   await page.keyboard.press('Shift+?');
   await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeVisible();
 });
+
+test('labels connectors and uses notation arrowheads; both persist', async ({ page }) => {
+  const { url, at } = await newBoard(page, 'Diagram');
+  await rectangleAt(page, at(300, 300));
+  await rectangleAt(page, at(700, 300));
+  await page.keyboard.press('l');
+  await drag(page, at(300, 300), at(700, 300));
+  await expect(items(page).last()).toHaveText('Connector (selected)');
+
+  const panel = page.getByRole('complementary', { name: 'Properties' });
+  const label = async (name: string, value: string) => {
+    await panel.getByLabel(name).fill(value);
+    await panel.getByLabel(name).press('Enter');
+    await panel.getByLabel(name).blur();
+  };
+  await label('Middle label', 'places');
+  await label('End label', '0..*');
+  await panel.getByRole('combobox', { name: 'End' }).selectOption({ label: 'Zero or many' });
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(3);
+  // Rectangles 220–380 and 620–780: the connector runs from x = 380 to 620 at y = 300.
+  await page.mouse.click(at(500, 300).x, at(500, 300).y);
+  await expect(items(page).last()).toHaveText('Connector (selected)');
+  await expect(panel.getByLabel('Middle label')).toHaveValue('places');
+  await expect(panel.getByLabel('End label')).toHaveValue('0..*');
+  await expect(panel.getByRole('combobox', { name: 'End' })).toHaveValue('er-zero-or-many');
+
+  // Double click near the start edits the start label in place.
+  await page.mouse.dblclick(at(410, 300).x, at(410, 300).y);
+  // The inline editor is labelled by aria-label; the panel's input by its <label>.
+  const inline = page.locator('input[aria-label="Start label"]');
+  await expect(inline).toBeFocused();
+  await page.keyboard.type('1');
+  await page.keyboard.press('Enter');
+  await expect(panel.getByLabel('Start label')).toHaveValue('1');
+  await saved(page);
+});
