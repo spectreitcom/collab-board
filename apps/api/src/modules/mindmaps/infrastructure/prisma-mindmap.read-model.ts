@@ -40,7 +40,13 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
         });
         return {
           revision: map.revision,
-          settings: MindMapSettingsSchema.parse({ layout: map.layout, version: map.version }),
+          settings: MindMapSettingsSchema.parse({
+            layout: map.layout,
+            theme: map.theme,
+            branchColoring: map.branchColoring,
+            lineStyle: map.lineStyle,
+            version: map.version,
+          }),
           topics: rows.map((row) =>
             MindMapTopicSchema.parse({
               ...row,

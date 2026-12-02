@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 
+import { AssetsModule } from '../assets/assets.module';
 import { BoardsModule } from '../boards/boards.module';
 import {
   ApplyMindMapOperationsHandler,
@@ -23,7 +24,7 @@ import { MindMapsController } from './presentation/mindmaps.controller';
 
 /** Mind maps bounded context: topics, per-map revision, operation journal and per-user view state. */
 @Module({
-  imports: [BoardsModule],
+  imports: [BoardsModule, AssetsModule],
   controllers: [MindMapsController],
   providers: [
     { provide: MIND_MAP_REPOSITORY, useClass: PrismaMindMapRepository },

@@ -1,8 +1,10 @@
 import { Module } from '@nestjs/common';
 
 import { BoardsModule } from '../boards/boards.module';
+import { ASSET_DIRECTORY } from '../../shared/application';
 import {
   AssetAccess,
+  AssetLookup,
   CleanupAbandonedUploadsHandler,
   CompleteAssetUploadHandler,
   CreateLinkPreviewHandler,
@@ -35,6 +37,7 @@ import { AssetsController } from './presentation/assets.controller';
     { provide: LINK_PREVIEW_SOURCE, useClass: HttpLinkPreviewSource },
     { provide: LINK_PREVIEW_CACHE, useClass: RedisLinkPreviewCache },
     AssetAccess,
+    { provide: ASSET_DIRECTORY, useClass: AssetLookup },
     RequestAssetUploadHandler,
     CompleteAssetUploadHandler,
     DeleteAssetHandler,
@@ -44,5 +47,6 @@ import { AssetsController } from './presentation/assets.controller';
     CreateLinkPreviewHandler,
     AssetCleanupScheduler,
   ],
+  exports: [ASSET_DIRECTORY],
 })
 export class AssetsModule {}

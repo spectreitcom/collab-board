@@ -113,3 +113,12 @@ export class TopicParentRequiredException extends DomainException {
     super('A topic needs a parent topic');
   }
 }
+
+/** The topic image must be a READY asset uploaded to the same board. */
+export class TopicAssetNotUsableException extends DomainException {
+  readonly reason = 'ASSET_NOT_USABLE';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super('The image is not available on this mind map');
+  }
+}

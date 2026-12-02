@@ -19,13 +19,18 @@ export function toJournalTopic(props: TopicProps): JournalTopic {
   };
 }
 
-// MM2 content and appearance are not persisted yet (a later MM2 task adds the columns): views carry the defaults.
 export function toTopicView(topic: Topic): MindMapTopic {
   return MindMapTopicSchema.parse(toJournalTopic(topic.toSnapshot()));
 }
 
 export function toSettingsView(map: MindMap): MindMapSettings {
-  return MindMapSettingsSchema.parse({ layout: map.layout, version: map.version });
+  return MindMapSettingsSchema.parse({
+    layout: map.layout,
+    theme: map.theme,
+    branchColoring: map.branchColoring,
+    lineStyle: map.lineStyle,
+    version: map.version,
+  });
 }
 
 /** Journal entries written before MM2 lack the content fields; parsing fills the defaults. */

@@ -1,5 +1,5 @@
 import type { UserId } from '../../../shared/domain';
-import type { MindMap, MindMapLayoutName } from './mind-map';
+import type { MindMap, MindMapProps } from './mind-map';
 import type { Topic, TopicProps } from './topic';
 import type { AncestorChain } from './topic-tree';
 
@@ -51,7 +51,11 @@ export interface JournalResolution {
  */
 export interface MindMapJournalResult {
   topics: JournalTopic[];
-  settings: { layout: MindMapLayoutName; version: number } | null;
+  /** Settings fields before MM2 (layout, version) only; older rows are completed with defaults when read. */
+  settings:
+    | (Pick<MindMapProps, 'layout' | 'version'> &
+        Partial<Pick<MindMapProps, 'theme' | 'branchColoring' | 'lineStyle'>>)
+    | null;
   resolutions: JournalResolution[];
 }
 

@@ -79,4 +79,52 @@ describe('Topic', () => {
     expect(topic.deletedAt).toBeNull();
     expect(topic.version).toBe(3);
   });
+
+  it('starts with empty content', () => {
+    expect(child().toSnapshot()).toMatchObject({
+      note: '',
+      markers: [],
+      labels: [],
+      hyperlink: null,
+      image: null,
+      style: {},
+    });
+  });
+
+  it('update applies the given fields, bumps the version and records the actor', () => {
+    const topic = child();
+    const other = UserId.generate();
+    topic.update({ note: 'Remember', markers: ['star-red'], style: { bold: true } }, other, later);
+    expect(topic.toSnapshot()).toMatchObject({
+      title: 'Child',
+      note: 'Remember',
+      markers: ['star-red'],
+      style: { bold: true },
+      version: 2,
+      updatedBy: other,
+      updatedAt: later,
+    });
+  });
+
+  it('update replaces the whole style object and can clear nullable fields', () => {
+    const topic = child();
+    topic.update(
+      { style: { bold: true, fill: '#ff0000' }, hyperlink: 'https://example.com' },
+      actor,
+      later,
+    );
+    topic.update({ style: { italic: true }, hyperlink: null }, actor, later);
+    expect(topic.toSnapshot()).toMatchObject({ style: { italic: true }, hyperlink: null });
+  });
+
+  it('changes() tells whether an update would alter anything', () => {
+    const topic = child();
+    topic.update({ labels: ['a'], style: { bold: true, fill: '#ff0000' } }, actor, later);
+    expect(topic.changes({ title: 'Child', labels: ['a'] })).toBe(false);
+    expect(topic.changes({ style: { fill: '#ff0000', bold: true } })).toBe(false);
+    expect(topic.changes({ style: { bold: true } })).toBe(true);
+    expect(topic.changes({ labels: ['b'] })).toBe(true);
+    expect(topic.changes({ image: null, hyperlink: null, note: '' })).toBe(false);
+    expect(topic.changes({ image: { assetId: CHILD, width: 100 } })).toBe(true);
+  });
 });

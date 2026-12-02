@@ -12,6 +12,8 @@ export {
 } from './outbox';
 export { TRANSACTION_MANAGER, type TransactionManager } from './transaction-manager';
 export {
+  ASSET_DIRECTORY,
+  type AssetDirectory,
   type AuthenticatedSession,
   BOARD_DIRECTORY,
   type BoardAccessSummary,

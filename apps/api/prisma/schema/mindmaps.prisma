@@ -4,13 +4,19 @@
 /// Mind map settings and the revision counter. Created lazily by the first commit (together with the root topic,
 /// whose id equals the board id); locked per commit (`SELECT … FOR UPDATE`) to serialize revisions of one board.
 model MindMap {
-  boardId   String   @id @map("board_id") @db.Uuid
-  revision  BigInt   @default(0)
+  boardId        String   @id @map("board_id") @db.Uuid
+  revision       BigInt   @default(0)
   /// MAP | LOGIC_RIGHT | ORG_DOWN
-  layout    String   @default("MAP") @db.VarChar(16)
+  layout         String   @default("MAP") @db.VarChar(16)
   /// Optimistic concurrency of the settings.
-  version   Int      @default(1)
-  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+  version        Int      @default(1)
+  /// default | dark | minimal | colourful | business
+  theme          String   @default("default") @db.VarChar(16)
+  /// NONE | RAINBOW
+  branchColoring String   @default("NONE") @map("branch_coloring") @db.VarChar(16)
+  /// CURVED | STRAIGHT | ELBOW
+  lineStyle      String   @default("CURVED") @map("line_style") @db.VarChar(16)
+  updatedAt      DateTime @map("updated_at") @db.Timestamptz(3)
 
   board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
 
@@ -28,6 +34,15 @@ model MindMapTopic {
   /// LEFT | RIGHT; only children of the root have a side.
   side      String?   @db.VarChar(8)
   title     String    @db.VarChar(2000)
+  note      String    @default("") @db.Text
+  /// Marker ids, at most one per group (validated by the contract).
+  markers   String[]  @default([]) @db.VarChar(32)
+  labels    String[]  @default([]) @db.VarChar(50)
+  hyperlink String?   @db.VarChar(2048)
+  /// { assetId, width }
+  image     Json?
+  /// Style overrides (fill, shape, borderColor, textColor, fontSize, bold, italic); replaced as a whole.
+  style     Json      @default("{}")
   /// Optimistic concurrency; incremented by every committed change.
   version   Int       @default(1)
   createdBy String    @map("created_by") @db.Uuid

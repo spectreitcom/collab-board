@@ -7,6 +7,7 @@ import {
 import type { EventBus } from '@nestjs/cqrs';
 
 import type {
+  AssetDirectory,
   BoardAccessSummary,
   BoardDirectory,
   TransactionManager,
@@ -22,6 +23,7 @@ import {
   MindMapEditDeniedException,
   RootTopicImmutableException,
   Topic,
+  TopicAssetNotUsableException,
   TopicLimitExceededException,
   type TopicProps,
   type TopicRepository,
@@ -60,6 +62,12 @@ class InMemoryTopics implements TopicRepository {
       orderKey: 'a0',
       side: null,
       title: 'Topic',
+      note: '',
+      markers: [],
+      labels: [],
+      hyperlink: null,
+      image: null,
+      style: {},
       version: 1,
       createdBy: alice,
       updatedBy: alice,
@@ -151,6 +159,19 @@ class InMemoryViewStates implements MindMapViewStateStore {
   }
 }
 
+const READY_ASSET = '3b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const FOREIGN_ASSET = '4b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const assetDirectory: AssetDirectory = {
+  find: (assetId) =>
+    Promise.resolve(
+      assetId === READY_ASSET
+        ? { boardId: BOARD, status: 'READY' }
+        : assetId === FOREIGN_ASSET
+          ? { boardId: OTHER_BOARD, status: 'READY' }
+          : null,
+    ),
+};
+
 function setup(canEdit = true) {
   const topics = new InMemoryTopics();
   topics.seed({ id: BOARD, parentId: null, title: 'Central Topic' });
@@ -177,9 +198,18 @@ function setup(canEdit = true) {
   const published: unknown[] = [];
   const access = new MindMapAccess(directory);
   const clock = { now: () => NOW };
-  const handler = new ApplyMindMapOperationsHandler(access, tx, maps, topics, journal, clock, {
-    publish: (event: unknown) => published.push(event),
-  } as unknown as EventBus);
+  const handler = new ApplyMindMapOperationsHandler(
+    access,
+    tx,
+    maps,
+    topics,
+    journal,
+    assetDirectory,
+    clock,
+    {
+      publish: (event: unknown) => published.push(event),
+    } as unknown as EventBus,
+  );
   const apply = (
     actor: UserId,
     operations: MindMapOperation[],
@@ -333,6 +363,38 @@ describe('ApplyMindMapOperationsHandler', () => {
     const second = await apply(bob, [add(id(), a)]);
     expect(second.revision).toBe('2');
     expect(topics.rows.get(a)?.version).toBe(1);
+  });
+
+  it('UPDATE_TOPIC content: applies, ignores an unchanged update and checks new images', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD });
+    const update = (
+      expectedVersion: number,
+      changes: Extract<MindMapOperation, { type: 'UPDATE_TOPIC' }>['payload']['changes'],
+    ): MindMapOperation => ({
+      type: 'UPDATE_TOPIC',
+      topicId: a,
+      expectedVersion,
+      payload: { changes },
+    });
+
+    const first = await apply(alice, [update(1, { note: 'n', labels: ['x'] })]);
+    expect(first.topics[0]).toMatchObject({ note: 'n', labels: ['x'], version: 2 });
+    const same = await apply(alice, [update(2, { note: 'n', labels: ['x'] })]);
+    expect(same.topics).toEqual([]);
+    expect(topics.rows.get(a)!.version).toBe(2);
+
+    await expect(
+      apply(alice, [update(2, { image: { assetId: FOREIGN_ASSET, width: 100 } })]),
+    ).rejects.toBeInstanceOf(TopicAssetNotUsableException);
+    await expect(
+      apply(alice, [update(2, { image: { assetId: id(), width: 100 } })]),
+    ).rejects.toBeInstanceOf(TopicAssetNotUsableException);
+    const withImage = await apply(alice, [
+      update(2, { image: { assetId: READY_ASSET, width: 100 } }),
+    ]);
+    expect(withImage.topics[0]!.image).toEqual({ assetId: READY_ASSET, width: 100 });
   });
 
   it('stale UPDATE_TOPIC rejects the batch with conflict carrying current topic', async () => {

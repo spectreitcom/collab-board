@@ -57,6 +57,12 @@ export interface BoardDirectory {
   describe(boardId: string): Promise<{ id: string; name: string; workspaceId: string } | null>;
 }
 
+/** Implemented by the Assets module (through its own repository). Returns null when the asset does not exist. */
+export const ASSET_DIRECTORY = Symbol('AssetDirectory');
+export interface AssetDirectory {
+  find(assetId: string): Promise<{ boardId: string; status: 'PENDING' | 'READY' } | null>;
+}
+
 export interface AuthenticatedSession {
   userId: string;
   sessionId: string;

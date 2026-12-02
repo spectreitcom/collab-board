@@ -246,4 +246,192 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
       title: 'Squat',
     });
   });
+
+  describe('topic content and map appearance', () => {
+    const updateTopic = (
+      topicId: string,
+      expectedVersion: number,
+      changes: Extract<MindMapOperation, { type: 'UPDATE_TOPIC' }>['payload']['changes'],
+    ): MindMapOperation => ({
+      type: 'UPDATE_TOPIC',
+      topicId,
+      expectedVersion,
+      payload: { changes },
+    });
+
+    const insertAsset = async (
+      map: Board,
+      uploaderId: string,
+      boardId: string,
+      status: 'READY' | 'PENDING',
+    ): Promise<string> => {
+      const id = randomUUID();
+      await t.sql(
+        `insert into assets (id, workspace_id, board_id, uploaded_by, storage_key, original_file_name, mime_type, size, status, created_at)
+         values ('${id}', '${map.workspaceId}', '${boardId}', '${uploaderId}', 'k/${id}', 'a.png', 'image/png', 10, '${status}', now())`,
+      );
+      return id;
+    };
+
+    it('round-trips note, markers, labels, hyperlink and style through the result, snapshot and changes', async () => {
+      const { owner, map } = await setup();
+      const topic = addTopic(map.id);
+      await submit(owner, batch(map.id, [topic])).expect(200);
+      const content = {
+        note: 'Some **note**',
+        markers: ['priority-1' as const, 'flag-red' as const],
+        labels: ['Alpha', 'beta'],
+        hyperlink: 'https://example.com/x',
+        style: { fill: '#ff0000', shape: 'ELLIPSE' as const, fontSize: 20, bold: true },
+      };
+      const result = bodyOf<MindMapOperationResult>(
+        await submit(owner, {
+          ...batch(map.id, [updateTopic(topic.topicId, 1, content)]),
+          baseRevision: '1',
+        }).expect(200),
+      );
+      expect(result.topics[0]).toMatchObject({ ...content, version: 2, image: null });
+      const snapshot = bodyOf<MindMapSnapshot>(
+        await owner.get(`/boards/${map.id}/mindmap`).expect(200),
+      );
+      expect(snapshot.topics.find((x) => x.id === topic.topicId)).toMatchObject({
+        ...content,
+        version: 2,
+      });
+      const changes = bodyOf<MindMapChangesResponse>(
+        await owner.get(`/boards/${map.id}/mindmap/changes?afterRevision=1`).expect(200),
+      );
+      expect(changes.operations[0]!.topics[0]).toMatchObject(content);
+
+      // style replaces the whole object; null clears the hyperlink
+      const second = bodyOf<MindMapOperationResult>(
+        await submit(owner, {
+          ...batch(map.id, [
+            updateTopic(topic.topicId, 2, { style: { italic: true }, hyperlink: null }),
+          ]),
+          baseRevision: '2',
+        }).expect(200),
+      );
+      expect(second.topics[0]).toMatchObject({ style: { italic: true }, hyperlink: null });
+    });
+
+    it('an update with unchanged values is a no-op: no version bump, nothing reported', async () => {
+      const { owner, map } = await setup();
+      const topic = addTopic(map.id);
+      await submit(owner, batch(map.id, [topic])).expect(200);
+      await submit(owner, {
+        ...batch(map.id, [updateTopic(topic.topicId, 1, { note: 'x', style: { bold: true } })]),
+        baseRevision: '1',
+      }).expect(200);
+      const result = bodyOf<MindMapOperationResult>(
+        await submit(owner, {
+          ...batch(map.id, [
+            updateTopic(topic.topicId, 2, { note: 'x', style: { bold: true }, labels: [] }),
+          ]),
+          baseRevision: '2',
+        }).expect(200),
+      );
+      expect(result.topics).toEqual([]);
+      const snapshot = bodyOf<MindMapSnapshot>(
+        await owner.get(`/boards/${map.id}/mindmap`).expect(200),
+      );
+      expect(snapshot.topics.find((x) => x.id === topic.topicId)!.version).toBe(2);
+    });
+
+    it('accepts a READY asset of the same board and rejects foreign or pending assets', async () => {
+      const { owner, map } = await setup();
+      const other = await setup();
+      const topic = addTopic(map.id);
+      await submit(owner, batch(map.id, [topic])).expect(200);
+      const ready = await insertAsset(map, owner.id, map.id, 'READY');
+      const foreign = await insertAsset(other.map, other.owner.id, other.map.id, 'READY');
+      const pending = await insertAsset(map, owner.id, map.id, 'PENDING');
+
+      for (const assetId of [foreign, pending, randomUUID()]) {
+        const res = await submit(owner, {
+          ...batch(map.id, [updateTopic(topic.topicId, 1, { image: { assetId, width: 200 } })]),
+          baseRevision: '1',
+        }).expect(422);
+        expect(errorOf(res)).toMatchObject({ reason: 'ASSET_NOT_USABLE' });
+      }
+      const ok = bodyOf<MindMapOperationResult>(
+        await submit(owner, {
+          ...batch(map.id, [
+            updateTopic(topic.topicId, 1, { image: { assetId: ready, width: 200 } }),
+          ]),
+          baseRevision: '1',
+        }).expect(200),
+      );
+      expect(ok.topics[0]!.image).toEqual({ assetId: ready, width: 200 });
+      // clearing the image needs no asset
+      await submit(owner, {
+        ...batch(map.id, [updateTopic(topic.topicId, 2, { image: null })]),
+        baseRevision: '2',
+      }).expect(200);
+    });
+
+    it('persists map appearance; an unchanged value is a no-op', async () => {
+      const { owner, map } = await setup();
+      const update = (expectedVersion: number, changes: object): MindMapOperation => ({
+        type: 'UPDATE_MAP',
+        expectedVersion,
+        payload: { changes },
+      });
+      const first = bodyOf<MindMapOperationResult>(
+        await submit(
+          owner,
+          batch(map.id, [update(1, { theme: 'dark', lineStyle: 'ELBOW' })]),
+        ).expect(200),
+      );
+      expect(first.settings).toEqual({
+        layout: 'MAP',
+        theme: 'dark',
+        branchColoring: 'NONE',
+        lineStyle: 'ELBOW',
+        version: 2,
+      });
+      const snapshot = bodyOf<MindMapSnapshot>(
+        await owner.get(`/boards/${map.id}/mindmap`).expect(200),
+      );
+      expect(snapshot.settings).toEqual(first.settings);
+      const noop = bodyOf<MindMapOperationResult>(
+        await submit(owner, {
+          ...batch(map.id, [update(2, { theme: 'dark' })]),
+          baseRevision: '1',
+        }).expect(200),
+      );
+      expect(noop.settings).toBeNull();
+      const changes = bodyOf<MindMapChangesResponse>(
+        await owner.get(`/boards/${map.id}/mindmap/changes?afterRevision=0`).expect(200),
+      );
+      expect(changes.operations[0]!.settings).toEqual(first.settings);
+    });
+
+    it('shows an MM1-shaped topic row (only MM1 columns) with default content', async () => {
+      const { owner, map } = await setup();
+      await submit(owner, batch(map.id, [addTopic(map.id)])).expect(200);
+      const id = randomUUID();
+      await t.sql(
+        `insert into mind_map_topics (id, board_id, parent_id, order_key, title, version, created_by, updated_by, created_at, updated_at)
+         values ('${id}', '${map.id}', '${map.id}', 'a5', 'Legacy', 1, '${owner.id}', '${owner.id}', now(), now())`,
+      );
+      const snapshot = bodyOf<MindMapSnapshot>(
+        await owner.get(`/boards/${map.id}/mindmap`).expect(200),
+      );
+      expect(snapshot.topics.find((x) => x.id === id)).toMatchObject({
+        title: 'Legacy',
+        note: '',
+        markers: [],
+        labels: [],
+        hyperlink: null,
+        image: null,
+        style: {},
+      });
+      expect(snapshot.settings).toMatchObject({
+        theme: 'default',
+        branchColoring: 'NONE',
+        lineStyle: 'CURVED',
+      });
+    });
+  });
 });

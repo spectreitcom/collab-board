@@ -1,3 +1,5 @@
+import type { BranchColoring, LineStyle, MapChanges, ThemeId } from '@board/contracts';
+
 import { AggregateRoot } from '../../../shared/domain';
 import { MindMapVersionConflictException } from './mindmap.exceptions';
 
@@ -6,6 +8,9 @@ export type MindMapLayoutName = 'MAP' | 'LOGIC_RIGHT' | 'LOGIC_LEFT' | 'ORG_DOWN
 export interface MindMapProps {
   boardId: string;
   layout: MindMapLayoutName;
+  theme: ThemeId;
+  branchColoring: BranchColoring;
+  lineStyle: LineStyle;
   /** Optimistic-concurrency version of the settings. */
   version: number;
   /** Board-level mind map revision (advanced by every committed batch). */
@@ -20,7 +25,16 @@ export class MindMap extends AggregateRoot<string> {
   }
 
   static initial(boardId: string, now: Date): MindMap {
-    return new MindMap({ boardId, layout: 'MAP', version: 1, revision: 0n, updatedAt: now });
+    return new MindMap({
+      boardId,
+      layout: 'MAP',
+      theme: 'default',
+      branchColoring: 'NONE',
+      lineStyle: 'CURVED',
+      version: 1,
+      revision: 0n,
+      updatedAt: now,
+    });
   }
 
   static restore(props: MindMapProps): MindMap {
@@ -33,6 +47,15 @@ export class MindMap extends AggregateRoot<string> {
   get layout(): MindMapLayoutName {
     return this.props.layout;
   }
+  get theme(): ThemeId {
+    return this.props.theme;
+  }
+  get branchColoring(): BranchColoring {
+    return this.props.branchColoring;
+  }
+  get lineStyle(): LineStyle {
+    return this.props.lineStyle;
+  }
   get version(): number {
     return this.props.version;
   }
@@ -40,9 +63,19 @@ export class MindMap extends AggregateRoot<string> {
     return this.props.revision;
   }
 
-  changeLayout(layout: MindMapLayoutName, expectedVersion: number, now: Date): void {
+  /** Whether applying `changes` would alter the settings. */
+  changes(changes: MapChanges): boolean {
+    return (Object.keys(changes) as (keyof MapChanges)[]).some(
+      (key) => changes[key] !== undefined && changes[key] !== this.props[key],
+    );
+  }
+
+  update(changes: MapChanges, expectedVersion: number, now: Date): void {
     if (expectedVersion !== this.props.version) throw new MindMapVersionConflictException();
-    this.props.layout = layout;
+    this.props = {
+      ...this.props,
+      ...Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined)),
+    };
     this.props.version += 1;
     this.props.updatedAt = now;
   }

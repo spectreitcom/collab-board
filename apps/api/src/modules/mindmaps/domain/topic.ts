@@ -1,9 +1,23 @@
+import type { MarkerId, TopicChanges, TopicImage, TopicStyle } from '@board/contracts';
+
 import { AggregateRoot, type UserId } from '../../../shared/domain';
 import { RootTopicImmutableException, TopicVersionConflictException } from './mindmap.exceptions';
 
 export type TopicSide = 'LEFT' | 'RIGHT';
 
-export interface TopicProps {
+/** Content and appearance of a topic (the fields `UPDATE_TOPIC` can change besides the title). */
+export interface TopicContent {
+  note: string;
+  markers: MarkerId[];
+  labels: string[];
+  hyperlink: string | null;
+  image: TopicImage | null;
+  style: TopicStyle;
+}
+
+export type { TopicChanges };
+
+export interface TopicProps extends TopicContent {
   id: string;
   boardId: string;
   parentId: string | null;
@@ -52,6 +66,12 @@ export class Topic extends AggregateRoot<string> {
       orderKey: input.orderKey,
       side: input.side,
       title: input.title,
+      note: '',
+      markers: [],
+      labels: [],
+      hyperlink: null,
+      image: null,
+      style: {},
       version: 1,
       createdBy: input.actorId,
       updatedBy: input.actorId,
@@ -80,6 +100,9 @@ export class Topic extends AggregateRoot<string> {
   get title(): string {
     return this.props.title;
   }
+  get image(): TopicImage | null {
+    return this.props.image;
+  }
   get version(): number {
     return this.props.version;
   }
@@ -95,9 +118,21 @@ export class Topic extends AggregateRoot<string> {
     if (expected !== this.props.version) throw new TopicVersionConflictException(this.props.id);
   }
 
-  rename(title: string, actorId: UserId, now: Date): void {
-    this.props.title = title;
+  /** Whether applying `changes` would alter the topic (an update to equal values is a no-op for the caller). */
+  changes(changes: TopicChanges): boolean {
+    return (Object.keys(changes) as (keyof TopicChanges)[]).some(
+      (key) => stable(changes[key]) !== stable(this.props[key]),
+    );
+  }
+
+  /** Applies the given fields (`style` replaces the whole object) and counts one change. */
+  update(changes: TopicChanges, actorId: UserId, now: Date): void {
+    this.props = { ...this.props, ...definedOnly(changes) };
     this.touch(actorId, now);
+  }
+
+  rename(title: string, actorId: UserId, now: Date): void {
+    this.update({ title }, actorId, now);
   }
 
   move(placement: TopicPlacement, actorId: UserId, now: Date): void {
@@ -132,4 +167,17 @@ export class Topic extends AggregateRoot<string> {
     this.props.updatedBy = actorId;
     this.props.updatedAt = now;
   }
+}
+
+function definedOnly(changes: TopicChanges): Partial<TopicChanges> {
+  return Object.fromEntries(Object.entries(changes).filter(([, value]) => value !== undefined));
+}
+
+/** JSON with sorted object keys: equal values give equal strings whatever the key order. */
+function stable(value: unknown): string {
+  return JSON.stringify(value ?? null, (_key, v: unknown) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
+      : v,
+  );
 }

@@ -12,6 +12,8 @@ import { Inject } from '@nestjs/common';
 import { CommandHandler, EventBus, type ICommandHandler } from '@nestjs/cqrs';
 
 import {
+  ASSET_DIRECTORY,
+  type AssetDirectory,
   CLOCK,
   type Clock,
   TRANSACTION_MANAGER,
@@ -32,6 +34,7 @@ import {
   RootTopicImmutableException,
   Topic,
   TopicAlreadyExistsException,
+  TopicAssetNotUsableException,
   TopicLimitExceededException,
   TopicNotDeletedException,
   TopicNotFoundException,
@@ -112,6 +115,7 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
     @Inject(MIND_MAP_REPOSITORY) private readonly maps: MindMapRepository,
     @Inject(TOPIC_REPOSITORY) private readonly topics: TopicRepository,
     @Inject(MIND_MAP_JOURNAL) private readonly journal: MindMapJournal,
+    @Inject(ASSET_DIRECTORY) private readonly assets: AssetDirectory,
     @Inject(CLOCK) private readonly clock: Clock,
     private readonly events: EventBus,
   ) {}
@@ -168,7 +172,7 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
           payload: batch.operations,
           result: {
             topics: journalTopics,
-            settings: settings && { layout: settings.layout, version: settings.version },
+            settings,
             resolutions: state.resolutions,
           } satisfies MindMapJournalResult,
           createdAt: now,
@@ -251,10 +255,13 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
         return this.add(state, op);
       case 'UPDATE_TOPIC': {
         const topic = this.requireLive(state, op.topicId, op.expectedVersion);
-        const { title } = op.payload.changes;
+        const { changes } = op.payload;
         // An update that changes nothing is validated but not applied: no version bump, not reported.
-        if (title === undefined || title === topic.title) return;
-        topic.rename(title, actor, now);
+        if (!topic.changes(changes)) return;
+        // Clearing or keeping the image needs no lookup; a new one must be a READY asset of this board.
+        if (changes.image && changes.image.assetId !== topic.image?.assetId)
+          await this.requireUsableImage(state.boardId, changes.image.assetId);
+        topic.update(changes, actor, now);
         state.changed.set(topic.id, topic);
         return;
       }
@@ -266,14 +273,20 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
         return this.restore(state, op.topicId, op.expectedVersion);
       case 'UPDATE_MAP': {
         if (op.expectedVersion !== state.map.version) throw new MindMapVersionConflictException();
-        const { layout } = op.payload.changes;
-        // Same rule as UPDATE_TOPIC: an unchanged value bumps no version and reports no settings.
-        if (layout === undefined || layout === state.map.layout) return;
-        state.map.changeLayout(layout, op.expectedVersion, now);
+        const { changes } = op.payload;
+        // Same rule as UPDATE_TOPIC: unchanged values bump no version and report no settings.
+        if (!state.map.changes(changes)) return;
+        state.map.update(changes, op.expectedVersion, now);
         state.settingsChanged = true;
         return;
       }
     }
+  }
+
+  private async requireUsableImage(boardId: string, assetId: string): Promise<void> {
+    const asset = await this.assets.find(assetId);
+    if (asset?.boardId !== boardId || asset.status !== 'READY')
+      throw new TopicAssetNotUsableException();
   }
 
   private async add(
