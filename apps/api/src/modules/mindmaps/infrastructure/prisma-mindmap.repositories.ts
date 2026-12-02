@@ -9,6 +9,7 @@ import {
   MindMap,
   type MindMapJournal,
   type MindMapJournalEntry,
+  type MindMapJournalResult,
   type MindMapLayoutName,
   type MindMapRepository,
   Topic,
@@ -48,7 +49,7 @@ export class PrismaMindMapRepository implements MindMapRepository {
     await db.$executeRaw`
       INSERT INTO mind_map_topics
         (id, board_id, parent_id, order_key, side, title, version, created_by, updated_by, created_at, updated_at)
-      SELECT b.id, b.id, NULL, 'a0', NULL, 'Central Topic', 1, b.owner_id, b.owner_id, ${now}, ${now}
+      SELECT b.id, b.id, NULL, 'a0', NULL, 'Central Topic', 1, b.owner_id, b.owner_id, b.created_at, b.created_at
       FROM boards b WHERE b.id = ${boardId}::uuid
       ON CONFLICT (id) DO NOTHING`;
     const rows = await db.$queryRaw<
@@ -134,10 +135,11 @@ export class PrismaTopicRepository implements TopicRepository {
   async saveAll(topics: readonly Topic[]): Promise<void> {
     for (const topic of topics) {
       const row = topic.toSnapshot();
+      const { id: _id, boardId: _boardId, ...changeable } = row;
       await this.tx.executor.mindMapTopic.upsert({
         where: { id: row.id },
         create: row,
-        update: row,
+        update: changeable,
       });
     }
   }
@@ -152,8 +154,12 @@ export class PrismaMindMapJournal implements MindMapJournal {
       where: { boardId_operationId: { boardId, operationId } },
     });
     if (!row) return null;
-    const { id: _id, actorId, ...rest } = row;
-    return { ...rest, actorId: actorId as UserId };
+    const { id: _id, actorId, result, ...rest } = row;
+    return {
+      ...rest,
+      actorId: actorId as UserId,
+      result: result as unknown as MindMapJournalResult,
+    };
   }
 
   async append(entry: MindMapJournalEntry): Promise<void> {
@@ -162,7 +168,7 @@ export class PrismaMindMapJournal implements MindMapJournal {
         ...entry,
         id: crypto.randomUUID(),
         payload: entry.payload as Prisma.InputJsonValue,
-        result: entry.result as Prisma.InputJsonValue,
+        result: entry.result as unknown as Prisma.InputJsonValue,
       },
     });
   }

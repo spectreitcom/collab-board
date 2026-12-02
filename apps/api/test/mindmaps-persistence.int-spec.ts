@@ -7,6 +7,7 @@ import { UserId } from '../src/shared/domain';
 import { PrismaTransactionManager } from '../src/shared/infrastructure/prisma/prisma-transaction-manager';
 import { PrismaMindMapReadModel } from '../src/modules/mindmaps/infrastructure/prisma-mindmap.read-model';
 import {
+  PrismaMindMapJournal,
   PrismaMindMapRepository,
   PrismaTopicRepository,
 } from '../src/modules/mindmaps/infrastructure/prisma-mindmap.repositories';
@@ -20,6 +21,7 @@ describe('Mind map persistence (PostgreSQL)', () => {
   let maps: PrismaMindMapRepository;
   let topics: PrismaTopicRepository;
   let readModel: PrismaMindMapReadModel;
+  let journal: PrismaMindMapJournal;
 
   beforeAll(async () => {
     t = await startTestApp();
@@ -28,6 +30,7 @@ describe('Mind map persistence (PostgreSQL)', () => {
     maps = new PrismaMindMapRepository(tx);
     topics = new PrismaTopicRepository(tx);
     readModel = new PrismaMindMapReadModel(prisma);
+    journal = new PrismaMindMapJournal(tx);
   });
 
   afterAll(async () => {
@@ -86,7 +89,10 @@ describe('Mind map persistence (PostgreSQL)', () => {
 
   it('lock lazily creates the map row and the root topic, idempotently', async () => {
     const { board, ownerId } = await newBoard();
+    const before = (await readModel.snapshot(board.id)).topics[0];
     const first = await tx.run(() => maps.lock(board.id, new Date()));
+    const after = (await readModel.snapshot(board.id)).topics[0];
+    expect(after).toEqual(before);
     expect(first.revision).toBe(0n);
     expect(first.layout).toBe('MAP');
     await tx.run(() => maps.lock(board.id, new Date()));
@@ -131,5 +137,61 @@ describe('Mind map persistence (PostgreSQL)', () => {
     expect(await topics.countLive(board.id)).toBe(3);
     expect(await topics.existsElsewhere(a.id, board.id)).toBe(false);
     expect(await topics.existsElsewhere(a.id, randomUUID())).toBe(true);
+  });
+
+  it('changes round-trips the journal result', async () => {
+    const { board, ownerId } = await newBoard();
+    const added = topic(board.id, board.id, ownerId);
+    const operationId = randomUUID();
+    const operations = [
+      {
+        type: 'ADD_TOPIC',
+        topicId: added.id,
+        payload: { parentId: board.id, orderKey: 'a0', side: null, title: 'T' },
+      },
+    ];
+    const snap = added.toSnapshot();
+    const result = {
+      topics: [
+        {
+          ...snap,
+          createdAt: snap.createdAt.toISOString(),
+          updatedAt: snap.updatedAt.toISOString(),
+          deletedAt: null,
+        },
+      ],
+      settings: { layout: 'LOGIC_RIGHT' as const, version: 2 },
+    };
+    await tx.run(async () => {
+      const map = await maps.lock(board.id, new Date());
+      const revision = map.advanceRevision(new Date());
+      await maps.save(map);
+      await journal.append({
+        operationId,
+        boardId: board.id,
+        revision,
+        baseRevision: 0n,
+        actorId: ownerId,
+        clientId: 'client-1',
+        type: 'ADD_TOPIC',
+        payload: operations,
+        result,
+        createdAt: new Date(),
+      });
+    });
+    const changes = await readModel.changes(board.id, 0n, 10);
+    expect(changes.revision).toBe(1n);
+    expect(changes.operations).toHaveLength(1);
+    expect(changes.operations[0]).toMatchObject({
+      operationId,
+      revision: '1',
+      actorId: ownerId,
+      clientId: 'client-1',
+      operations,
+      topics: result.topics,
+      settings: result.settings,
+    });
+    expect(await readModel.changes(board.id, 1n, 10)).toMatchObject({ operations: [] });
+    expect((await journal.find(board.id, operationId))?.result).toEqual(result);
   });
 });

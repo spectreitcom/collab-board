@@ -1,6 +1,6 @@
 import type { UserId } from '../../../shared/domain';
-import type { MindMap } from './mind-map';
-import type { Topic } from './topic';
+import type { MindMap, MindMapLayoutName } from './mind-map';
+import type { Topic, TopicProps } from './topic';
 import type { AncestorChain } from './topic-tree';
 
 export const MIND_MAP_REPOSITORY = Symbol('MindMapRepository');
@@ -33,6 +33,19 @@ export interface TopicRepository {
   saveAll(topics: readonly Topic[]): Promise<void>;
 }
 
+/** A topic state as stored in the journal (JSON: dates are ISO strings). */
+export type JournalTopic = Omit<TopicProps, 'createdAt' | 'updatedAt' | 'deletedAt'> & {
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+};
+
+/** The `result` of a journal entry: every changed topic (soft-deleted included) and the settings if they changed. */
+export interface MindMapJournalResult {
+  topics: JournalTopic[];
+  settings: { layout: MindMapLayoutName; version: number } | null;
+}
+
 /** A committed operation batch; same shape as the canvas `JournalEntry`. */
 export interface MindMapJournalEntry {
   operationId: string;
@@ -45,8 +58,8 @@ export interface MindMapJournalEntry {
   type: string;
   /** The submitted operations (JSON). */
   payload: unknown;
-  /** Topic states after the batch (JSON). */
-  result: unknown;
+  /** Changed topic and settings states after the batch. */
+  result: MindMapJournalResult;
   createdAt: Date;
 }
 

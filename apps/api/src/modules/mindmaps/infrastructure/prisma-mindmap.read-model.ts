@@ -9,6 +9,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
 import type { MindMapReadModel } from '../application/ports';
+import type { MindMapJournalResult } from '../domain';
 
 const ROOT_TITLE = 'Central Topic';
 
@@ -66,10 +67,7 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
         return {
           revision: map?.revision ?? 0n,
           operations: rows.map((row) => {
-            const result = row.result as {
-              topics: MindMapTopic[];
-              settings: MindMapSettings | null;
-            };
+            const result = row.result as unknown as MindMapJournalResult;
             return {
               operationId: row.operationId,
               revision: row.revision.toString(),
