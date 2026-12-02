@@ -170,10 +170,26 @@ Backend (ADR-009, ADR-010):
   state, idempotency by `(board, operationId)`, operations in order, cascade deletion of connectors, connector ends must be
   live elements of the same board, one revision per batch, journal entry; conflicts → `CanvasConflictException` with the
   authoritative states.
-- **Queries** `GetCanvasSnapshotQuery`, `GetCanvasChangesQuery` (read model, `REPEATABLE READ`).
+- **Queries** `GetCanvasSnapshotQuery`, `GetCanvasChangesQuery` (read model, `REPEATABLE READ`), `GetCanvasRevisionQuery`.
+- **Event** `CanvasOperationsAppliedEvent` (spec 10.12 CanvasOperationsApplied), published in-process after commit.
 - Not yet: per-element commands from spec 10.10 as separate classes (they are operation types of the batch),
-  group/align/distribute (Phase 7), domain events for broadcasting (Phase 6), copying content when duplicating a board
+  group/align/distribute (Phase 7), copying content when duplicating a board
   (Phase 9).
+
+### Collaboration (`apps/api/src/modules/collaboration`) — Phase 6
+
+Transient collaboration state only (spec 11); canvas changes always go through the Canvas commands.
+
+- **Gateway `BoardGateway`** (presentation, thin): handshake authentication through `SessionAuthenticator` (Identity
+  port), Zod validation, per-connection token buckets, dispatch to `ApplyBoardOperationsCommand`,
+  `GetCanvasChangesQuery`, `GetCanvasRevisionQuery` and `CollaborationService`.
+- **`CollaborationService`** (application): board room authorization (active session + `BoardDirectory`), presence
+  (`PresenceStore` port → Redis with TTL), selections, and `revalidate` — re-checks open connections after permission
+  changes (outbox events of Boards and Workspaces) and revokes or updates their access.
+- **`BroadcastCommittedOperations`** listens to `CanvasOperationsAppliedEvent` (published by the Canvas handler after
+  commit) and emits `board:operation:committed` to the room.
+- Domain: `presenceColor` (stable colour per user), `TokenBucket`, exceptions (`BOARD_NOT_FOUND`, `SESSION_ENDED`,
+  `NOT_IN_BOARD_ROOM`).
 
 ### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
 

@@ -13,6 +13,7 @@ function run(exception: unknown, requestId?: string) {
   const status = jest.fn((_status: number) => ({ json }));
   const response = { status };
   const host = {
+    getType: () => 'http',
     switchToHttp: () => ({
       getRequest: () => ({ id: requestId }),
       getResponse: () => response,

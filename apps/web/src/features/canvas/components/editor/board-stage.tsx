@@ -4,6 +4,8 @@ import type { KonvaEventObject } from 'konva/lib/Node';
 import { useRef } from 'react';
 import { Stage } from 'react-konva';
 
+import { CollaboratorsLayer } from '~/features/collaboration/components/collaborators-layer';
+
 import { useToolStore, useViewportStore } from '../../stores';
 import { type CanvasTool, TOOLS, type ToolContext } from '../../tools';
 import { ElementsLayer } from '../layers/elements-layer';
@@ -108,6 +110,7 @@ export function BoardStage() {
       <GridLayer />
       <ElementsLayer />
       <SelectionLayer />
+      <CollaboratorsLayer />
     </Stage>
   );
 }

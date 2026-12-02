@@ -50,3 +50,18 @@ export const BOARD_DIRECTORY = Symbol('BoardDirectory');
 export interface BoardDirectory {
   access(boardId: string, userId: string): Promise<BoardAccessSummary | null>;
 }
+
+export interface AuthenticatedSession {
+  userId: string;
+  sessionId: string;
+}
+
+/**
+ * Implemented by the Identity module: verifies access tokens for transports other than HTTP (WebSocket handshake) and
+ * tells whether a session is still active (not revoked).
+ */
+export const SESSION_AUTHENTICATOR = Symbol('SessionAuthenticator');
+export interface SessionAuthenticator {
+  authenticate(accessToken: string): Promise<AuthenticatedSession | null>;
+  isActive(sessionId: string): Promise<boolean>;
+}

@@ -6,6 +6,7 @@ import {
   CANVAS_READ_MODEL,
   CanvasAccess,
   GetCanvasChangesHandler,
+  GetCanvasRevisionHandler,
   GetCanvasSnapshotHandler,
 } from './application';
 import {
@@ -40,6 +41,7 @@ import { CanvasController } from './presentation/canvas.controller';
     ApplyBoardOperationsHandler,
     GetCanvasSnapshotHandler,
     GetCanvasChangesHandler,
+    GetCanvasRevisionHandler,
   ],
 })
 export class CanvasModule {}

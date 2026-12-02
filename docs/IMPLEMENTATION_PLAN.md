@@ -185,14 +185,15 @@ pociągnięcia i połączenia działają (połączenia podążają za elementami
 
 ### Faza 6 – Współpraca w czasie rzeczywistym (sekcja 11) — **koniec ścieżki do MVP-core**
 
-- [ ] Socket.IO gateway (cienki) → komendy CQRS; uwierzytelnianie handshake; autoryzacja `board:join` i każdej operacji.
-- [ ] Pokoje `board:{id}`, `user:{id}`; ack/commit/reject; broadcast **po** commicie transakcji.
-- [ ] Presence, kursory, selekcje w Redis z TTL; throttling; rate limiting; limity rozmiaru.
-- [ ] Klient: kolejka operacji pending, optimistic UI, rekonsyliacja, buforowanie zdarzeń przy otwieraniu tablicy, detekcja luk, replay, snapshot fallback, ponowne wysyłanie z tymi samymi ID.
-- [ ] Testy scenariuszy z sekcji 32 („Collaboration Test Scenarios”) w Playwright z wieloma kontekstami.
-- [ ] ADR-007, ADR-008, ADR-012, ADR-016; `docs/WEBSOCKET_PROTOCOL.md`.
+- [x] Socket.IO gateway (cienki) → komendy CQRS; uwierzytelnianie handshake (cookie sesji, Origin); autoryzacja `board:join` i każdej operacji.
+- [x] Pokoje `board:{id}`, `user:{id}`; ack/commit/reject; broadcast **po** commicie transakcji (także dla zapisów REST).
+- [x] Presence i selekcje w Redis z TTL, kursory (volatile); throttling; rate limiting per połączenie; limity rozmiaru.
+- [x] Klient: kolejka operacji pending, optimistic UI, rekonsyliacja, strumień rewizji (kolejność, duplikaty, luki), replay, snapshot fallback, ponowne wysyłanie z tymi samymi ID, ponowne łączenie po odświeżeniu sesji.
+- [x] Testy scenariuszy z sekcji 32 w Playwright z wieloma kontekstami (+ odebranie dostępu w trakcie sesji).
+- [x] ADR-007, ADR-008, ADR-012, ADR-016; `docs/WEBSOCKET_PROTOCOL.md`.
 
 **Akceptacja:** 11-krokowy scenariusz z sekcji 32 przechodzi automatycznie.
+**Status (2026-12-02): ukończona** — szczegóły w `PROGRESS.md`. Podglądy przeciągania (`element:preview`) odłożone.
 
 ### Faza 6b – Domknięcie MVP (sekcja 36)
 
@@ -243,4 +244,4 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-Faza 6 — współpraca w czasie rzeczywistym (Fazy 1–5 ukończone).
+Faza 6b — domknięcie MVP: undo/redo, eksport PNG, przegląd checklisty sekcji 36 (Fazy 1–6 ukończone).

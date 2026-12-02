@@ -6,3 +6,4 @@ export * from './workspaces/index.js';
 export * from './boards/index.js';
 export * from './canvas/index.js';
 export * from './assets/index.js';
+export * from './realtime/index.js';

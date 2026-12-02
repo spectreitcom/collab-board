@@ -54,7 +54,8 @@ src/
     ├── identity/               accounts, sessions, tokens (DDD layers; see DOMAIN_MODEL.md)
     ├── workspaces/, boards/    workspaces, members, invitations; boards, favorites, BoardAccessPolicy
     ├── assets/                 uploads to S3-compatible storage, link previews (ADR-013)
-    └── canvas/                 canvas elements, board revisions, operation journal (ADR-009, ADR-010)
+    ├── canvas/                 canvas elements, board revisions, operation journal (ADR-009, ADR-010)
+    └── collaboration/          Socket.IO gateway, board rooms, presence (ADR-007, ADR-008, ADR-012)
 ```
 
 Each business module follows the layering from spec section 5.2:
@@ -97,6 +98,10 @@ queries (`@nestjs/cqrs`, ADR-004). Reliable cross-module events use a transactio
   diffs the server-confirmed state against the editor model, sends operation batches (autosave after 500 ms of quiet,
   at least every 2 s), retries with the same operation id, and reconciles version conflicts with the authoritative
   state. The header shows the save state.
+- Real-time collaboration (Phase 6, `features/collaboration`, `docs/WEBSOCKET_PROTOCOL.md`): `connectBoardSession`
+  joins the board room over Socket.IO, submits batches over the socket (REST while disconnected), applies other users'
+  committed batches in revision order (`RevisionStream`, journal replay, snapshot fallback), and shows presence (avatars,
+  connection state), remote cursors and selections (Konva collaboration layer).
 - Media on the canvas (Phase 4b): images are uploaded with presigned POSTs to MinIO and served through `/storage/`
   presigned URLs on the same origin (ADR-013); link cards get server-side previews; supported videos (YouTube, Vimeo,
   Loom) play in a sandboxed iframe overlay; pen, highlighter, eraser and connectors are canvas elements.

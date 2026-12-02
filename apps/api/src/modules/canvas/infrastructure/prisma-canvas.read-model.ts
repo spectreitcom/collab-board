@@ -29,6 +29,11 @@ export class PrismaCanvasReadModel implements CanvasReadModel {
     );
   }
 
+  async revision(boardId: string): Promise<bigint> {
+    const state = await this.prisma.boardCanvasState.findUnique({ where: { boardId } });
+    return state?.revision ?? 0n;
+  }
+
   changes(
     boardId: string,
     afterRevision: bigint,

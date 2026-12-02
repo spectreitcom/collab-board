@@ -113,5 +113,8 @@ applied), `OPERATION_ID_REUSED` (409), `ELEMENT_ID_TAKEN` (409), `ELEMENT_LOCKED
 `GROUPING_NOT_SUPPORTED`, `BOARD_MISMATCH` (422), `BOARD_PERMISSION_DENIED` (403). JSON bodies may be up to 2 MB.
 `GET /boards/:id/elements[/:elementId]` from spec 20 is not implemented yet (the snapshot covers the editor's needs).
 
+Real-time editing uses Socket.IO on `/socket.io` with the same commands and error contract — see
+[`WEBSOCKET_PROTOCOL.md`](WEBSOCKET_PROTOCOL.md).
+
 Remaining endpoints from spec section 20 (permissions, comments, history, templates, notifications, password reset) are
 added as their phases are implemented.

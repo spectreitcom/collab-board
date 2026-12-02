@@ -1,13 +1,14 @@
 import { type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { CqrsModule } from '@nestjs/cqrs';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 
 import { AppConfig } from './config/app-config';
 import { AppConfigModule } from './config/config.module';
 import { AssetsModule } from './modules/assets/assets.module';
 import { BoardsModule } from './modules/boards/boards.module';
 import { CanvasModule } from './modules/canvas/canvas.module';
+import { CollaborationModule } from './modules/collaboration/collaboration.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
@@ -22,6 +23,7 @@ import { RedisService } from './shared/infrastructure/redis/redis.service';
 import { CsrfGuard } from './shared/presentation/http/csrf.guard';
 import { GlobalExceptionFilter } from './shared/presentation/http/global-exception.filter';
 import { isAuthRateLimited } from './shared/presentation/http/rate-limit';
+import { HttpThrottlerGuard } from './shared/presentation/http/http-throttler.guard';
 import { SharedModule } from './shared/shared.module';
 
 /**
@@ -58,10 +60,11 @@ import { SharedModule } from './shared/shared.module';
     BoardsModule,
     AssetsModule,
     CanvasModule,
+    CollaborationModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    { provide: APP_GUARD, useClass: HttpThrottlerGuard },
     { provide: APP_GUARD, useClass: CsrfGuard },
     { provide: APP_GUARD, useExisting: AccessTokenGuard },
   ],

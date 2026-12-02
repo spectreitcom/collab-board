@@ -2,11 +2,12 @@ import type {
   BoardOperationRequest,
   BoardOperationResult,
   CanvasElement as CanvasElementView,
+  CommittedBoardOperation,
   ElementConflict,
   ElementOperation,
 } from '@board/contracts';
 import { Inject } from '@nestjs/common';
-import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
+import { CommandHandler, EventBus, type ICommandHandler } from '@nestjs/cqrs';
 
 import {
   CLOCK,
@@ -34,6 +35,7 @@ import {
   OperationIdReusedException,
 } from '../domain';
 import { CanvasAccess } from './canvas-access';
+import { CanvasOperationsAppliedEvent } from './events';
 import { CanvasConflictException, toElementView } from './views';
 
 export class ApplyBoardOperationsCommand {
@@ -102,6 +104,7 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
     @Inject(OPERATION_JOURNAL) private readonly journal: OperationJournal,
     @Inject(ELEMENT_TYPE_RULES) private readonly rules: ElementTypeRules,
     @Inject(CLOCK) private readonly clock: Clock,
+    private readonly events: EventBus,
   ) {}
 
   async execute(command: ApplyBoardOperationsCommand): Promise<BoardOperationResult> {
@@ -110,50 +113,74 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
     if (batch.boardId !== boardId) throw new BatchBoardMismatchException();
     const actor = command.actorId as UserId;
 
-    return this.tx.run(async () => {
-      const now = this.clock.now();
-      const current = await this.revisions.lock(boardId, now);
+    const committed = await this.tx.run(
+      async (): Promise<{
+        result: BoardOperationResult;
+        operation: CommittedBoardOperation | null;
+      }> => {
+        const now = this.clock.now();
+        const current = await this.revisions.lock(boardId, now);
 
-      const existing = await this.journal.find(boardId, batch.operationId);
-      if (existing) {
-        if (existing.actorId !== actor) throw new OperationIdReusedException();
-        return {
+        const existing = await this.journal.find(boardId, batch.operationId);
+        if (existing) {
+          if (existing.actorId !== actor) throw new OperationIdReusedException();
+          return {
+            result: {
+              operationId: batch.operationId,
+              revision: existing.revision.toString(),
+              elements: (existing.result as StoredResult).elements,
+              duplicate: true,
+            },
+            operation: null,
+          };
+        }
+
+        const changed = await this.apply(boardId, batch.operations, {
+          actor,
+          now,
+          rules: this.rules,
+        });
+        await this.elements.saveAll(changed);
+        const revision = current + 1n;
+        await this.revisions.advance(boardId, revision, now);
+        const views = changed.map(toElementView);
+        const types = new Set(batch.operations.map((op) => op.type));
+        await this.journal.append({
           operationId: batch.operationId,
-          revision: existing.revision.toString(),
-          elements: (existing.result as StoredResult).elements,
-          duplicate: true,
+          boardId,
+          revision,
+          baseRevision: BigInt(batch.baseRevision),
+          actorId: actor,
+          clientId: batch.clientId,
+          type: types.size === 1 ? batch.operations[0]!.type : 'BATCH',
+          payload: batch.operations,
+          result: { elements: views } satisfies StoredResult,
+          createdAt: now,
+        });
+        return {
+          result: {
+            operationId: batch.operationId,
+            revision: revision.toString(),
+            elements: views,
+            duplicate: false,
+          },
+          operation: {
+            operationId: batch.operationId,
+            revision: revision.toString(),
+            actorId: actor,
+            clientId: batch.clientId,
+            operations: batch.operations,
+            elements: views,
+            createdAt: now.toISOString(),
+          },
         };
-      }
-
-      const changed = await this.apply(boardId, batch.operations, {
-        actor,
-        now,
-        rules: this.rules,
-      });
-      await this.elements.saveAll(changed);
-      const revision = current + 1n;
-      await this.revisions.advance(boardId, revision, now);
-      const views = changed.map(toElementView);
-      const types = new Set(batch.operations.map((op) => op.type));
-      await this.journal.append({
-        operationId: batch.operationId,
-        boardId,
-        revision,
-        baseRevision: BigInt(batch.baseRevision),
-        actorId: actor,
-        clientId: batch.clientId,
-        type: types.size === 1 ? batch.operations[0]!.type : 'BATCH',
-        payload: batch.operations,
-        result: { elements: views } satisfies StoredResult,
-        createdAt: now,
-      });
-      return {
-        operationId: batch.operationId,
-        revision: revision.toString(),
-        elements: views,
-        duplicate: false,
-      };
-    });
+      },
+    );
+    // Published only after the transaction committed (spec 11: never broadcast uncommitted changes).
+    if (committed.operation) {
+      this.events.publish(new CanvasOperationsAppliedEvent(boardId, committed.operation));
+    }
+    return committed.result;
   }
 
   /** Applies the operations in order; returns every changed element (cascaded deletions included). */

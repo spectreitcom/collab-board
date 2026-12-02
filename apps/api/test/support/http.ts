@@ -1,5 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
-import type { ErrorResponse } from '@board/contracts';
+import { AUTH_COOKIES, type ErrorResponse } from '@board/contracts';
 import request from 'supertest';
 import type TestAgent from 'supertest/lib/agent';
 import type { App } from 'supertest/types';
@@ -10,6 +10,8 @@ export const PASSWORD = 'correct horse battery';
 export interface TestUser {
   id: string;
   email: string;
+  /** Session access token (the `board_at` cookie), e.g. for WebSocket handshakes. */
+  accessToken: string;
   agent: TestAgent;
   get(path: string): request.Test;
   post(path: string, body?: object): request.Test;
@@ -31,10 +33,17 @@ export async function signUp(app: INestApplication<App>, name = 'user'): Promise
     .send({ email, password: PASSWORD, displayName: name })
     .expect(201);
   const id = (res.body as { user: { id: string } }).user.id;
+  const cookies = ([] as string[]).concat(res.headers['set-cookie'] ?? []);
+  const accessToken =
+    cookies
+      .find((c) => c.startsWith(`${AUTH_COOKIES.accessToken}=`))
+      ?.split(';')[0]
+      ?.slice(AUTH_COOKIES.accessToken.length + 1) ?? '';
   const api = (p: string) => `/api/v1${p}`;
   return {
     id,
     email,
+    accessToken,
     agent,
     get: (p) => agent.get(api(p)),
     post: (p, body) =>

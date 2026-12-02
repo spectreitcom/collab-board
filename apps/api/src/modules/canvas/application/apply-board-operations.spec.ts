@@ -5,6 +5,8 @@ import type {
   BoardDirectory,
   TransactionManager,
 } from '../../../shared/application';
+import type { EventBus } from '@nestjs/cqrs';
+
 import { UserId } from '../../../shared/domain';
 import {
   type BoardRevisions,
@@ -19,6 +21,7 @@ import {
 import { ZodElementTypeRules } from '../infrastructure/zod-element-type-rules';
 import { ApplyBoardOperationsCommand, ApplyBoardOperationsHandler } from './apply-board-operations';
 import { CanvasAccess } from './canvas-access';
+import { CanvasOperationsAppliedEvent } from './events';
 import { CanvasConflictException } from './views';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
@@ -96,6 +99,7 @@ function setup(canEdit = true) {
       ),
   };
   const tx: TransactionManager = { run: (work) => work() };
+  const published: unknown[] = [];
   const handler = new ApplyBoardOperationsHandler(
     new CanvasAccess(directory),
     tx,
@@ -104,6 +108,7 @@ function setup(canEdit = true) {
     journal,
     new ZodElementTypeRules(),
     { now: () => new Date('2026-12-02T10:00:00Z') },
+    { publish: (event: unknown) => published.push(event) } as unknown as EventBus,
   );
   const apply = (
     actor: UserId,
@@ -119,7 +124,7 @@ function setup(canEdit = true) {
         operations,
       } satisfies BoardOperationRequest),
     );
-  return { elements, revisions, journal, apply };
+  return { elements, revisions, journal, apply, published };
 }
 
 function note(id = crypto.randomUUID(), x = 0): CanvasElementDraft {
@@ -215,12 +220,19 @@ describe('ApplyBoardOperationsHandler', () => {
   });
 
   it('returns the stored result for a duplicate operation id without applying it again', async () => {
-    const { apply, revisions, journal } = setup();
+    const { apply, revisions, journal, published } = setup();
     const a = note();
     const operationId = crypto.randomUUID();
     const first = await apply(alice, [create(a)], operationId);
     const again = await apply(alice, [create(a)], operationId);
     expect(again).toEqual({ ...first, duplicate: true });
+    // Only the commit is broadcast, never the duplicate.
+    expect(published).toHaveLength(1);
+    expect(published[0]).toBeInstanceOf(CanvasOperationsAppliedEvent);
+    expect(published[0]).toMatchObject({
+      boardId: BOARD,
+      operation: { operationId, revision: '1', actorId: alice, clientId: 'tab-1' },
+    });
     expect(revisions.revision).toBe(1n);
     expect(journal.entries).toHaveLength(1);
     await expect(apply(bob, [create(note())], operationId)).rejects.toThrow(
@@ -241,7 +253,7 @@ describe('ApplyBoardOperationsHandler', () => {
   });
 
   it('rejects stale versions atomically and returns authoritative states', async () => {
-    const { apply, elements, revisions } = setup();
+    const { apply, elements, revisions, published } = setup();
     const a = note();
     const b = note();
     await apply(alice, [create(a), create(b)]);
@@ -254,6 +266,7 @@ describe('ApplyBoardOperationsHandler', () => {
     // Nothing from the batch was applied (b unchanged), no revision consumed.
     expect(elements.get(b.id)).toMatchObject({ x: 0, version: 1 });
     expect(revisions.revision).toBe(2n);
+    expect(published).toHaveLength(2); // the rejected batch is not broadcast
   });
 
   it('reports missing elements as conflicts without state', async () => {

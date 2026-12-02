@@ -1,10 +1,17 @@
 import { expect, type Page, test } from '@playwright/test';
 
-import { createBoard, createWorkspace, open, register, uniqueEmail } from './helpers';
+import {
+  controllableNetwork,
+  createBoard,
+  createWorkspace,
+  open,
+  register,
+  uniqueEmail,
+} from './helpers';
 
 /*
  * Canvas persistence (Phase 5): autosave as board operations, snapshot on load, version conflicts and retries.
- * Real-time updates arrive in Phase 6, so a second editor only sees changes after loading the board.
+ * Real-time scenarios with several users are in collaboration.spec.ts.
  */
 
 const items = (page: Page) =>
@@ -70,11 +77,7 @@ test('saves content automatically; the board is restored after reloading and in 
   await page.keyboard.press('Escape');
   await expect(items(page)).toHaveText(['Rectangle', 'Rectangle', 'Connector', 'Drawing']);
 
-  const saved = page.waitForResponse(
-    (r) => r.url().endsWith('/operations') && r.request().method() === 'POST',
-  );
   await expect(saveStatus(page)).toHaveAttribute('data-status', 'saving');
-  expect((await saved).status()).toBe(200);
   await expect(saveStatus(page)).toHaveAttribute('data-status', 'saved');
   const before = await Promise.all([0, 1, 2, 3].map((i) => geometry(page, i)));
 
@@ -92,46 +95,37 @@ test('saves content automatically; the board is restored after reloading and in 
   await page.keyboard.press('Delete');
   await expect(items(page)).toHaveText(['Rectangle', 'Drawing']);
   await expect(saveStatus(page)).toHaveAttribute('data-status', 'saved');
+  // The open tab follows in real time (Phase 6), and a reload shows the same.
+  await expect(items(second)).toHaveText(['Rectangle', 'Drawing']);
   await open(second, url);
   await expect(items(second)).toHaveText(['Rectangle', 'Drawing']);
 });
 
-test('a change to an element modified elsewhere is replaced by the newer version', async ({
-  page,
-  context,
-}) => {
-  const { url, at } = await newBoard(page, 'Conflicts');
+test('another open tab follows changes without reloading', async ({ page, context }) => {
+  const { url, at } = await newBoard(page, 'Two tabs');
   await page.keyboard.press('r');
   await page.mouse.click(at(300, 300).x, at(300, 300).y);
   await page.keyboard.press('Escape');
   await expect(saveStatus(page)).toHaveAttribute('data-status', 'saved');
 
-  // A second tab opens the same version of the rectangle (220–380, 240–360).
   const other = await context.newPage();
-  const otherAt = await openBoard(other, url);
+  await openBoard(other, url);
   await expect(items(other)).toHaveText(['Rectangle']);
 
-  // The first tab moves it 200 to the right and saves.
+  // The rectangle (220–380, 240–360) moves 200 to the right in the first tab.
   await drag(page, at(300, 300), at(500, 300));
-  await expect.poll(() => geometry(page, 0)).toMatchObject({ x: 420, y: 240 });
-  await expect(saveStatus(page)).toHaveAttribute('data-status', 'saved');
-
-  // The second tab, still on the old version, moves it down: the server rejects the stale version and returns the
-  // authoritative state, which replaces the local change.
-  await drag(other, otherAt(300, 300), otherAt(300, 450));
-  await expect(saveStatus(other)).toContainText('changed by someone else');
   await expect.poll(() => geometry(other, 0)).toMatchObject({ x: 420, y: 240 });
-
-  // The newer version wins after reloading too.
-  await open(other, url);
-  await expect.poll(() => geometry(other, 0)).toMatchObject({ x: 420, y: 240 });
+  // Conflicting edits of the same element are covered in collaboration.spec.ts.
 });
 
 test('keeps changes while the API is unreachable and saves them once it is back', async ({
   page,
+  context,
 }) => {
+  const network = await controllableNetwork(context);
   const { url, at } = await newBoard(page, 'Offline');
-  await page.route('**/api/v1/boards/*/operations', (route) => route.abort('internetdisconnected'));
+  await expect(page.getByTestId('connection-status')).toHaveAttribute('data-state', 'live');
+  await network.disconnect();
 
   await page.keyboard.press('r');
   await page.mouse.click(at(300, 300).x, at(300, 300).y);
@@ -139,8 +133,8 @@ test('keeps changes while the API is unreachable and saves them once it is back'
   await expect(saveStatus(page)).toHaveAttribute('data-status', 'retrying');
   await expect(saveStatus(page)).toContainText('Offline');
 
-  await page.unrouteAll();
-  // Retries back off (1 s, 2 s, …); the same operation is re-sent and committed once.
+  await network.reconnect();
+  // Retries back off (1 s, 2 s, …) until the connection is back; the same operation is committed once.
   await expect(saveStatus(page)).toHaveAttribute('data-status', 'saved', { timeout: 15_000 });
   await open(page, url);
   await expect(items(page)).toHaveText(['Rectangle']);

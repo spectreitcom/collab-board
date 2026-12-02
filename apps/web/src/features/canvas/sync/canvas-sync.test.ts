@@ -238,4 +238,77 @@ describe('CanvasSync', () => {
     expect(sent(0).operations[0]).toMatchObject({ type: 'CREATE_ELEMENT' });
     expect(statuses.length).toBe(before);
   });
+
+  it('applies remote changes, ignoring older states', async () => {
+    const a = rect();
+    const sync = createSync([a]);
+    sync.applyRemote([{ ...a, x: 70, version: 2 }]);
+    expect(model[a.id]).toMatchObject({ x: 70, version: 2 });
+    sync.applyRemote([{ ...a, x: 5, version: 1 }]);
+    expect(model[a.id]!.x).toBe(70);
+    const created = rect(400);
+    sync.applyRemote([created, { ...a, version: 3, deletedAt: '2026-12-02T12:00:00.000Z' }]);
+    expect(Object.keys(model)).toEqual([created.id]);
+    // Remote state never becomes a local change.
+    await sync.flush();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('never overwrites a remote change with an unsaved local one', async () => {
+    const a = rect();
+    const sync = createSync([a]);
+    model[a.id] = { ...a, x: 10 };
+    sync.markChanged([a.id]);
+    const theirs = { ...a, x: 99, version: 2 };
+    sync.applyRemote([theirs]);
+    expect(model[a.id]!.x).toBe(10); // the local edit stays visible until the server decides
+    apply.mockRejectedValueOnce(
+      new ApiError(409, 'VERSION_CONFLICT', 'Changed', [], undefined, undefined, {
+        code: 'VERSION_CONFLICT',
+        message: 'Changed',
+        conflicts: [{ elementId: a.id, element: theirs }],
+      }),
+    );
+    await sync.flush();
+    // The batch was still based on the version the user edited.
+    expect(sent(0).operations[0]).toMatchObject({ expectedVersion: 1 });
+    expect(model[a.id]).toEqual(theirs);
+  });
+
+  it('applies remote changes that arrive while a batch is in flight once it settles', async () => {
+    const a = rect();
+    const b = rect(300);
+    const sync = createSync([a, b]);
+    let release!: () => void;
+    apply.mockImplementationOnce(
+      (batch) =>
+        new Promise((resolve) => {
+          release = () => resolve(serverResult(batch, '6'));
+        }),
+    );
+    model[a.id] = { ...a, x: 10 };
+    sync.markChanged([a.id]);
+    const flushing = sync.flush();
+    await vi.advanceTimersByTimeAsync(0);
+    // Another user then moves a (after our commit) and b.
+    sync.applyRemote([
+      { ...a, x: 10, y: 80, version: 3 },
+      { ...b, x: 900, version: 2 },
+    ]);
+    expect(model[b.id]!.x).toBe(900);
+    expect(model[a.id]!.y).toBe(0);
+    release();
+    await flushing;
+    expect(model[a.id]).toMatchObject({ y: 80, version: 3 });
+  });
+
+  it('falls back to a complete snapshot', () => {
+    const a = rect();
+    const b = rect(300);
+    const sync = createSync([a, b]);
+    sync.resetFromSnapshot({ revision: '42', elements: [{ ...b, x: 1, version: 5 }] });
+    expect(Object.keys(model)).toEqual([b.id]);
+    expect(model[b.id]).toMatchObject({ x: 1, version: 5 });
+    expect(sync.baseRevision).toBe('42');
+  });
 });

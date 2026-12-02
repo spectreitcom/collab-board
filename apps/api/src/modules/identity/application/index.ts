@@ -17,3 +17,4 @@ export {
   GetUserSessionsQuery,
 } from './queries/identity.queries';
 export { type ClientInfo, SessionIssuer } from './services/session-issuer';
+export { TokenSessionAuthenticator } from './session-authenticator';

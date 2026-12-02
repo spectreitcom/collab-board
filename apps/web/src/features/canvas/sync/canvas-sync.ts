@@ -77,6 +77,8 @@ export class CanvasSync {
   private retryAttempt = 0;
   private notice: { status: SyncStatus; message: string } | null = null;
   private frozen: Readonly<Record<string, CanvasElement>> | null = null;
+  /** Newer server states of elements that have unsent or in-flight local changes (applied once those settle). */
+  private readonly stash = new Map<string, CanvasElement>();
 
   constructor(private readonly options: CanvasSyncOptions) {
     this.revision = options.revision;
@@ -85,6 +87,51 @@ export class CanvasSync {
 
   get unsaved(): boolean {
     return this.dirty.size > 0 || this.pending !== null;
+  }
+
+  get baseRevision(): string {
+    return this.revision;
+  }
+
+  /** The board moved on (remote commits): later batches are based on this revision. */
+  setRevision(revision: string): void {
+    this.revision = newer(this.revision, revision);
+  }
+
+  /**
+   * Elements committed by other clients (spec 11 step 18). Elements with local changes that are not saved yet keep the
+   * local state: their next batch is still based on the version the user edited, so the server reports the conflict
+   * instead of the change silently overwriting the other user's (ADR-009). Older states are ignored.
+   */
+  applyRemote(elements: readonly CanvasElement[]): void {
+    const busy = this.busyIds();
+    const live: CanvasElement[] = [];
+    const removed: string[] = [];
+    for (const element of elements) {
+      if (!this.isNewer(element)) continue;
+      if (busy.has(element.id)) this.stash.set(element.id, element);
+      else this.accept(element, live, removed);
+    }
+    this.applyToEditor(live, removed);
+  }
+
+  /**
+   * Snapshot fallback (spec 11 "Reconnection"): replaces the confirmed state with a complete snapshot when missed
+   * operations cannot be replayed. Local changes not saved yet are kept and reconciled by the server.
+   */
+  resetFromSnapshot(snapshot: { revision: string; elements: readonly CanvasElement[] }): void {
+    this.revision = newer(this.revision, snapshot.revision);
+    const present = new Set(snapshot.elements.map((e) => e.id));
+    const busy = this.busyIds();
+    const removed: string[] = [];
+    for (const id of [...this.confirmed.keys()]) {
+      if (present.has(id) || busy.has(id)) continue;
+      this.confirmed.delete(id);
+      this.stash.delete(id);
+      removed.push(id);
+    }
+    this.applyToEditor([], removed);
+    this.applyRemote(snapshot.elements);
   }
 
   /** Called with the ids of locally changed elements. */
@@ -138,8 +185,11 @@ export class CanvasSync {
       this.pending ??= this.nextBatch();
       if (!this.pending) break;
       this.status(this.retryAttempt > 0 ? 'retrying' : 'saving', null);
-      if (!(await this.send(this.pending))) return;
+      const sent = await this.send(this.pending);
+      this.releaseStash();
+      if (!sent) return;
     }
+    this.releaseStash();
     const notice = this.notice;
     this.notice = null;
     this.status(notice?.status ?? 'saved', notice?.message ?? null);
@@ -283,6 +333,46 @@ export class CanvasSync {
       else removed.push(id);
     }
     if (!this.frozen) this.options.applyAuthoritative(live, removed);
+  }
+
+  private busyIds(): Set<string> {
+    return new Set([...this.dirty, ...(this.pending?.ids ?? [])]);
+  }
+
+  private isNewer(element: CanvasElement): boolean {
+    const known = this.stash.get(element.id) ?? this.confirmed.get(element.id);
+    return !known || element.version > known.version;
+  }
+
+  private accept(element: CanvasElement, live: CanvasElement[], removed: string[]): void {
+    this.stash.delete(element.id);
+    if (element.deletedAt) {
+      this.confirmed.delete(element.id);
+      removed.push(element.id);
+    } else {
+      this.confirmed.set(element.id, element);
+      live.push(element);
+    }
+  }
+
+  /** Applies stashed remote states of elements whose local changes have settled. */
+  private releaseStash(): void {
+    if (this.stash.size === 0) return;
+    const busy = this.busyIds();
+    const live: CanvasElement[] = [];
+    const removed: string[] = [];
+    for (const [id, element] of [...this.stash]) {
+      if (busy.has(id)) continue;
+      const confirmed = this.confirmed.get(id);
+      if (confirmed && element.version <= confirmed.version) this.stash.delete(id);
+      else this.accept(element, live, removed);
+    }
+    this.applyToEditor(live, removed);
+  }
+
+  private applyToEditor(live: CanvasElement[], removed: string[]): void {
+    if (!this.frozen && (live.length > 0 || removed.length > 0))
+      this.options.applyAuthoritative(live, removed);
   }
 
   private status(status: SyncStatus, message: string | null): void {

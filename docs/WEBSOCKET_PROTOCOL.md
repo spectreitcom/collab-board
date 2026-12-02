@@ -1,55 +1,80 @@
 # WebSocket protocol
 
-> Status: **not implemented** — planned for Phase 6. This document captures the agreed design from spec section 11
-> and will be completed with exact payload schemas (in `@board/contracts`) during implementation.
+> Real-time collaboration (spec 11, ADR-007, ADR-008, ADR-012). Contracts: `packages/contracts/src/realtime/index.ts`
+> (Zod schemas shared by the API and the web app). Server: `apps/api/src/modules/collaboration`. Client:
+> `apps/web/src/features/collaboration/realtime/board-session.ts`.
 
-## Transport
+## Connection
 
-- Socket.IO over `/socket.io/` (proxied by Nginx to the API, WebSocket upgrade enabled).
-- Authentication during the handshake; the server derives the user id from the session and never trusts client-supplied ids.
-- Rooms: `board:{boardId}` (board participants), `user:{userId}` (all connections of a user).
-- Joining a room requires authorization; every subsequent operation is authorized again.
-
-## Events
-
-| Direction | Event                                                                                         | Purpose                                              |
-| --------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| C → S     | `board:join` / `board:leave`                                                                  | Enter / leave a board room                           |
-| C → S     | `board:operation:submit`                                                                      | Submit an operation batch                            |
-| C → S     | `board:sync:request`                                                                          | Request missing operations since a revision          |
-| C → S     | `cursor:move`, `selection:update`, `presence:update`                                          | Transient presence (throttled)                       |
-| C ↔ S     | `element:preview`                                                                             | Temporary drag/resize previews (throttled, expiring) |
-| S → C     | `board:joined`                                                                                | Join acknowledged with current revision              |
-| S → C     | `board:operation:committed` / `board:operation:rejected`                                      | Result of an operation (broadcast after commit)      |
-| S → C     | `board:sync:response`                                                                         | Missing operations or snapshot fallback              |
-| S → C     | `board:access:revoked`                                                                        | Permissions revoked during an active connection      |
-| S → C     | `cursor:updated`, `selection:updated`, `presence:updated`, `presence:joined`, `presence:left` | Presence                                             |
-
-## Operation contract (spec section 11)
+- Socket.IO 4, path **`/socket.io`** (same origin, routed by Nginx to the API), default namespace.
+- **Authentication:** the session cookie `board_at` is sent with the handshake (`withCredentials`). Tools may pass
+  `auth: { token }` instead. A missing/invalid/revoked token rejects the handshake with
+  `connect_error` and `error.data = { code: 'UNAUTHENTICATED' }`.
+- **Origin:** a present `Origin` header must equal `WEB_URL`'s origin; otherwise the handshake is refused.
+- **Message size:** at most 2 MB.
+- Every connection joins `user:{userId}`. Board rooms `board:{boardId}` are joined with `board:join`.
+- Requests with a response use Socket.IO acknowledgements: `RealtimeAck<T>`
 
 ```ts
-interface BoardOperation {
-  operationId: string; // unique, used for idempotency (unique boardId + operationId)
-  boardId: string;
-  clientId: string;
-  baseRevision: string; // decimal string
-  operations: ElementOperation[];
-}
-
-interface ElementOperation {
-  type: CanvasOperationType; // discriminated union with the payload
-  elementId: string;
-  expectedVersion?: number; // omitted for CREATE_ELEMENT
-  payload: OperationPayload;
-}
+type RealtimeAck<T> =
+  { ok: true; data: T } | { ok: false; error: ErrorResponse & { conflicts?: ElementConflict[] } };
 ```
 
-## Guarantees
+`error` follows the REST error contract (`docs/API.md`): `code`, optional `reason`, `message`, `details`.
+`UNAUTHENTICATED` (session revoked or expired) is followed by the server closing the connection; refresh the session over
+REST and reconnect.
 
-- Server-authoritative; board-level monotonic revisions, element-level optimistic concurrency.
-- Independent element changes are accepted even if the board revision moved; concurrent edits of the same element are rejected
-  with an explicit conflict and the authoritative state.
-- Persistent changes are broadcast only after the database transaction commits.
-- Reconnection: authenticate, validate access, replay operations after the last applied revision, ignore duplicates, resubmit
-  unacknowledged operations with their original ids, fall back to a full snapshot when replay is unavailable.
-- Errors use the same `ErrorResponse` contract as REST.
+## Client → server
+
+| Event                    | Payload                                    | Ack data                                                               | Notes                                                                                                               |
+| ------------------------ | ------------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `board:join`             | `{ boardId }`                              | `BoardJoined { boardId, connectionId, revision, canEdit, presence[] }` | Requires view access (`NOT_FOUND` otherwise). Joins the room, then reports the current revision.                    |
+| `board:leave`            | `{ boardId }`                              | `null`                                                                 | Removes presence.                                                                                                   |
+| `board:operation:submit` | `BoardOperationRequest` (≤ 200 operations) | `BoardOperationResult { operationId, revision, elements, duplicate }`  | Same command as `POST /boards/:id/operations`; idempotent by `operationId`; `VERSION_CONFLICT` carries `conflicts`. |
+| `board:sync:request`     | `{ boardId, afterRevision }`               | `CanvasChangesResponse { revision, operations[], hasMore }`            | Journal replay (≤ 500 batches per call).                                                                            |
+| `cursor:move`            | `{ boardId, x, y }` (world; `null` = left) | —                                                                      | Volatile; throttle to ≤ 1 per 50 ms. Requires joining the board.                                                    |
+| `selection:update`       | `{ boardId, elementIds[] }` (≤ 1000)       | `null`                                                                 | Stored in presence.                                                                                                 |
+| `presence:update`        | `{ boardId }`                              | `null`                                                                 | Heartbeat every 20 s (presence TTL 60 s).                                                                           |
+
+## Server → client
+
+| Event                       | Payload                                           | Sent to                                                          |
+| --------------------------- | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `board:operation:committed` | `{ boardId, operation: CommittedBoardOperation }` | Board room, **sender included**, after commit (REST commits too) |
+| `presence:joined`           | `{ boardId, presence }`                           | Board room except the joining connection                         |
+| `presence:left`             | `{ boardId, connectionId, userId }`               | Board room                                                       |
+| `cursor:updated`            | `{ boardId, connectionId, userId, x, y }`         | Board room except the sender (volatile)                          |
+| `selection:updated`         | `{ boardId, connectionId, userId, elementIds }`   | Board room except the sender                                     |
+| `board:access:changed`      | `{ boardId, canEdit }`                            | Connections whose permissions were re-checked                    |
+| `board:access:revoked`      | `{ boardId }`                                     | Connections that lost access (removed from the room)             |
+
+`presence:updated` is reserved in the contracts and not sent yet. `element:preview` (live drag previews) is not
+implemented: drags are committed when they end.
+
+## Client algorithm
+
+1. Load the snapshot over REST (`GET /boards/:id/canvas`, revision _S_), start the editor, connect, `board:join`.
+2. Track the applied revision _R_ (initially _S_). For each `board:operation:committed`: ignore revisions ≤ _R_; apply
+   _R_ + 1 (and buffered successors); buffer later revisions and request `board:sync:request { afterRevision: R }`.
+   If the joined revision is above _R_, request the difference right away.
+3. Batches from this editor (`clientId`) are only used to advance _R_ — they were confirmed through their
+   acknowledgement. Other batches update the editor, except for elements with unsaved or in-flight local changes: their
+   next batch still carries the edited version, so the server reports the conflict.
+4. Submit local batches with `board:operation:submit` (REST while disconnected). Without an acknowledgement (timeout,
+   disconnect) re-send the **same** batch; the server applies it once.
+5. On `VERSION_CONFLICT`: replace the conflicting elements with `conflicts[].element` (remove when `null` or deleted),
+   tell the user, re-derive and send the rest.
+6. If replay fails or leaves a gap, reload the snapshot and continue from its revision.
+7. After reconnecting: `board:join` again (step 2 recovers missed revisions) and flush pending batches.
+
+## Authorization during a session
+
+Permission changes reach open connections through the outbox: board visibility changes, archive/restore/delete and
+workspace membership changes re-check every affected connection. Connections that can no longer view the board receive
+`board:access:revoked` and leave the room; others receive `board:access:changed` (e.g. `canEdit: false` after
+archiving). Every submitted operation is authorized again by the command handler regardless of room membership.
+
+## Limits
+
+Per connection (token buckets): operations 10/s (burst 20), sync and join/leave 2/s (burst 10), cursors 30/s (excess
+dropped), selections 10/s, heartbeats 1/s. Exceeding a limit returns `RATE_LIMITED`.

@@ -6,6 +6,7 @@ import helmet from 'helmet';
 import { Logger } from 'nestjs-pino';
 
 import { AppConfig } from '../../../config/app-config';
+import { RealtimeIoAdapter } from '../../../modules/collaboration/presentation/realtime-io.adapter';
 
 export const API_PREFIX = 'api';
 
@@ -38,6 +39,7 @@ export function configureApp(app: INestApplication): void {
     }),
   );
   app.enableCors({ origin: config.webUrl, credentials: true });
+  app.useWebSocketAdapter(new RealtimeIoAdapter(app, config.webUrl));
   app.enableShutdownHooks();
 
   if (!config.isProduction) {

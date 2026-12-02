@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Page, type WebSocketRoute } from '@playwright/test';
 
 export const PASSWORD = 'correct horse battery';
 
@@ -51,4 +51,38 @@ export async function createBoard(
   await dialog.getByRole('button', { name: 'Create board' }).click();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   return page.url().split('/boards/')[1]!;
+}
+
+/**
+ * Lets a test cut and restore a browser context's network: HTTP requests fail (offline) and WebSocket connections are
+ * closed; reconnection attempts made while offline hang (like on a dead network) until the network is back.
+ * Install before the page opens the connection.
+ */
+export async function controllableNetwork(context: BrowserContext) {
+  let online = true;
+  const sockets: WebSocketRoute[] = [];
+  const held: WebSocketRoute[] = [];
+  await context.routeWebSocket(/\/socket\.io\//, (ws) => {
+    if (!online) {
+      held.push(ws);
+      return;
+    }
+    ws.connectToServer();
+    sockets.push(ws);
+  });
+  return {
+    async disconnect() {
+      online = false;
+      await context.setOffline(true);
+      await Promise.all(sockets.splice(0).map((ws) => ws.close()));
+    },
+    async reconnect() {
+      online = true;
+      await context.setOffline(false);
+      for (const ws of held.splice(0)) {
+        ws.connectToServer();
+        sockets.push(ws);
+      }
+    },
+  };
 }

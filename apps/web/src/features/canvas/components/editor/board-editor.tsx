@@ -1,15 +1,19 @@
 import type { Board, CanvasSnapshot, UserProfile } from '@board/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ChevronLeft, Settings } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 
 import { FavoriteButton } from '~/features/boards/components/favorite-button';
+import { boardKeys } from '~/features/boards/queries';
+import { AccessRevokedNotice } from '~/features/collaboration/components/access-revoked';
+import { PresenceBar } from '~/features/collaboration/components/presence-bar';
+import { connectBoardSession, trackCursor } from '~/features/collaboration/realtime/board-session';
 
 import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
 import { onMediaDragOver, onMediaDrop, usePasteMedia } from '../../hooks/use-media-input';
 import { rememberPointer } from '../../services/media';
 import { resetEditorStores, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
-import { connectCanvasSync } from '../../sync/connect-canvas-sync';
 import { TOOLS } from '../../tools';
 import { PropertiesPanel } from '../properties-panel/properties-panel';
 import { ToolBar } from '../toolbar/tool-bar';
@@ -35,13 +39,25 @@ export function BoardEditor({
   snapshot: CanvasSnapshot;
 }) {
   const canEdit = board.permissions.canEdit;
+  const queryClient = useQueryClient();
 
   useEffect(() => {
     resetEditorStores();
     useCanvasStore
       .getState()
       .start({ boardId: board.id, userId: user.id, canEdit }, snapshot.elements);
-    const disconnect = connectCanvasSync(board.id, snapshot);
+    const refreshBoard = () =>
+      void queryClient.invalidateQueries({ queryKey: boardKeys.detail(board.id) });
+    const disconnect = connectBoardSession(board.id, snapshot, {
+      onAccessChanged: ({ canEdit: editable }) => {
+        useCanvasStore.getState().setCanEdit(editable);
+        refreshBoard();
+      },
+      onAccessRevoked: () => {
+        useCanvasStore.getState().setCanEdit(false);
+        refreshBoard();
+      },
+    });
     return () => {
       // Sends pending changes from the current model before the stores are cleared.
       disconnect();
@@ -61,9 +77,10 @@ export function BoardEditor({
 
   return (
     <div className="flex h-dvh flex-col">
-      <EditorHeader board={board} />
+      <EditorHeader board={board} userId={user.id} />
       <div className="relative flex-1 overflow-hidden">
         <CanvasViewport />
+        <AccessRevokedNotice />
         <EmbedOverlay />
         <TextEditorOverlay />
         <ElementList />
@@ -87,7 +104,7 @@ export function BoardEditor({
   );
 }
 
-function EditorHeader({ board }: { board: Board }) {
+function EditorHeader({ board, userId }: { board: Board; userId: string }) {
   const canEdit = board.permissions.canEdit;
   return (
     <header className="flex h-12 shrink-0 items-center gap-3 border-b bg-background px-3">
@@ -108,6 +125,7 @@ function EditorHeader({ board }: { board: Board }) {
         </span>
       )}
       <div className="ml-auto flex items-center gap-1">
+        <PresenceBar selfUserId={userId} />
         <FavoriteButton board={board} />
         <Link
           to="/boards/$boardId/settings"
@@ -149,9 +167,14 @@ function CanvasViewport() {
       ref={ref}
       onPointerMove={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
-        rememberPointer({ x: event.clientX - bounds.left, y: event.clientY - bounds.top });
+        const point = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+        rememberPointer(point);
+        trackCursor(point);
       }}
-      onPointerLeave={() => rememberPointer(null)}
+      onPointerLeave={() => {
+        rememberPointer(null);
+        trackCursor(null);
+      }}
       onDragOver={onMediaDragOver}
       onDrop={onMediaDrop}
       data-testid="board-canvas"

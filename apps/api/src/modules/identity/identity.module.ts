@@ -2,7 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 
 import { AppConfig } from '../../config/app-config';
-import { USER_DIRECTORY } from '../../shared/application';
+import { SESSION_AUTHENTICATOR, USER_DIRECTORY } from '../../shared/application';
 import {
   ACCESS_TOKEN_SERVICE,
   AUTH_SETTINGS,
@@ -19,6 +19,7 @@ import {
   RevokeSessionHandler,
   SESSION_REVOCATION_LIST,
   SessionIssuer,
+  TokenSessionAuthenticator,
   UpdateUserProfileHandler,
 } from './application';
 import { SESSION_REPOSITORY, USER_REPOSITORY } from './domain';
@@ -55,7 +56,9 @@ import { UsersController } from './presentation/http/users.controller';
     { provide: REFRESH_TOKEN_CODEC, useClass: CryptoRefreshTokenCodec },
     { provide: SESSION_REVOCATION_LIST, useClass: RedisSessionRevocationList },
     { provide: USER_DIRECTORY, useClass: PrismaUserDirectory },
+    { provide: SESSION_AUTHENTICATOR, useClass: TokenSessionAuthenticator },
     SessionIssuer,
+    TokenSessionAuthenticator,
     AuthCookies,
     AccessTokenGuard,
     RegisterUserHandler,
@@ -68,6 +71,6 @@ import { UsersController } from './presentation/http/users.controller';
     GetCurrentUserHandler,
     GetUserSessionsHandler,
   ],
-  exports: [AccessTokenGuard, USER_DIRECTORY],
+  exports: [AccessTokenGuard, USER_DIRECTORY, SESSION_AUTHENTICATOR],
 })
 export class IdentityModule {}

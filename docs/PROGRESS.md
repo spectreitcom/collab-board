@@ -580,3 +580,71 @@ Gałąź `feat/canvas-persistence` (od `feat/canvas-media` po commicie Fazy 4b).
 uruchomiony do testów na obrazach produkcyjnych i ponownie zatrzymany (`stop`, wolumeny zachowane).
 
 **Następny krok:** Faza 6 — współpraca w czasie rzeczywistym (Socket.IO, ten sam handler operacji, broadcast po commicie).
+
+## Faza 6 – Współpraca w czasie rzeczywistym — ukończona (2026-12-02)
+
+Gałąź `feat/realtime-collaboration` (od `main` po Fazie 5).
+
+**Backend — moduł `collaboration` (ADR-007, ADR-008, ADR-012):**
+
+- `BoardGateway` (Socket.IO, `/socket.io`): uwierzytelnianie handshake'u cookie sesji przez nowy port
+  `SessionAuthenticator` (Identity), walidacja Origin i limit 2 MB w `RealtimeIoAdapter`, walidacja Zod, token buckets
+  per połączenie, odpowiedzi przez ack `RealtimeAck` z kontraktem błędów REST (`toErrorResponse` wydzielone z filtra).
+  Każde żądanie sprawdza, czy sesja jest aktywna; zakończona sesja → `UNAUTHENTICATED` i rozłączenie.
+- Zdarzenia: `board:join` / `board:leave`, `board:operation:submit` (ta sama komenda co REST), `board:sync:request`
+  (replay z dziennika), `cursor:move` (volatile), `selection:update`, `presence:update`; serwer: `board:operation:committed`
+  (do całego pokoju, także dla zapisów REST, po commicie), presence, kursory, selekcje, `board:access:changed` /
+  `board:access:revoked`.
+- Canvas publikuje `CanvasOperationsAppliedEvent` po commicie (nie dla duplikatów i odrzuconych batchy); nowe zapytanie
+  `GetCanvasRevisionQuery`.
+- Presence w Redis (`presence:board:{boardId}:{connectionId}`, TTL 60 s, heartbeat 20 s, czyszczenie przy starcie).
+- Odebranie dostępu w trakcie sesji: handlery outboxa dla zmian widoczności / archiwizacji / usunięcia tablicy i zmian
+  członkostwa w workspace ponownie sprawdzają otwarte połączenia.
+- `HttpThrottlerGuard` (throttler REST pomija WebSocket); filtr wyjątków ignoruje konteksty inne niż HTTP.
+- Zależności (przypięte, peer deps sprawdzone): `@nestjs/websockets`, `@nestjs/platform-socket.io` 12.6.3,
+  `socket.io` / `socket.io-client` 4.8.4.
+
+**Frontend — `features/collaboration`:**
+
+- `connectBoardSession`: socket z cookie, dołączenie do pokoju, batche przez socket (REST bez połączenia), timeout ack →
+  ponowienie z tym samym `operationId`, `RevisionStream` (kolejność, duplikaty, bufor, luki → `board:sync:request`,
+  porażka → snapshot), ponowne dołączenie po reconnect, odświeżenie sesji i ponowne połączenie po `UNAUTHENTICATED`.
+- `CanvasSync.applyRemote`: zmiany innych użytkowników trafiają do edytora; dla elementów z niezapisanymi zmianami stan
+  zdalny czeka („stash”), a lokalny batch wciąż niesie edytowaną wersję → serwer zgłasza konflikt zamiast cichego
+  nadpisania. `resetFromSnapshot` dla fallbacku.
+- UI: awatary obecnych użytkowników i stan połączenia w nagłówku, kursory i selekcje innych na warstwie Konva,
+  komunikat o odebranym dostępie.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                           | Wynik                                                                                                                                                   |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6)       | OK                                                                                                                                                      |
+| `pnpm test --force`                                                   | OK — API 176, web 87, canvas-engine 69, contracts 48, api-client 13, ui 5, utils 6                                                                      |
+| `pnpm test:integration`                                               | OK — 63 (collaboration 6: handshake + Origin, pokoje, broadcast WS/REST, konflikt, duplikaty, replay, kursory/selekcje, odebranie dostępu, wylogowanie) |
+| Playwright smoke                                                      | OK — 5                                                                                                                                                  |
+| Playwright full-stack, dev (dwa przebiegi)                            | OK — 29/29 (nowe: scenariusz 11 kroków ze spec 32, odebranie dostępu; persystencja przez WS)                                                            |
+| Playwright full-stack, obrazy produkcyjne (`board-ci`, port 8080), ×2 | OK — 29/29                                                                                                                                              |
+| Wydajność, 512 elementów (prod / dev)                                 | 60/60/60 / 60/57/59 FPS                                                                                                                                 |
+| Restart API w trakcie edycji (jednorazowy test na `board-ci`)         | OK — połączenie wraca, zmiana z czasu restartu zapisana, po przeładowaniu oba elementy                                                                  |
+
+**Znalezione i naprawione w trakcie:**
+
+- Testy Fazy 5 zakładały transport REST (oczekiwanie na `POST /operations`, blokada trasy REST, konflikt między kartami
+  bez realtime) → przepisane; wspólny helper `controllableNetwork` (offline + przechwytywanie WebSocketów).
+- Zamknięcie nieskojarzonego WebSocketa przez `routeWebSocket` zawieszało klienta do 20 s → w teście połączenia podczas
+  „offline” są wstrzymywane i zestawiane po powrocie sieci; klient ma `reconnectionDelayMax` 3 s.
+- Globalny filtr wyjątków i throttler zakładały kontekst HTTP.
+
+**Odstępstwa / odłożone:**
+
+- `element:preview` (podgląd przeciągania na żywo) — nie zaimplementowane; przeciągnięcie jest commitowane na końcu.
+- `presence:updated` zarezerwowane w kontraktach, nieużywane.
+- Jedna instancja API (spec 27): pokoje i limity w pamięci; skalowanie wymaga adaptera Redis (ADR-008, ADR-012).
+- Scenariusz „restart serwera” zweryfikowany jednorazowo, nie jest w stałym zestawie E2E (wymaga dostępu do Dockera).
+  „Undo po zmianie zdalnej” — Faza 6b.
+
+**Uwaga operacyjna:** stack dev przebudowany z `--renew-anon-volumes` (nowe zależności); `board-ci` (port 8080,
+`S3_PUBLIC_ENDPOINT=http://localhost:8080/storage`) uruchomiony do testów i zatrzymany (`stop`).
+
+**Następny krok:** Faza 6b — undo/redo, eksport PNG, przegląd checklisty MVP (sekcja 36).

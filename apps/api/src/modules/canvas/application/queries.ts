@@ -70,3 +70,24 @@ export class GetCanvasChangesHandler implements IQueryHandler<
     };
   }
 }
+
+export class GetCanvasRevisionQuery {
+  constructor(
+    readonly userId: string,
+    readonly boardId: string,
+  ) {}
+}
+
+/** The board's current canvas revision (decimal string), for viewers. */
+@QueryHandler(GetCanvasRevisionQuery)
+export class GetCanvasRevisionHandler implements IQueryHandler<GetCanvasRevisionQuery, string> {
+  constructor(
+    private readonly access: CanvasAccess,
+    @Inject(CANVAS_READ_MODEL) private readonly readModel: CanvasReadModel,
+  ) {}
+
+  async execute(query: GetCanvasRevisionQuery): Promise<string> {
+    const { boardId } = await this.access.requireViewable(query.boardId, query.userId);
+    return (await this.readModel.revision(boardId)).toString();
+  }
+}

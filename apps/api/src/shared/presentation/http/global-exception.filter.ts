@@ -52,6 +52,38 @@ function detailsFrom(body: unknown): ErrorDetail[] | undefined {
 }
 
 /**
+ * Maps any exception to a status and the shared `ErrorResponse` contract. Used by HTTP and WebSocket transports.
+ */
+export function toErrorResponse(exception: unknown): { status: number; body: ErrorResponse } {
+  if (exception instanceof DomainException) {
+    const { status, code } = CATEGORY_TO_HTTP[exception.category];
+    return {
+      status,
+      body: {
+        ...exception.extensions,
+        code,
+        reason: exception.reason,
+        message: exception.message,
+      },
+    };
+  }
+
+  if (exception instanceof HttpException) {
+    const status = exception.getStatus();
+    const code = codeForStatus(status);
+    const details = detailsFrom(exception.getResponse());
+    const message =
+      status >= 500 ? 'Internal server error' : details ? 'Validation failed' : exception.message;
+    return { status, body: { code, message, ...(details ? { details } : {}) } };
+  }
+
+  return {
+    status: HttpStatus.INTERNAL_SERVER_ERROR,
+    body: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
+  };
+}
+
+/**
  * Maps every exception to the shared `ErrorResponse` contract (spec section 20).
  * Domain exceptions carry a category and reason; unknown errors become opaque 500s.
  */
@@ -60,45 +92,21 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(GlobalExceptionFilter.name);
 
   catch(exception: unknown, host: ArgumentsHost): void {
+    // WebSocket handlers map their own errors to acknowledgements (Collaboration gateway).
+    if (host.getType() !== 'http') {
+      this.logger.error({ err: exception }, 'Unhandled non-HTTP exception');
+      return;
+    }
     const http = host.switchToHttp();
     const request = http.getRequest<Request & { id?: unknown }>();
     const response = http.getResponse<Response>();
     const correlationId = typeof request.id === 'string' ? request.id : undefined;
 
-    const { status, body } = this.toErrorResponse(exception);
+    const { status, body } = toErrorResponse(exception);
     if (status >= 500) {
       this.logger.error({ err: exception, requestId: correlationId }, 'Unhandled exception');
     }
 
     response.status(status).json({ ...body, ...(correlationId ? { correlationId } : {}) });
-  }
-
-  private toErrorResponse(exception: unknown): { status: number; body: ErrorResponse } {
-    if (exception instanceof DomainException) {
-      const { status, code } = CATEGORY_TO_HTTP[exception.category];
-      return {
-        status,
-        body: {
-          ...exception.extensions,
-          code,
-          reason: exception.reason,
-          message: exception.message,
-        },
-      };
-    }
-
-    if (exception instanceof HttpException) {
-      const status = exception.getStatus();
-      const code = codeForStatus(status);
-      const details = detailsFrom(exception.getResponse());
-      const message =
-        status >= 500 ? 'Internal server error' : details ? 'Validation failed' : exception.message;
-      return { status, body: { code, message, ...(details ? { details } : {}) } };
-    }
-
-    return {
-      status: HttpStatus.INTERNAL_SERVER_ERROR,
-      body: { code: 'INTERNAL_ERROR', message: 'Internal server error' },
-    };
   }
 }

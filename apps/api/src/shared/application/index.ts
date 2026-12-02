@@ -12,10 +12,13 @@ export {
 } from './outbox';
 export { TRANSACTION_MANAGER, type TransactionManager } from './transaction-manager';
 export {
+  type AuthenticatedSession,
   BOARD_DIRECTORY,
   type BoardAccessSummary,
   type BoardDirectory,
   SECURE_TOKENS,
+  SESSION_AUTHENTICATOR,
+  type SessionAuthenticator,
   type SecureTokens,
   USER_DIRECTORY,
   type UserDirectory,
