@@ -8,10 +8,18 @@ import {
   labelPosition,
   outwardDirection,
   type Point,
+  type Rect,
   trimPolyline,
 } from '@board/canvas-engine';
+import {
+  type CanvasElement,
+  CONNECTOR_LABEL_SLOTS,
+  type ConnectorElement,
+  connectorLabel,
+} from '@board/contracts';
 import type Konva from 'konva';
 
+import { connectorGeometry } from '../../model/connectors';
 import { FONT_STACKS } from '../../model/element-model';
 
 /** Board colour behind labels and inside hollow heads (the canvas is white). */
@@ -36,6 +44,54 @@ export interface ConnectorScene {
 
 export function labelFontSize(strokeWidth: number): number {
   return 12 + strokeWidth;
+}
+
+function dashOf(style: ConnectorElement['properties']['strokeStyle'], width: number) {
+  if (style === 'dashed') return [width * 4, width * 2.5];
+  if (style === 'dotted') return [0.1, width * 2.5];
+  return undefined;
+}
+
+export function connectorDrawStyle(connector: ConnectorElement): ConnectorDrawStyle {
+  const p = connector.properties;
+  const [start, middle, end] = CONNECTOR_LABEL_SLOTS.map((slot) => connectorLabel(p, slot));
+  return {
+    strokeColor: p.strokeColor,
+    strokeWidth: p.strokeWidth,
+    dash: dashOf(p.strokeStyle, p.strokeWidth),
+    startArrowhead: p.startArrowhead,
+    endArrowhead: p.endArrowhead,
+    labels: { start: start!, middle: middle!, end: end! },
+  };
+}
+
+/** Label boxes of a connector placed among `elements` (approximate text widths; for export bounds). */
+export function connectorLabelRects(
+  connector: ConnectorElement,
+  elements: Readonly<Record<string, CanvasElement>>,
+): Rect[] {
+  const style = connectorDrawStyle(connector);
+  const { route } = connectorGeometry(connector, elements);
+  return labelBoxes(connectorScene(route, style), style.strokeWidth, approximateMeasure).map(
+    (box) => box.rect,
+  );
+}
+
+/** Label slot whose box contains `point`, if any. */
+export function labelSlotAt(
+  route: ConnectorRoute,
+  style: ConnectorDrawStyle,
+  point: Point,
+): LabelSlot | null {
+  const boxes = labelBoxes(connectorScene(route, style), style.strokeWidth, approximateMeasure);
+  const hit = boxes.find(
+    ({ rect }) =>
+      point.x >= rect.x &&
+      point.x <= rect.x + rect.width &&
+      point.y >= rect.y &&
+      point.y <= rect.y + rect.height,
+  );
+  return hit?.label.slot ?? null;
 }
 
 /** What to draw for a connector: the line (shortened under filled heads), both heads and the non-empty labels. */
@@ -63,6 +119,41 @@ export function connectorScene(route: ConnectorRoute, style: ConnectorDrawStyle)
     heads: [...startHead.primitives, ...endHead.primitives],
     labels,
   };
+}
+
+/** Width of `text` at `fontSize` in the label font. */
+export type MeasureText = (text: string, fontSize: number) => number;
+
+/** Rough measure for when no canvas is available (export bounds): generous average glyph width. */
+export const approximateMeasure: MeasureText = (text, fontSize) => text.length * fontSize * 0.6;
+
+export function labelFont(strokeWidth: number): string {
+  return `${labelFontSize(strokeWidth)}px ${FONT_STACKS.SANS}`;
+}
+
+/** Background boxes of the labels (world coordinates): drawn behind the text, hit-testable, part of export bounds. */
+export function labelBoxes(
+  scene: ConnectorScene,
+  strokeWidth: number,
+  measure: MeasureText,
+): { label: ConnectorScene['labels'][number]; lines: string[]; rect: Rect }[] {
+  const fontSize = labelFontSize(strokeWidth);
+  const lineHeight = fontSize * LABEL_LINE_HEIGHT;
+  return scene.labels.map((label) => {
+    const lines = label.text.split('\n');
+    const width = Math.max(...lines.map((line) => measure(line, fontSize)));
+    const height = lines.length * lineHeight;
+    return {
+      label,
+      lines,
+      rect: {
+        x: label.at.x - width / 2 - LABEL_PADDING,
+        y: label.at.y - height / 2 - LABEL_PADDING,
+        width: width + LABEL_PADDING * 2,
+        height: height + LABEL_PADDING * 2,
+      },
+    };
+  });
 }
 
 function fillOf(fill: HeadPrimitive['fill'], style: ConnectorDrawStyle): string | null {
@@ -104,24 +195,22 @@ export function drawConnector(
     ctx.stroke();
   }
 
-  const fontSize = labelFontSize(style.strokeWidth);
-  const lineHeight = fontSize * LABEL_LINE_HEIGHT;
-  ctx.font = `${fontSize}px ${FONT_STACKS.SANS}`;
+  const lineHeight = labelFontSize(style.strokeWidth) * LABEL_LINE_HEIGHT;
+  ctx.font = labelFont(style.strokeWidth);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  for (const label of scene.labels) {
-    const lines = label.text.split('\n');
-    const width = Math.max(...lines.map((line) => ctx.measureText(line).width));
-    const height = lines.length * lineHeight;
-    const left = label.at.x - width / 2 - LABEL_PADDING;
-    const top = label.at.y - height / 2 - LABEL_PADDING;
+  for (const { label, lines, rect } of labelBoxes(
+    scene,
+    style.strokeWidth,
+    (text) => ctx.measureText(text).width,
+  )) {
     ctx.fillStyle = LABEL_BACKGROUND;
     ctx.beginPath();
-    ctx.roundRect(left, top, width + LABEL_PADDING * 2, height + LABEL_PADDING * 2, 3);
+    ctx.roundRect(rect.x, rect.y, rect.width, rect.height, 3);
     ctx.fill();
     ctx.fillStyle = style.strokeColor;
     lines.forEach((line, i) => {
-      ctx.fillText(line, label.at.x, top + LABEL_PADDING + lineHeight * (i + 0.5));
+      ctx.fillText(line, label.at.x, rect.y + LABEL_PADDING + lineHeight * (i + 0.5));
     });
   }
 }

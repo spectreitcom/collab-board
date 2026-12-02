@@ -513,7 +513,7 @@ function LinkSection({ element }: { element: LinkElement }) {
 function TypeSection({ element }: { element: CanvasElement }) {
   switch (element.type) {
     case 'CONNECTOR':
-      return <ConnectorSection element={element} />;
+      return <ConnectorSection key={element.id} element={element} />;
     case 'FREEHAND':
       return <StrokeSection element={element} />;
     case 'IMAGE':

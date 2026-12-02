@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
 import { connectorGeometry, isAttachedTo } from '../model/connectors';
-import { normalizeBox } from '../model/element-model';
+import { normalizeBox, withPropertyDefaults } from '../model/element-model';
 import {
   ancestorsOf,
   childrenIndex,
@@ -182,7 +182,7 @@ export const useCanvasStore = create<CanvasState>()(
     start: (session, elements = []) =>
       set((state) => {
         state.session = session;
-        state.elements = Object.fromEntries(elements.map((e) => [e.id, e]));
+        state.elements = Object.fromEntries(elements.map((e) => [e.id, withPropertyDefaults(e)]));
         // Stored connector positions are only the last known ones: derive them from the loaded elements.
         syncDerived(state.elements, new Set(Object.keys(state.elements)));
         state.order = orderOf(state.elements);
@@ -196,7 +196,7 @@ export const useCanvasStore = create<CanvasState>()(
     add: (elements) => {
       const previous = get().elements;
       set((state) => {
-        for (const element of elements) state.elements[element.id] = element;
+        for (const element of elements) state.elements[element.id] = withPropertyDefaults(element);
         syncDerived(state.elements, new Set(elements.map((e) => e.id)));
         state.order = orderOf(state.elements);
       });
@@ -295,7 +295,7 @@ export const useCanvasStore = create<CanvasState>()(
         const removed = withCascade(state.elements, removedIds);
         const parents = [...removed].map((id) => state.elements[id]?.parentId ?? null);
         for (const id of removed) delete state.elements[id];
-        for (const element of elements) state.elements[element.id] = element;
+        for (const element of elements) state.elements[element.id] = withPropertyDefaults(element);
         syncDerived(
           state.elements,
           new Set([

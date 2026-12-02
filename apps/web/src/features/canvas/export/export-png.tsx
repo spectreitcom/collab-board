@@ -3,6 +3,7 @@ import { boundingRect, type Rect, rectsIntersect, unionRects } from '@board/canv
 import type Konva from 'konva';
 import { createRoot } from 'react-dom/client';
 
+import { connectorLabelRects } from '../components/elements/connector-drawing';
 import { preloadAssetImages } from '../hooks/use-asset-image';
 import { toBox } from '../model/element-model';
 import { withDescendants } from '../model/hierarchy';
@@ -64,7 +65,14 @@ export function exportBounds(
   frame: CanvasElement | null = null,
 ): Rect | null {
   if (frame) return boundingRect(toBox(frame));
-  const bounds = unionRects(elements.map((e) => boundingRect(toBox(e))));
+  const all = useCanvasStore.getState().elements;
+  // Connector labels may stick out of the route's box.
+  const bounds = unionRects(
+    elements.flatMap((e) => [
+      boundingRect(toBox(e)),
+      ...(e.type === 'CONNECTOR' ? connectorLabelRects(e, all) : []),
+    ]),
+  );
   if (!bounds) return null;
   return {
     x: bounds.x - PADDING,

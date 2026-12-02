@@ -328,6 +328,27 @@ export function createConnectorElement(
   };
 }
 
+/**
+ * Fills properties added after an element was saved (connector labels), so every element in the editor has all its
+ * keys: an undo that restores an old state then sends the empty value instead of silently omitting the key.
+ */
+export function withPropertyDefaults(element: CanvasElement): CanvasElement {
+  if (element.type !== 'CONNECTOR') return element;
+  const p = element.properties;
+  if (p.startLabel !== undefined && p.middleLabel !== undefined && p.endLabel !== undefined) {
+    return element;
+  }
+  return {
+    ...element,
+    properties: {
+      ...p,
+      startLabel: p.startLabel ?? '',
+      middleLabel: p.middleLabel ?? '',
+      endLabel: p.endLabel ?? '',
+    },
+  };
+}
+
 /** A frame occupying `rect` (spec 23: frames with titles). */
 export function createFrameElement(
   rect: Rect,

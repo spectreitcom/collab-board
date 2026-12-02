@@ -920,7 +920,7 @@ Weryfikacja:
 
 | Sprawdzenie                                                  | Wynik                                                                 |
 | ------------------------------------------------------------ | --------------------------------------------------------------------- |
-| format (pliki śledzone), lint, typecheck, `pnpm test`, build | OK — API 198, web 121, canvas-engine 97, contracts 56                 |
+| format (pliki śledzone), lint, typecheck, `pnpm test`, build | OK — API 198, web 125, canvas-engine 97, contracts 56                 |
 | `pnpm test:integration`                                      | OK — 72/72                                                            |
 | Playwright full-stack `advanced-editor`                      | OK — 3/3 (nowy: etykiety + grot ER, zapis i przeładowanie)            |
 | Ręcznie (zrzuty Playwright na stacku dev)                    | wszystkie notacje, podążanie za przeciąganym elementem, edycja inline |
@@ -930,7 +930,11 @@ Odstępstwa / decyzje:
 - Etykiety jako trzy płaskie pola zamiast obiektu `labels` — łatki właściwości są scalane płytko, więc równoczesna
   edycja różnych slotów nie nadpisuje się.
 - Jeden własny `Shape` Konva zamiast `Arrow` — ścieżka przeciągania (`element-drag.ts`) i eksport PNG bez zmian.
-- Eksport PNG nie był sprawdzany ręcznie (używa tego samego `ConnectorNode`).
+- Eksport PNG nie był sprawdzany ręcznie (używa tego samego `ConnectorNode`); granice eksportu obejmują etykiety
+  (szerokość tekstu szacowana).
+- Po przeglądzie końcowym: stare konektory dostają puste etykiety przy wejściu do store'a (inaczej cofnięcie edycji
+  etykiety nie trafiało na serwer), pola etykiet są klikalne (trafienie i podwójne kliknięcie), szkic etykiety w
+  panelu nie przechodzi na inny zaznaczony konektor.
 - Do poprawy później: dłuższe etykiety końcowe są wyśrodkowane w swoim punkcie i mogą nachodzić na element.
 
 **Następny krok:** 8b.2 — symbole schematu blokowego (osobny projekt).

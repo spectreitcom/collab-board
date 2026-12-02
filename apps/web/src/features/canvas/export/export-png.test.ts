@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { createElement } from '../model/element-model';
+import { createConnectorElement, createElement } from '../model/element-model';
 import { resetEditorStores, useCanvasStore, useSelectionStore } from '../stores';
 import { exportBounds, exportElements, exportFileName } from './export-png';
 
@@ -47,5 +47,31 @@ describe('PNG export', () => {
   it('derives a safe file name from the board name', () => {
     expect(exportFileName('Q4 / Roadmap: draft')).toBe('Q4 Roadmap draft.png');
     expect(exportFileName('  ')).toBe('board.png');
+  });
+
+  it('includes connector labels that stick out of the route', () => {
+    const top = createElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 }, context('b0'));
+    const bottom = createElement(
+      'RECTANGLE',
+      { x: 0, y: 400, width: 100, height: 50 },
+      context('b1'),
+    );
+    const connector = createConnectorElement(
+      { elementId: top.id, anchor: 'bottom', x: 50, y: 50 },
+      { elementId: bottom.id, anchor: 'top', x: 50, y: 400 },
+      context('b2'),
+    );
+    const labelled = {
+      ...connector,
+      properties: { ...connector.properties, middleLabel: 'x'.repeat(60) },
+    };
+    resetEditorStores();
+    useCanvasStore
+      .getState()
+      .start({ boardId: BOARD, userId: USER, canEdit: true }, [top, bottom, labelled]);
+    const bounds = exportBounds(exportElements('board'))!;
+    // Without labels the content spans x 0–100; a 60-character label centred at x = 50 is far wider.
+    expect(bounds.x).toBeLessThan(-100);
+    expect(bounds.x + bounds.width).toBeGreaterThan(200);
   });
 });

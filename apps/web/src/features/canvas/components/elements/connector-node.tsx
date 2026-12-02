@@ -1,9 +1,4 @@
-import {
-  type CanvasElement,
-  type ConnectorElement,
-  CONNECTOR_LABEL_SLOTS,
-  connectorLabel,
-} from '@board/contracts';
+import type { CanvasElement } from '@board/contracts';
 import { type ConnectorRoute, flattenRoute, nearestLabelSlot } from '@board/canvas-engine';
 import type Konva from 'konva';
 import { memo } from 'react';
@@ -12,13 +7,14 @@ import { Shape } from 'react-konva';
 import { connectorGeometry } from '../../model/connectors';
 import { startConnectorLabelEditing } from '../../model/editor-commands';
 import { useCanvasStore } from '../../stores';
-import { type ConnectorDrawStyle, connectorScene, drawConnector } from './connector-drawing';
-
-function dashOf(style: ConnectorElement['properties']['strokeStyle'], width: number) {
-  if (style === 'dashed') return [width * 4, width * 2.5];
-  if (style === 'dotted') return [0.1, width * 2.5];
-  return undefined;
-}
+import {
+  connectorDrawStyle,
+  connectorScene,
+  drawConnector,
+  labelBoxes,
+  labelFont,
+  labelSlotAt,
+} from './connector-drawing';
 
 /** The route currently on the node: drags update `points`/`bezier` imperatively (see `element-drag.ts`). */
 function routeOf(shape: Konva.Shape): ConnectorRoute {
@@ -46,18 +42,7 @@ export const ConnectorNode = memo(function ConnectorNode({ id }: { id: string })
   if (source) attached[source.id] = source;
   if (target) attached[target.id] = target;
   const { route } = connectorGeometry(element, attached);
-  const style: ConnectorDrawStyle = {
-    strokeColor: p.strokeColor,
-    strokeWidth: p.strokeWidth,
-    dash: dashOf(p.strokeStyle, p.strokeWidth),
-    startArrowhead: p.startArrowhead,
-    endArrowhead: p.endArrowhead,
-    labels: {
-      start: connectorLabel(p, CONNECTOR_LABEL_SLOTS[0]),
-      middle: connectorLabel(p, CONNECTOR_LABEL_SLOTS[1]),
-      end: connectorLabel(p, CONNECTOR_LABEL_SLOTS[2]),
-    },
-  };
+  const style = connectorDrawStyle(element);
   return (
     <Shape
       id={id}
@@ -74,13 +59,29 @@ export const ConnectorNode = memo(function ConnectorNode({ id }: { id: string })
           i === 0 ? context.moveTo(point.x, point.y) : context.lineTo(point.x, point.y),
         );
         context.strokeShape(shape);
+        // Labels sit beside or across the line: their boxes are clickable too.
+        context.setAttr('font', labelFont(style.strokeWidth));
+        const scene = connectorScene(routeOf(shape), style);
+        for (const { rect } of labelBoxes(
+          scene,
+          style.strokeWidth,
+          (text) => context.measureText(text).width,
+        )) {
+          context.beginPath();
+          context.rect(rect.x, rect.y, rect.width, rect.height);
+          context.fillShape(shape);
+        }
       }}
       onDblClick={(event) => {
         const shape = event.target as Konva.Shape;
         // The shape has no transform of its own: pointer relative to it is in world coordinates.
         const pointer = shape.getRelativePointerPosition();
         if (!pointer) return;
-        startConnectorLabelEditing(id, nearestLabelSlot(flattenRoute(routeOf(shape)), pointer));
+        const route = routeOf(shape);
+        startConnectorLabelEditing(
+          id,
+          labelSlotAt(route, style, pointer) ?? nearestLabelSlot(flattenRoute(route), pointer),
+        );
       }}
       stroke={p.strokeColor}
       strokeWidth={p.strokeWidth}

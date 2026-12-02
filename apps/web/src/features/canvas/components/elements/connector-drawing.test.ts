@@ -2,7 +2,7 @@ import { ArrowheadSchema } from '@board/contracts';
 import type { ArrowheadKind } from '@board/canvas-engine';
 import { describe, expect, it } from 'vitest';
 
-import { type ConnectorDrawStyle, connectorScene } from './connector-drawing';
+import { type ConnectorDrawStyle, connectorScene, labelBoxes } from './connector-drawing';
 
 const straight = { points: [0, 0, 100, 0], bezier: false };
 const style = (overrides: Partial<ConnectorDrawStyle> = {}): ConnectorDrawStyle => ({
@@ -47,5 +47,16 @@ describe('connectorScene', () => {
   it('accepts every contract arrowhead as an engine ArrowheadKind', () => {
     const kinds: readonly ArrowheadKind[] = ArrowheadSchema.options;
     expect(kinds).toHaveLength(13);
+  });
+
+  it('labelBoxes cover each label text with padding (used for hit testing and export bounds)', () => {
+    const scene = connectorScene(
+      { points: [0, 0, 0, 200], bezier: false },
+      style({ labels: { start: '', middle: 'places order', end: '' } }),
+    );
+    // A fake measurer: 10 units per character.
+    const [box] = labelBoxes(scene, 2, (text) => text.length * 10);
+    // 12 characters → 120 wide; font 14 → one line 17.5 high; 3 padding on each side; centred at (0, 100).
+    expect(box!.rect).toEqual({ x: -63, y: 88.25, width: 126, height: 23.5 });
   });
 });

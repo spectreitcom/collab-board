@@ -214,5 +214,12 @@ test('labels connectors and uses notation arrowheads; both persist', async ({ pa
   await page.keyboard.type('1');
   await page.keyboard.press('Enter');
   await expect(panel.getByLabel('Start label')).toHaveValue('1');
+
+  // The end label sits beside the line (centred 22 before the end, 12 above it): its box is clickable.
+  await page.mouse.dblclick(at(598, 286).x, at(598, 286).y);
+  await expect(page.locator('input[aria-label="End label"]')).toBeFocused();
+  await page.keyboard.type('1..*');
+  await page.keyboard.press('Enter');
+  await expect(panel.getByLabel('End label')).toHaveValue('1..*');
   await saved(page);
 });

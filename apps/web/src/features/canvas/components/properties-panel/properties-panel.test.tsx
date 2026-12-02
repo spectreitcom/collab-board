@@ -1,0 +1,39 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { addConnector, addElement } from '../../model/editor-commands';
+import { resetEditorStores, useCanvasStore, useSelectionStore } from '../../stores';
+import { PropertiesPanel } from './properties-panel';
+
+const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const USER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+const end = (elementId: string) => ({ elementId, anchor: 'auto' as const, x: 0, y: 0 });
+
+function middleLabel(id: string): string | undefined {
+  const element = useCanvasStore.getState().elements[id];
+  return element?.type === 'CONNECTOR' ? element.properties.middleLabel : undefined;
+}
+
+describe('connector section', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+  afterEach(cleanup);
+
+  it('does not carry a label draft over to another selected connector', () => {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    const b = addElement('RECTANGLE', { x: 300, y: 0, width: 100, height: 50 })!;
+    const first = addConnector(end(a.id), end(b.id))!;
+    const second = addConnector(end(b.id), end(a.id))!;
+    act(() => useSelectionStore.getState().select([first.id]));
+    render(<PropertiesPanel />);
+
+    fireEvent.change(screen.getByLabelText('Middle label'), { target: { value: 'draft' } });
+    // Selection changes while the input keeps focus (e.g. a floating toolbar action).
+    act(() => useSelectionStore.getState().select([second.id]));
+    expect(screen.getByLabelText('Middle label')).toHaveProperty('value', '');
+    fireEvent.blur(screen.getByLabelText('Middle label'));
+    expect(middleLabel(second.id)).toBe('');
+  });
+});

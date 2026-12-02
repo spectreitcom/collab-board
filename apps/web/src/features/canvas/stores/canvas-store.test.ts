@@ -71,4 +71,31 @@ describe('canvas store', () => {
     useCanvasStore.getState().applyAuthoritative([], [elements[0]!.id]);
     expect(useCanvasStore.getState().order).toEqual([elements[1]!.id]);
   });
+
+  it('fills label fields of connectors saved before labels existed (so undo can clear them)', () => {
+    const [a, b, connector] = snapshot();
+    const labelsOf = (id: string) => {
+      const element = useCanvasStore.getState().elements[id]!;
+      if (element.type !== 'CONNECTOR') throw new Error('expected a connector');
+      const { startLabel, middleLabel, endLabel } = element.properties;
+      return { startLabel, middleLabel, endLabel };
+    };
+    const old = (element: CanvasElement): CanvasElement => {
+      if (element.type !== 'CONNECTOR') return element;
+      const { startLabel: _s, middleLabel: _m, endLabel: _e, ...properties } = element.properties;
+      return { ...element, properties };
+    };
+    const empty = { startLabel: '', middleLabel: '', endLabel: '' };
+
+    useCanvasStore.getState().start(session, [a!, b!, old(connector!)]);
+    expect(labelsOf(connector!.id)).toEqual(empty);
+
+    useCanvasStore.getState().reset();
+    useCanvasStore.getState().start(session, [a!, b!]);
+    useCanvasStore.getState().add([old(connector!)]);
+    expect(labelsOf(connector!.id)).toEqual(empty);
+
+    useCanvasStore.getState().applyAuthoritative([old({ ...connector!, version: 2 })], []);
+    expect(labelsOf(connector!.id)).toEqual(empty);
+  });
 });
