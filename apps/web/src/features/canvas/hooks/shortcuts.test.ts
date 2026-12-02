@@ -94,4 +94,21 @@ describe('isControlTarget', () => {
     expect(isControlTarget(document.createElement('input'))).toBe(true);
     expect(isControlTarget(document.body)).toBe(false);
   });
+
+  it('maps undo and redo (Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z, Ctrl + Y)', () => {
+    const key = (k: string, extra: Partial<KeyInput> = {}) =>
+      resolveShortcut({
+        key: k,
+        code: '',
+        ctrlKey: false,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        ...extra,
+      });
+    expect(key('z', { ctrlKey: true })).toEqual({ type: 'undo' });
+    expect(key('Z', { metaKey: true, shiftKey: true })).toEqual({ type: 'redo' });
+    expect(key('y', { ctrlKey: true })).toEqual({ type: 'redo' });
+    expect(key('z')).toBeNull();
+  });
 });

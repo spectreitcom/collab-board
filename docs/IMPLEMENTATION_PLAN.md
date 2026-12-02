@@ -199,11 +199,13 @@ pociągnięcia i połączenia działają (połączenia podążają za elementami
 
 Spec umieszcza undo/redo i eksport PNG w fazach 7 i 10, ale wymaga ich w MVP. Wyciągamy je tu:
 
-- [ ] Podstawowe undo/redo (operacje odwrotne wysyłane jako nowe operacje; poprawne zachowanie po zmianie zdalnej).
-- [ ] Eksport PNG (po stronie klienta z Konva `toDataURL`, z opcjami z sekcji 18).
-- [ ] Przegląd checklisty MVP z sekcji 36 + Definition of Done.
+- [x] Podstawowe undo/redo (operacje odwrotne wysyłane jako nowe operacje; przywracanie usuniętych przez `RESTORE_ELEMENT`; odmowa, gdy element zmienił ktoś inny).
+- [x] Eksport PNG (po stronie klienta, render poza ekranem; cała tablica / zaznaczenie, rozdzielczość 1–3×, przezroczyste tło).
+- [x] Przegląd checklisty MVP z sekcji 36 + Definition of Done (wynik w `PROGRESS.md`).
 
 **Akceptacja:** wszystkie pozycje z sekcji 36 odhaczone i pokryte testami → **wydanie MVP**.
+**Status (2026-12-02): ukończona** — wszystkie pozycje sekcji 36 zaimplementowane i przetestowane; uwaga do
+„Basic board permissions” (edycja tylko dla właściciela tablicy i właścicieli/adminów workspace'u) w `PROGRESS.md`.
 
 ### Faza 7 – Zaawansowany edytor
 
@@ -244,4 +246,4 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-Faza 6b — domknięcie MVP: undo/redo, eksport PNG, przegląd checklisty sekcji 36 (Fazy 1–6 ukończone).
+MVP ukończone (Fazy 1–6b). Dalej: Faza 7 (zaawansowany edytor) lub — jeśli edycja przez zwykłych członków jest potrzebna wcześniej — uprawnienia tablic z Fazy 8.

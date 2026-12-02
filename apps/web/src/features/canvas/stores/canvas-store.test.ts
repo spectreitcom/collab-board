@@ -2,7 +2,7 @@ import type { CanvasElement } from '@board/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createConnectorElement, createElement } from '../model/element-model';
-import { resetEditorStores, setCanvasChangeListener, useCanvasStore } from '.';
+import { resetEditorStores, subscribeCanvasChanges, useCanvasStore } from '.';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
 const USER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -27,9 +27,11 @@ function snapshot(): CanvasElement[] {
 }
 
 describe('canvas store', () => {
+  let unsubscribe: (() => void) | null = null;
   beforeEach(() => {
     resetEditorStores();
-    setCanvasChangeListener(null);
+    unsubscribe?.();
+    unsubscribe = null;
   });
 
   it('can start twice from the same (frozen) snapshot and derives connector positions', () => {
@@ -43,9 +45,11 @@ describe('canvas store', () => {
 
   it('reports local changes but not server state or derived connector geometry', () => {
     const elements = snapshot();
-    const listener = vi.fn();
+    const listener = vi.fn<(ids: readonly string[]) => void>();
     useCanvasStore.getState().start(session, elements);
-    setCanvasChangeListener(listener);
+    unsubscribe = subscribeCanvasChanges(({ ids }) => {
+      listener(ids);
+    });
     const [a, b, connector] = elements as [CanvasElement, CanvasElement, CanvasElement];
 
     useCanvasStore.getState().update({ [b.id]: { x: 600 } });

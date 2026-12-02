@@ -648,3 +648,72 @@ Gałąź `feat/realtime-collaboration` (od `main` po Fazie 5).
 `S3_PUBLIC_ENDPOINT=http://localhost:8080/storage`) uruchomiony do testów i zatrzymany (`stop`).
 
 **Następny krok:** Faza 6b — undo/redo, eksport PNG, przegląd checklisty MVP (sekcja 36).
+
+## Faza 6b – Domknięcie MVP — ukończona (2026-12-02)
+
+Gałąź `feat/mvp-completion`.
+
+**Undo / redo (spec 15, 25):**
+
+- `UndoHistory` (`features/canvas/history`): stos per edytor ze stanami elementów przed/po każdej lokalnej zmianie
+  (limit 100; szybkie kolejne edycje tych samych istniejących elementów w ciągu 1 s to jeden krok, utworzenia i
+  usunięcia zawsze osobno). Undo/redo stosuje stany jako nową lokalną zmianę (`restoreStates` w store) — `CanvasSync`
+  wysyła ją jako zwykłe operacje z oczekiwanymi wersjami; usunięte elementy wracają przez `RESTORE_ELEMENT`
+  (tombstones w `CanvasSync`), dalsze różnice w kolejnym batchu.
+- Bezpieczeństwo: krok jest odrzucany („Can't undo: someone else changed these elements…”), jeśli bieżący stan elementu
+  różni się od zapamiętanego (zmiana innego użytkownika); zmiany, których klient jeszcze nie zna, odrzuca serwer
+  (konflikt wersji). Zmiany innych użytkowników nigdy nie trafiają na stos.
+- Skróty Ctrl/⌘ + Z, Ctrl/⌘ + Shift + Z, Ctrl + Y; przyciski Undo/Redo w pasku narzędzi.
+- Store canvas: wielu subskrybentów zmian (`subscribeCanvasChanges`, ze stanami sprzed zmiany).
+
+**Eksport PNG (spec 18):** przycisk „Export” w nagłówku (także dla widzów) → cała tablica lub zaznaczenie,
+rozdzielczość 1×/2×/3×, przezroczyste tło; render poza ekranem tymi samymi komponentami co edytor (wszystkie elementy,
+nie tylko widoczne), obrazy ładowane przed renderem, limit 8192 px na bok (z informacją o zmniejszeniu).
+
+**Przegląd checklisty MVP (sekcja 36):**
+
+| Pozycja                                             | Stan | Gdzie / test                                                 |
+| --------------------------------------------------- | ---- | ------------------------------------------------------------ |
+| Rejestracja i uwierzytelnianie                      | ✔    | Faza 2; `auth.spec.ts`, `auth.int-spec.ts`                   |
+| Zarządzanie workspace'ami                           | ✔    | Faza 3; `workspaces-boards.spec.ts`                          |
+| Zarządzanie tablicami                               | ✔    | Faza 3                                                       |
+| Podstawowe uprawnienia tablic                       | ✔ *  | `BoardAccessPolicy` (REST + WS); * patrz uwaga               |
+| Nieskończony canvas, pan i zoom                     | ✔    | Faza 4; `canvas.spec.ts`                                     |
+| Karteczki, tekst, kształty                          | ✔    | Faza 4                                                       |
+| Przeciąganie, zmiana rozmiaru, usuwanie             | ✔    | Faza 4                                                       |
+| Persystencja elementów                              | ✔    | Faza 5; `canvas-persistence.spec.ts`, `canvas.int-spec.ts`   |
+| Współpraca w czasie rzeczywistym, kursory, obecność | ✔    | Faza 6; `collaboration.spec.ts`, `collaboration.int-spec.ts` |
+| Idempotencja operacji, wykrywanie konfliktów        | ✔    | Fazy 5–6; testy integracyjne i scenariusz 11 kroków          |
+| Ponowne łączenie                                    | ✔    | Faza 6                                                       |
+| Podstawowe undo/redo                                | ✔    | Faza 6b; `undo-export.spec.ts`, `undo-history.test.ts`       |
+| Eksport PNG                                         | ✔    | Faza 6b; `undo-export.spec.ts` (sygnatura i wymiary pliku)   |
+| Środowisko deweloperskie w Dockerze                 | ✔    | Faza 1; Compose dev + obrazy produkcyjne w CI                |
+
+\* **Uwaga (uprawnienia):** tablice widoczne dla workspace'u edytują właściciel tablicy oraz właściciele/admini
+workspace'u; zwykli członkowie mają podgląd, goście nic. Nadawanie roli EDITOR/COMMENTER na pojedynczej tablicy
+(`BoardPermission`, spec 12) jest w Fazie 8 — do tego czasu współpraca nad cudzą tablicą wymaga roli admina.
+
+**Definition of Done (sekcja 39):** reguły domenowe, autoryzacja, walidacja wejścia i obsługa błędów zaimplementowane
+dla wszystkich funkcji MVP; testy jednostkowe i integracyjne obecne; API (`API.md`, `WEBSOCKET_PROTOCOL.md`, Swagger)
+i dokumentacja zaktualizowane; migracje w repozytorium; TypeScript i ESLint przechodzą; Docker działa (dev i obrazy
+produkcyjne). Wyszukiwanie TODO/FIXME/„not implemented” w kodzie źródłowym: brak (poprawiony jeden nieaktualny
+komentarz w `canvas-sync.ts`).
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                           | Wynik                                                                              |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6)       | OK                                                                                 |
+| `pnpm test --force`                                                   | OK — API 176, web 97, canvas-engine 69, contracts 48, api-client 13, ui 5, utils 6 |
+| `pnpm test:integration`                                               | OK — 63                                                                            |
+| Playwright smoke                                                      | OK — 5                                                                             |
+| Playwright full-stack, dev (dwa przebiegi)                            | OK — 32/32 (nowe: undo/redo z przywróceniem, odmowa undo, eksport PNG)             |
+| Playwright full-stack, obrazy produkcyjne (`board-ci`, port 8080), ×2 | OK — 32/32, 60/60/60 FPS przy 512 elementach                                       |
+
+**Znalezione i naprawione w trakcie:** scalanie kroków historii łączyło utworzenie elementu z jego szybkim
+przesunięciem (undo usuwało element) → scalane są tylko edycje istniejących elementów.
+
+**Odstępstwa / odłożone:** eksport JSON (spec 18) — Faza 10; eksport wybranej ramki — z ramkami (Faza 7); historia
+undo nie przetrwa przeładowania strony (stos lokalny, zgodnie ze spec 15).
+
+**Następny krok:** decyzja — Faza 7 (zaawansowany edytor) albo wcześniej uprawnienia tablic z Fazy 8.

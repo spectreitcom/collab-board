@@ -97,4 +97,14 @@ describe('diffElement', () => {
     });
     expect(diffElement(locked, base)?.partial).toBe(false);
   });
+
+  it('restores elements deleted on the server instead of creating them again', () => {
+    const deleted = { ...base, version: 4, deletedAt: '2026-12-02T11:00:00.000Z' };
+    expect(diffElement(undefined, base, deleted)).toEqual({
+      operation: { type: 'RESTORE_ELEMENT', elementId: base.id, expectedVersion: 4, payload: {} },
+      partial: false,
+    });
+    // Further differences follow once the restore is committed.
+    expect(diffElement(undefined, { ...base, x: 5 }, deleted)?.partial).toBe(true);
+  });
 });

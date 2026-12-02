@@ -58,8 +58,8 @@ function newer(a: string, b: string): string {
 }
 
 /**
- * Persists local edits as board operations (spec 11 "Real-Time Operation Flow" steps 2–3, autosave over REST until
- * the WebSocket transport arrives in Phase 6).
+ * Persists local edits as board operations (spec 11 "Real-Time Operation Flow" steps 2–3): autosave through the
+ * given transport (WebSocket, REST while disconnected — see `connectBoardSession`).
  *
  * The editor reports changed element ids; after a quiet period the difference between the server-confirmed state and
  * the local state becomes one batch with a fresh operation id, sent one batch at a time. A batch that fails for
@@ -79,6 +79,8 @@ export class CanvasSync {
   private frozen: Readonly<Record<string, CanvasElement>> | null = null;
   /** Newer server states of elements that have unsent or in-flight local changes (applied once those settle). */
   private readonly stash = new Map<string, CanvasElement>();
+  /** Last server state of deleted elements, so undo/redo can restore them. */
+  private readonly tombstones = new Map<string, CanvasElement>();
 
   constructor(private readonly options: CanvasSyncOptions) {
     this.revision = options.revision;
@@ -210,7 +212,7 @@ export class CanvasSync {
     const batchIds: string[] = [];
     let bytes = 0;
     for (const id of ids) {
-      const diff = diffElement(this.confirmed.get(id), current[id]);
+      const diff = diffElement(this.confirmed.get(id), current[id], this.tombstones.get(id));
       if (!diff) {
         this.dirty.delete(id);
         continue;
@@ -281,9 +283,12 @@ export class CanvasSync {
     this.revision = newer(this.revision, result.revision);
     const live: CanvasElement[] = [];
     for (const element of result.elements) {
-      if (element.deletedAt) this.confirmed.delete(element.id);
-      else {
+      if (element.deletedAt) {
+        this.confirmed.delete(element.id);
+        this.tombstones.set(element.id, element);
+      } else {
         this.confirmed.set(element.id, element);
+        this.tombstones.delete(element.id);
         live.push(element);
       }
     }
@@ -304,9 +309,11 @@ export class CanvasSync {
       this.dirty.delete(elementId);
       if (element && !element.deletedAt) {
         this.confirmed.set(elementId, element);
+        this.tombstones.delete(elementId);
         live.push(element);
       } else {
         this.confirmed.delete(elementId);
+        if (element) this.tombstones.set(elementId, element);
         removed.push(elementId);
       }
     }
@@ -340,7 +347,10 @@ export class CanvasSync {
   }
 
   private isNewer(element: CanvasElement): boolean {
-    const known = this.stash.get(element.id) ?? this.confirmed.get(element.id);
+    const known =
+      this.stash.get(element.id) ??
+      this.confirmed.get(element.id) ??
+      this.tombstones.get(element.id);
     return !known || element.version > known.version;
   }
 
@@ -348,9 +358,11 @@ export class CanvasSync {
     this.stash.delete(element.id);
     if (element.deletedAt) {
       this.confirmed.delete(element.id);
+      this.tombstones.set(element.id, element);
       removed.push(element.id);
     } else {
       this.confirmed.set(element.id, element);
+      this.tombstones.delete(element.id);
       live.push(element);
     }
   }

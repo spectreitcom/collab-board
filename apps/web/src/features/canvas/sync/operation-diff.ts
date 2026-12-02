@@ -34,12 +34,29 @@ export interface ElementDiff {
   partial: boolean;
 }
 
-/** The operation turning `base` (server-confirmed, or undefined when new) into `current` (undefined when removed). */
+/**
+ * The operation turning `base` (server-confirmed, or undefined when new) into `current` (undefined when removed).
+ * `deleted` is the last known server state of an element that was deleted on the server: bringing it back (undo, redo)
+ * restores it instead of creating it again; differences from the restored state follow in the next batch.
+ */
 export function diffElement(
   base: CanvasElement | undefined,
   current: CanvasElement | undefined,
+  deleted?: CanvasElement,
 ): ElementDiff | null {
   if (!base && !current) return null;
+  if (!base && deleted) {
+    const restored = { ...deleted, deletedAt: null };
+    return {
+      operation: {
+        type: 'RESTORE_ELEMENT',
+        elementId: deleted.id,
+        expectedVersion: deleted.version,
+        payload: {},
+      },
+      partial: diffElement(restored, current) !== null,
+    };
+  }
   if (!base) {
     const element = toDraft(current!);
     return {

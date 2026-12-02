@@ -102,6 +102,10 @@ queries (`@nestjs/cqrs`, ADR-004). Reliable cross-module events use a transactio
   joins the board room over Socket.IO, submits batches over the socket (REST while disconnected), applies other users'
   committed batches in revision order (`RevisionStream`, journal replay, snapshot fallback), and shows presence (avatars,
   connection state), remote cursors and selections (Konva collaboration layer).
+- Undo/redo (Phase 6b, `features/canvas/history`): per-editor stack of element states before/after each local change;
+  undo/redo apply them as a new local change (synced as ordinary operations, deletions undone with `RESTORE_ELEMENT`)
+  and are refused when another user changed the elements since. PNG export (`features/canvas/export`) renders the
+  board or the selection off screen (every element, not only the visible ones) with Konva.
 - Media on the canvas (Phase 4b): images are uploaded with presigned POSTs to MinIO and served through `/storage/`
   presigned URLs on the same origin (ADR-013); link cards get server-side previews; supported videos (YouTube, Vimeo,
   Loom) play in a sandboxed iframe overlay; pen, highlighter, eraser and connectors are canvas elements.

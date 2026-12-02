@@ -11,13 +11,17 @@ import {
   type LucideIcon,
   MousePointer2,
   PenLine,
+  Redo2,
   Spline,
   Square,
   StickyNote,
   Triangle,
   Type,
+  Undo2,
 } from 'lucide-react';
 import { Fragment, type PointerEvent, useRef, useState } from 'react';
+
+import { redo, undo, useHistoryStore } from '../../history/history-store';
 
 import { setTool } from '../../model/editor-commands';
 import { insertImages } from '../../services/media';
@@ -134,8 +138,44 @@ export function ToolBar() {
             }}
           />
           <LinkDialog open={linkOpen} onOpenChange={setLinkOpen} />
+          <hr className="mx-1 border-border" />
+          <HistoryButtons />
         </>
       ) : null}
     </div>
+  );
+}
+
+function HistoryButtons() {
+  const canUndo = useHistoryStore((s) => s.canUndo);
+  const canRedo = useHistoryStore((s) => s.canRedo);
+  const disabled = 'disabled:pointer-events-none disabled:opacity-40';
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Undo"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        title="Undo (Ctrl/⌘ + Z)"
+        disabled={!canUndo}
+        onPointerDown={keepFocus}
+        onClick={() => undo()}
+        className={cn(buttonClass, disabled)}
+      >
+        <Undo2 className="size-4" aria-hidden />
+      </button>
+      <button
+        type="button"
+        aria-label="Redo"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z"
+        title="Redo (Ctrl/⌘ + Shift + Z)"
+        disabled={!canRedo}
+        onPointerDown={keepFocus}
+        onClick={() => redo()}
+        className={cn(buttonClass, disabled)}
+      >
+        <Redo2 className="size-4" aria-hidden />
+      </button>
+    </>
   );
 }

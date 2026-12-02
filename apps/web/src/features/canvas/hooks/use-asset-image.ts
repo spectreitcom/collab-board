@@ -49,3 +49,25 @@ export function useAssetImage(
   if (entry.status === 'ready') return entry;
   return { status: entry.status, image: null };
 }
+
+/** Resolves once these assets finished loading (or failed), e.g. before rendering an export. */
+export async function preloadAssetImages(assetIds: Iterable<string>): Promise<void> {
+  await Promise.all(
+    [...new Set(assetIds)].map(
+      (assetId) =>
+        new Promise<void>((resolve) => {
+          const entry = load(assetId);
+          if (entry.status !== 'loading') {
+            resolve();
+            return;
+          }
+          const unsubscribe = subscribe(() => {
+            if (cache.get(assetId)?.status !== 'loading') {
+              unsubscribe();
+              resolve();
+            }
+          });
+        }),
+    ),
+  );
+}

@@ -8,6 +8,8 @@ export type ShortcutAction =
   | { type: 'cancel' }
   | { type: 'selectAll' }
   | { type: 'duplicate' }
+  | { type: 'undo' }
+  | { type: 'redo' }
   | { type: 'nudge'; dx: number; dy: number }
   | { type: 'reorder'; action: ReorderAction }
   | { type: 'zoomIn' }
@@ -54,6 +56,8 @@ export function resolveShortcut(input: KeyInput): ShortcutAction | null {
   const key = input.key.toLowerCase();
 
   if (mod && !input.altKey) {
+    if (key === 'z') return { type: input.shiftKey ? 'redo' : 'undo' };
+    if (key === 'y' && !input.shiftKey) return { type: 'redo' };
     if (key === 'a' && !input.shiftKey) return { type: 'selectAll' };
     if (key === 'd' && !input.shiftKey) return { type: 'duplicate' };
     if (input.code === 'BracketRight')

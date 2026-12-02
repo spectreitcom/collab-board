@@ -10,6 +10,7 @@ import {
   setTool,
   zoomToContent,
 } from '../model/editor-commands';
+import { redo, undo } from '../history/history-store';
 import { useToolStore, useViewportStore } from '../stores';
 import { isControlTarget, isTypingTarget, resolveShortcut, type ShortcutAction } from './shortcuts';
 
@@ -26,6 +27,12 @@ function run(action: ShortcutAction): void {
       return selectAll();
     case 'duplicate':
       return duplicateSelection();
+    case 'undo':
+      undo();
+      return;
+    case 'redo':
+      redo();
+      return;
     case 'nudge':
       return nudgeSelection(action.dx, action.dy);
     case 'reorder':

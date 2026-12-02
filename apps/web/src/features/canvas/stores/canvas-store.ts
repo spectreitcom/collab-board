@@ -45,22 +45,32 @@ interface CanvasState {
   applyAuthoritative: (elements: readonly CanvasElement[], removedIds: readonly string[]) => void;
   /** Takes over server-assigned metadata (version, authors, timestamps) of committed elements. */
   acknowledge: (elements: readonly CanvasElement[]) => void;
+  /** Puts elements back into given states (null = absent) as a local change — used by undo and redo. */
+  restoreStates: (states: ReadonlyMap<string, CanvasElement | null>) => void;
   reset: () => void;
 }
 
-type ChangeListener = (ids: readonly string[]) => void;
-let changeListener: ChangeListener | null = null;
+/** Locally changed elements and their states before the change (absent = did not exist). */
+export interface CanvasChange {
+  ids: readonly string[];
+  previous: Readonly<Record<string, CanvasElement>>;
+}
+type ChangeListener = (change: CanvasChange) => void;
+const changeListeners = new Set<ChangeListener>();
 
 /**
- * Local edits (add, update, remove, reorder) are reported to the listener — the canvas sync turns them into board
- * operations. Connector geometry that only follows other elements is derived, not reported.
+ * Local edits (add, update, remove, reorder, history) are reported to subscribers — the canvas sync turns them into
+ * board operations, the undo history records them. Connector geometry that only follows other elements is derived,
+ * not reported; nor is server state applied with `applyAuthoritative`.
  */
-export function setCanvasChangeListener(listener: ChangeListener | null): void {
-  changeListener = listener;
+export function subscribeCanvasChanges(listener: ChangeListener): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
 }
 
-function changed(ids: readonly string[]): void {
-  if (ids.length > 0) changeListener?.(ids);
+function changed(ids: readonly string[], previous: Readonly<Record<string, CanvasElement>>): void {
+  if (ids.length === 0) return;
+  for (const listener of changeListeners) listener({ ids, previous });
 }
 
 function orderOf(elements: Record<string, CanvasElement>): string[] {
@@ -98,7 +108,7 @@ function syncConnectors(
  * persists them as board operations (versions are assigned by the server).
  */
 export const useCanvasStore = create<CanvasState>()(
-  immer((set) => ({
+  immer((set, get) => ({
     session: null,
     elements: {},
     order: [],
@@ -118,15 +128,20 @@ export const useCanvasStore = create<CanvasState>()(
       }),
 
     add: (elements) => {
+      const previous = get().elements;
       set((state) => {
         for (const element of elements) state.elements[element.id] = element;
         syncConnectors(state.elements, new Set(elements.map((e) => e.id)));
         state.order = orderOf(state.elements);
       });
-      changed(elements.map((e) => e.id));
+      changed(
+        elements.map((e) => e.id),
+        previous,
+      );
     },
 
     update: (patches) => {
+      const previous = get().elements;
       const updated: string[] = [];
       set((state) => {
         const now = new Date().toISOString();
@@ -171,11 +186,12 @@ export const useCanvasStore = create<CanvasState>()(
         }
         syncConnectors(state.elements, new Set(Object.keys(patches)));
       });
-      changed(updated);
+      changed(updated, previous);
     },
 
     /** Deleting an element also deletes its connectors (explicit cascade policy, spec 10.13). */
     remove: (ids) => {
+      const previous = get().elements;
       const removed = new Set<string>();
       set((state) => {
         for (const id of ids) if (state.elements[id]) removed.add(id);
@@ -186,10 +202,11 @@ export const useCanvasStore = create<CanvasState>()(
         for (const id of removed) delete state.elements[id];
         state.order = orderOf(state.elements);
       });
-      changed([...removed]);
+      changed([...removed], previous);
     },
 
     setOrderKeys: (changes) => {
+      const previous = get().elements;
       const reordered: string[] = [];
       set((state) => {
         for (const [id, orderKey] of changes) {
@@ -200,7 +217,7 @@ export const useCanvasStore = create<CanvasState>()(
         }
         state.order = orderOf(state.elements);
       });
-      changed(reordered);
+      changed(reordered, previous);
     },
 
     applyAuthoritative: (elements, removedIds) =>
@@ -216,6 +233,19 @@ export const useCanvasStore = create<CanvasState>()(
         syncConnectors(state.elements, new Set([...removedIds, ...elements.map((e) => e.id)]));
         state.order = orderOf(state.elements);
       }),
+
+    restoreStates: (states) => {
+      const previous = get().elements;
+      set((state) => {
+        for (const [id, element] of states) {
+          if (element) state.elements[id] = element;
+          else delete state.elements[id];
+        }
+        syncConnectors(state.elements, new Set(states.keys()));
+        state.order = orderOf(state.elements);
+      });
+      changed([...states.keys()], previous);
+    },
 
     acknowledge: (elements) =>
       set((state) => {

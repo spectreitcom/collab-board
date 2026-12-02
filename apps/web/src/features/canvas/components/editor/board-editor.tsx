@@ -14,6 +14,7 @@ import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
 import { onMediaDragOver, onMediaDrop, usePasteMedia } from '../../hooks/use-media-input';
 import { rememberPointer } from '../../services/media';
 import { resetEditorStores, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
+import { connectHistory } from '../../history/history-store';
 import { TOOLS } from '../../tools';
 import { PropertiesPanel } from '../properties-panel/properties-panel';
 import { ToolBar } from '../toolbar/tool-bar';
@@ -21,6 +22,8 @@ import { ZoomControls } from '../toolbar/zoom-controls';
 import { BoardStage } from './board-stage';
 import { ElementList } from './element-list';
 import { EmbedOverlay } from './embed-overlay';
+import { ExportDialog } from './export-dialog';
+import { HistoryNotice } from './history-notice';
 import { MediaStatus } from './media-status';
 import { SaveStatus } from './save-status';
 import { TextEditorOverlay } from './text-editor-overlay';
@@ -58,7 +61,9 @@ export function BoardEditor({
         refreshBoard();
       },
     });
+    const stopHistory = connectHistory();
     return () => {
+      stopHistory();
       // Sends pending changes from the current model before the stores are cleared.
       disconnect();
       resetEditorStores();
@@ -96,6 +101,7 @@ export function BoardEditor({
         <div className="absolute right-3 bottom-3">
           <ZoomControls />
         </div>
+        <HistoryNotice />
         <div className="absolute bottom-3 left-3">
           <MediaStatus />
         </div>
@@ -126,6 +132,7 @@ function EditorHeader({ board, userId }: { board: Board; userId: string }) {
       )}
       <div className="ml-auto flex items-center gap-1">
         <PresenceBar selfUserId={userId} />
+        <ExportDialog boardName={board.name} />
         <FavoriteButton board={board} />
         <Link
           to="/boards/$boardId/settings"

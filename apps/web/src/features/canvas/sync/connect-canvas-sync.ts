@@ -1,6 +1,6 @@
 import type { CanvasSnapshot } from '@board/contracts';
 
-import { setCanvasChangeListener, useCanvasStore, useSelectionStore } from '../stores';
+import { subscribeCanvasChanges, useCanvasStore, useSelectionStore } from '../stores';
 import { useSyncStore } from '../stores/sync-store';
 import { CanvasSync, type CanvasSyncOptions } from './canvas-sync';
 
@@ -41,7 +41,7 @@ export function connectCanvasSync(
     onStatus: (next, message) => useSyncStore.getState().setStatus(next, message),
     onRevision: (revision) => useSyncStore.getState().setRevision(revision),
   });
-  setCanvasChangeListener((ids) => sync.markChanged(ids));
+  const unsubscribe = subscribeCanvasChanges(({ ids }) => sync.markChanged(ids));
 
   const beforeUnload = (event: BeforeUnloadEvent) => {
     if (!sync.unsaved) return;
@@ -59,7 +59,7 @@ export function connectCanvasSync(
     disconnect: () => {
       window.removeEventListener('beforeunload', beforeUnload);
       document.removeEventListener('visibilitychange', onHidden);
-      setCanvasChangeListener(null);
+      unsubscribe();
       void sync.dispose();
     },
   };

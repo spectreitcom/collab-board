@@ -7,7 +7,8 @@ import { useViewportStore } from './viewport-store';
 export {
   type EditorSession,
   type ElementPatch,
-  setCanvasChangeListener,
+  type CanvasChange,
+  subscribeCanvasChanges,
   useCanvasStore,
 } from './canvas-store';
 export { type MediaTask, useMediaStore } from './media-store';
