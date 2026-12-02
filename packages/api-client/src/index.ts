@@ -11,8 +11,11 @@ export {
   createAuthApi,
   createBoardsApi,
   createCanvasApi,
+  createMindMapsApi,
   createUsersApi,
   createWorkspacesApi,
+  type MindMapsApi,
+  mindMapConflictsOf,
   type UsersApi,
   type WorkspacesApi,
 } from './endpoints.js';

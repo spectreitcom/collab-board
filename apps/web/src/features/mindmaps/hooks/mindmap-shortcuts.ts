@@ -1,0 +1,165 @@
+import type { NavigationDirection } from '@board/mindmap-engine';
+
+import type { KeyInput } from '~/features/canvas/hooks/shortcuts';
+
+/** Keyboard actions of the mind map editor (spec "Keyboard", XMind-like). */
+export type MindMapAction =
+  | { type: 'addChild' }
+  | { type: 'addSibling'; where: 'after' | 'before' }
+  | { type: 'insertParent' }
+  /** `text` replaces the title (a printable key); undefined keeps it (F2, Space, dead keys, IME input). */
+  | { type: 'startEdit'; text: string | undefined }
+  | { type: 'commitEdit' }
+  | { type: 'cancelEdit' }
+  | { type: 'commitAndAddChild' }
+  | { type: 'navigate'; direction: NavigationDirection }
+  | { type: 'moveAmongSiblings'; dir: -1 | 1 }
+  | { type: 'indent' }
+  | { type: 'outdent' }
+  | { type: 'toggleCollapse' }
+  | { type: 'expandAll' }
+  | { type: 'delete' }
+  | { type: 'deleteKeepChildren' }
+  | { type: 'undo' }
+  | { type: 'redo' }
+  | { type: 'toggleView' }
+  | { type: 'selectRoot' };
+
+export interface MindMapKeyInput extends KeyInput {
+  /** A topic title is being edited (the keys go to its textarea). */
+  editing: boolean;
+  /** `KeyboardEvent.isComposing`: an IME composition is in progress. */
+  isComposing: boolean;
+  /** `Mod` is ⌘ on macOS and Ctrl elsewhere. */
+  isMac: boolean;
+}
+
+const ARROWS: Record<string, NavigationDirection> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+};
+
+/** Keys that start editing without a character: the text arrives through the textarea (dead keys, IME). */
+const COMPOSING_KEYS = new Set(['Dead', 'Process']);
+
+function resolveWhileEditing(input: MindMapKeyInput): MindMapAction | null {
+  // The textarea handles everything else: text, caret movement, its own undo, Shift + Enter line breaks.
+  if (input.isComposing || input.ctrlKey || input.metaKey || input.altKey) return null;
+  if (input.key === 'Escape') return { type: 'cancelEdit' };
+  if (input.key === 'Enter' && !input.shiftKey) return { type: 'commitEdit' };
+  if (input.key === 'Tab' && !input.shiftKey) return { type: 'commitAndAddChild' };
+  return null;
+}
+
+function resolveMod(input: MindMapKeyInput): MindMapAction | null {
+  const key = input.key.toLowerCase();
+  // Option changes the reported character on macOS (Option + / is ÷), so the slash is also matched by its key code
+  // (not with Shift: that is `?` on US layouts, while layouts with a shifted slash report `key: '/'`).
+  const slash = input.key === '/' || (input.code === 'Slash' && !input.shiftKey);
+  if (input.altKey) return slash ? { type: 'expandAll' } : null;
+  if (key === 'z') return { type: input.shiftKey ? 'redo' : 'undo' };
+  if (key === 'y' && !input.shiftKey) return { type: 'redo' };
+  if (input.key === 'Enter' && !input.shiftKey) return { type: 'insertParent' };
+  if (slash) return { type: 'toggleCollapse' };
+  if (input.shiftKey && key === 'o') return { type: 'toggleView' };
+  if (input.shiftKey && input.key === 'Backspace') return { type: 'deleteKeepChildren' };
+  return null; // copy, paste, find… stay with the browser
+}
+
+/**
+ * Maps a key press in the mind map editor to an action (pure: the platform comes in as `isMac`). A printable key is a
+ * one-character `key`; Ctrl + Alt with a printable key is AltGr on Windows and Option + key on macOS types a
+ * character, so both start editing with that character rather than acting as shortcuts.
+ */
+export function resolveMindMapShortcut(input: MindMapKeyInput): MindMapAction | null {
+  if (input.editing) return resolveWhileEditing(input);
+
+  const mod = input.isMac ? input.metaKey : input.ctrlKey;
+  const printable = input.key.length === 1;
+  const altGr = !input.isMac && input.ctrlKey && input.altKey && printable && input.key !== '/';
+  if (input.isComposing || COMPOSING_KEYS.has(input.key))
+    return { type: 'startEdit', text: undefined };
+  if (mod && !altGr) return resolveMod(input);
+  // Ctrl on macOS and the Windows / Super key elsewhere are not editor modifiers.
+  if (!altGr && (input.isMac ? input.ctrlKey : input.metaKey)) return null;
+
+  const arrow = ARROWS[input.key];
+  if (arrow) {
+    if (input.shiftKey) return null;
+    if (!input.altKey) return { type: 'navigate', direction: arrow };
+    if (arrow === 'up' || arrow === 'down')
+      return { type: 'moveAmongSiblings', dir: arrow === 'up' ? -1 : 1 };
+    return { type: arrow === 'right' ? 'indent' : 'outdent' };
+  }
+  if (input.key === ' ' || input.key === 'F2') return { type: 'startEdit', text: undefined };
+  if (printable) return { type: 'startEdit', text: input.key };
+  if (input.altKey) return null;
+
+  switch (input.key) {
+    case 'Tab':
+      return input.shiftKey ? null : { type: 'addChild' };
+    case 'Enter':
+      return { type: 'addSibling', where: input.shiftKey ? 'before' : 'after' };
+    case 'Delete':
+    case 'Backspace':
+      return input.shiftKey ? null : { type: 'delete' };
+    case 'Home':
+      return { type: 'selectRoot' };
+    default:
+      return null;
+  }
+}
+
+/**
+ * Keyboard shortcuts for the help dialog (`?` button), in the canvas dialog's format. `Mod` is ⌘ on macOS and Ctrl
+ * elsewhere. `?` itself types a character here (printable keys start editing), so the dialog opens from its button.
+ */
+export const MINDMAP_SHORTCUT_SECTIONS: {
+  title: string;
+  items: [keys: string, action: string][];
+}[] = [
+  {
+    title: 'Topics',
+    items: [
+      ['Tab', 'Add a child topic'],
+      ['Enter', 'Add a sibling below (on the central topic: a child)'],
+      ['Shift + Enter', 'Add a sibling above'],
+      ['Mod + Enter', 'Insert a parent topic'],
+      ['Delete / Backspace', 'Delete the topic and its subtopics'],
+      ['Mod + Shift + Backspace', 'Delete the topic only, keeping its subtopics'],
+    ],
+  },
+  {
+    title: 'Editing',
+    items: [
+      ['Any character', 'Start typing a new title'],
+      ['F2 / Space', 'Edit the title'],
+      ['Enter', 'Finish editing'],
+      ['Shift + Enter', 'New line (while editing)'],
+      ['Escape', 'Cancel editing'],
+      ['Tab', 'Finish editing and add a child topic'],
+    ],
+  },
+  {
+    title: 'Move',
+    items: [
+      ['Arrow keys', 'Select the topic in that direction'],
+      ['Home', 'Select the central topic'],
+      ['Alt + ↑ / ↓', 'Move the topic up / down among its siblings'],
+      ['Alt + →', 'Indent: make it a child of the previous sibling'],
+      ['Alt + ←', 'Outdent: make it a sibling of its parent'],
+    ],
+  },
+  {
+    title: 'View and history',
+    items: [
+      ['Mod + /', 'Fold / unfold the branch'],
+      ['Mod + Alt + /', 'Unfold everything'],
+      ['Mod + Shift + O', 'Switch between map and outline'],
+      ['Mod + Z', 'Undo'],
+      ['Mod + Shift + Z', 'Redo'],
+    ],
+  },
+];

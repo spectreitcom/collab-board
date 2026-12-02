@@ -1,0 +1,352 @@
+import {
+  type MindMapLayout,
+  type MindMapSettings,
+  type MindMapSnapshot,
+  type MindMapTopic,
+  TOPIC_TITLE_MAX_LENGTH,
+} from '@board/contracts';
+import type { TreeEdit } from '@board/mindmap-engine';
+import { enableMapSet } from 'immer';
+import { create } from 'zustand';
+import { immer } from 'zustand/middleware/immer';
+
+// `collapsed` is a Set inside the immer-managed state.
+enableMapSet();
+
+export interface MindMapSession {
+  boardId: string;
+  userId: string;
+  /** From the board's effective permissions (the API stays the authority). */
+  canEdit: boolean;
+}
+
+export interface MindMapSelection {
+  selection: readonly string[];
+  /** The topic keyboard actions apply to (the last one clicked or created); null when nothing is selected. */
+  primary: string | null;
+}
+
+export type MindMapView = 'map' | 'outline';
+
+interface MindMapState {
+  session: MindMapSession | null;
+  /** Live topics by id (the root has `id === boardId`) — the client-side editor model. */
+  topics: Record<string, MindMapTopic>;
+  settings: MindMapSettings | null;
+  selection: string[];
+  primary: string | null;
+  /** The topic whose title is being edited; `initialText` replaces the title (a printable key started editing). */
+  editing: { id: string; initialText?: string } | null;
+  /** The user's folded topics (view state: never reported as a change, never undone). */
+  collapsed: Set<string>;
+  view: MindMapView;
+
+  start: (session: MindMapSession, snapshot: MindMapSnapshot, collapsed: Iterable<string>) => void;
+  /** Applies a structure edit of `@board/mindmap-engine` (removed topics take their subtrees), then selects. */
+  applyEdit: (edit: TreeEdit) => void;
+  rename: (id: string, title: string) => void;
+  select: (ids: readonly string[], primary: string | null) => void;
+  startEditing: (id: string, initialText?: string) => void;
+  stopEditing: () => void;
+  toggleCollapsed: (id: string) => void;
+  expandAll: () => void;
+  setLayout: (layout: MindMapLayout) => void;
+  setView: (view: MindMapView) => void;
+  /**
+   * Applies server state that replaces the local one (commits, conflicts, remote changes): upserts `topics`, drops
+   * soft-deleted ones, takes over `settings`. Not reported as a local change.
+   */
+  applyAuthoritative: (topics: readonly MindMapTopic[], settings?: MindMapSettings | null) => void;
+  /**
+   * Puts topics back into given states (null = absent) as a local change — used by undo and redo, which also restore
+   * the settings and the selection of the step.
+   */
+  restoreStates: (
+    states: ReadonlyMap<string, MindMapTopic | null>,
+    options?: { settings?: MindMapSettings; selection?: MindMapSelection },
+  ) => void;
+  reset: () => void;
+}
+
+/** Locally changed topics with their states before the change (absent = did not exist). */
+export interface MindMapChange {
+  ids: readonly string[];
+  previous: Readonly<Record<string, MindMapTopic>>;
+  /** Settings before the change, when they changed (layout). */
+  settingsPrevious?: MindMapSettings;
+  /** Selection before the change (undo restores it). */
+  selectionPrevious: MindMapSelection;
+}
+type ChangeListener = (change: MindMapChange) => void;
+const changeListeners = new Set<ChangeListener>();
+
+/**
+ * Local edits (structure edits, renames, layout, history) are reported to subscribers — the mind map sync turns them
+ * into operations, the undo history records them. Folding, selection and server state are not reported.
+ */
+export function subscribeMindMapChanges(listener: ChangeListener): () => void {
+  changeListeners.add(listener);
+  return () => changeListeners.delete(listener);
+}
+
+function changed(change: MindMapChange): void {
+  if (change.ids.length === 0 && !change.settingsPrevious) return;
+  for (const listener of changeListeners) listener(change);
+}
+
+/** `ids` and all their descendants among `topics`. */
+function withDescendants(
+  topics: Readonly<Record<string, MindMapTopic>>,
+  ids: Iterable<string>,
+): Set<string> {
+  const children = new Map<string, string[]>();
+  for (const topic of Object.values(topics)) {
+    if (topic.parentId === null) continue;
+    const list = children.get(topic.parentId);
+    if (list) list.push(topic.id);
+    else children.set(topic.parentId, [topic.id]);
+  }
+  const result = new Set<string>();
+  const stack = [...ids];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (result.has(id) || !topics[id]) continue;
+    result.add(id);
+    stack.push(...(children.get(id) ?? []));
+  }
+  return result;
+}
+
+/** Whether `ancestorId` is a proper ancestor of `id`. */
+function hasAncestor(
+  topics: Readonly<Record<string, MindMapTopic>>,
+  id: string,
+  ancestorId: string,
+): boolean {
+  const seen = new Set<string>();
+  for (let current = topics[id]?.parentId ?? null; current !== null;) {
+    if (current === ancestorId) return true;
+    if (seen.has(current)) return false;
+    seen.add(current);
+    current = topics[current]?.parentId ?? null;
+  }
+  return false;
+}
+
+type Draft = Pick<MindMapState, 'topics' | 'selection' | 'primary' | 'editing' | 'session'>;
+
+/** Keeps selection and editing on existing topics; an emptied selection falls back to the root. */
+function repairSelection(state: Draft): void {
+  const selection = state.selection.filter((id) => state.topics[id]);
+  const root = state.session?.boardId;
+  state.selection = selection.length > 0 || !root || !state.topics[root] ? selection : [root];
+  if (state.primary === null || !state.selection.includes(state.primary)) {
+    state.primary = state.selection.at(-1) ?? null;
+  }
+  if (state.editing && !state.topics[state.editing.id]) state.editing = null;
+}
+
+/**
+ * Local mind map model (spec "Saving model in the editor"): loaded from the snapshot; local changes apply instantly and
+ * are reported to the mind map sync, which persists them as operation batches (versions are assigned by the server).
+ */
+export const useMindMapStore = create<MindMapState>()(
+  immer((set, get) => {
+    const selectionOf = (): MindMapSelection => ({
+      selection: get().selection,
+      primary: get().primary,
+    });
+
+    return {
+      session: null,
+      topics: {},
+      settings: null,
+      selection: [],
+      primary: null,
+      editing: null,
+      collapsed: new Set<string>(),
+      view: 'map',
+
+      start: (session, snapshot, collapsed) =>
+        set((state) => {
+          state.session = session;
+          state.topics = Object.fromEntries(snapshot.topics.map((t) => [t.id, t]));
+          state.settings = snapshot.settings;
+          state.selection = state.topics[session.boardId] ? [session.boardId] : [];
+          state.primary = state.selection[0] ?? null;
+          state.editing = null;
+          state.collapsed = new Set(collapsed);
+          state.view = 'map';
+        }),
+
+      applyEdit: (edit) => {
+        const previous = get().topics;
+        const selectionPrevious = selectionOf();
+        const touched: string[] = [];
+        set((state) => {
+          const now = new Date().toISOString();
+          const userId = state.session?.userId ?? '';
+          const boardId = state.session?.boardId ?? '';
+          for (const add of edit.add ?? []) {
+            state.topics[add.id] = {
+              id: add.id,
+              boardId,
+              parentId: add.parentId,
+              orderKey: add.orderKey,
+              side: add.side,
+              title: add.title,
+              version: 1,
+              createdBy: userId,
+              updatedBy: userId,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            };
+            touched.push(add.id);
+          }
+          for (const move of edit.move ?? []) {
+            const topic = state.topics[move.id];
+            if (!topic) continue;
+            topic.parentId = move.parentId;
+            topic.orderKey = move.orderKey;
+            topic.side = move.side;
+            topic.updatedAt = now;
+            topic.updatedBy = userId;
+            touched.push(move.id);
+          }
+          // Topics moved out of a removed topic (remove keeping children) survive: `move` is applied first.
+          for (const id of withDescendants(state.topics, edit.remove ?? [])) {
+            delete state.topics[id];
+            touched.push(id);
+          }
+          if (state.topics[edit.select]) {
+            state.selection = [edit.select];
+            state.primary = edit.select;
+          }
+          state.editing = edit.edit && state.topics[edit.select] ? { id: edit.select } : null;
+          repairSelection(state);
+        });
+        changed({ ids: [...new Set(touched)], previous, selectionPrevious });
+      },
+
+      rename: (id, title) => {
+        const previous = get().topics;
+        const current = previous[id];
+        const next = title.slice(0, TOPIC_TITLE_MAX_LENGTH);
+        if (!current || current.title === next) return;
+        const selectionPrevious = selectionOf();
+        set((state) => {
+          const topic = state.topics[id]!;
+          topic.title = next;
+          topic.updatedAt = new Date().toISOString();
+          if (state.session) topic.updatedBy = state.session.userId;
+        });
+        changed({ ids: [id], previous, selectionPrevious });
+      },
+
+      select: (ids, primary) =>
+        set((state) => {
+          state.selection = [...new Set(ids)].filter((id) => state.topics[id]);
+          state.primary = primary !== null && state.selection.includes(primary) ? primary : null;
+          if (state.primary === null) state.primary = state.selection.at(-1) ?? null;
+        }),
+
+      startEditing: (id, initialText) =>
+        set((state) => {
+          if (!state.topics[id]) return;
+          state.selection = [id];
+          state.primary = id;
+          state.editing = initialText === undefined ? { id } : { id, initialText };
+        }),
+
+      stopEditing: () =>
+        set((state) => {
+          state.editing = null;
+        }),
+
+      toggleCollapsed: (id) =>
+        set((state) => {
+          if (state.collapsed.has(id)) {
+            state.collapsed.delete(id);
+            return;
+          }
+          state.collapsed.add(id);
+          // Selected topics that disappear in the fold hand the selection to the folded topic.
+          const hidden = state.selection.filter((s) => hasAncestor(state.topics, s, id));
+          if (hidden.length === 0) return;
+          state.selection = [
+            ...new Set([...state.selection.filter((s) => !hidden.includes(s)), id]),
+          ];
+          if (state.primary !== null && hidden.includes(state.primary)) state.primary = id;
+          if (state.editing && hidden.includes(state.editing.id)) state.editing = null;
+        }),
+
+      expandAll: () =>
+        set((state) => {
+          state.collapsed.clear();
+        }),
+
+      setLayout: (layout) => {
+        const settingsPrevious = get().settings;
+        if (!settingsPrevious || settingsPrevious.layout === layout) return;
+        const selectionPrevious = selectionOf();
+        set((state) => {
+          state.settings!.layout = layout;
+        });
+        changed({ ids: [], previous: get().topics, settingsPrevious, selectionPrevious });
+      },
+
+      setView: (view) =>
+        set((state) => {
+          state.view = view;
+        }),
+
+      applyAuthoritative: (topics, settings) =>
+        set((state) => {
+          for (const topic of topics) {
+            if (topic.deletedAt === null) state.topics[topic.id] = topic;
+            else delete state.topics[topic.id];
+          }
+          if (settings) state.settings = settings;
+          repairSelection(state);
+        }),
+
+      restoreStates: (states, options = {}) => {
+        const previous = get().topics;
+        const settingsPrevious = get().settings;
+        const selectionPrevious = selectionOf();
+        set((state) => {
+          for (const [id, topic] of states) {
+            if (topic) state.topics[id] = topic;
+            else delete state.topics[id];
+          }
+          if (options.settings) state.settings = options.settings;
+          if (options.selection) {
+            state.selection = [...options.selection.selection];
+            state.primary = options.selection.primary;
+          }
+          state.editing = null;
+          repairSelection(state);
+        });
+        changed({
+          ids: [...states.keys()],
+          previous,
+          ...(options.settings && settingsPrevious ? { settingsPrevious } : {}),
+          selectionPrevious,
+        });
+      },
+
+      reset: () =>
+        set((state) => {
+          state.session = null;
+          state.topics = {};
+          state.settings = null;
+          state.selection = [];
+          state.primary = null;
+          state.editing = null;
+          state.collapsed = new Set();
+          state.view = 'map';
+        }),
+    };
+  }),
+);

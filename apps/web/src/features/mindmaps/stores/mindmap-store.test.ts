@@ -1,0 +1,138 @@
+import { addChild, removeTopicKeepChildren, removeTopics } from '@board/mindmap-engine';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { BOARD, ids, SESSION, snapshot, topic, treeOf } from '../test-fixtures';
+import { type MindMapChange, subscribeMindMapChanges, useMindMapStore } from './mindmap-store';
+
+const store = () => useMindMapStore.getState();
+
+let changes: MindMapChange[];
+let unsubscribe: () => void;
+
+beforeEach(() => {
+  store().start(
+    SESSION,
+    snapshot([
+      topic('a', BOARD, 'a0', { side: 'RIGHT' }),
+      topic('a1', 'a', 'a0'),
+      topic('a2', 'a1', 'a0'),
+      topic('b', BOARD, 'a1', { side: 'LEFT' }),
+    ]),
+    ['b'],
+  );
+  changes = [];
+  unsubscribe = subscribeMindMapChanges((change) => changes.push(change));
+});
+afterEach(() => unsubscribe());
+
+describe('useMindMapStore', () => {
+  it('starts with the root selected and the given topics collapsed', () => {
+    expect(store().selection).toEqual([BOARD]);
+    expect(store().primary).toBe(BOARD);
+    expect(store().collapsed).toEqual(new Set(['b']));
+    expect(store().settings?.layout).toBe('MAP');
+    expect(store().view).toBe('map');
+  });
+
+  it('applies an added topic, selects it and starts editing', () => {
+    const edit = addChild(treeOf(store().topics), 'a', ids('new'));
+    store().applyEdit(edit);
+
+    expect(store().topics.new).toMatchObject({
+      parentId: 'a',
+      boardId: BOARD,
+      title: '',
+      createdBy: SESSION.userId,
+    });
+    expect(store().selection).toEqual(['new']);
+    expect(store().primary).toBe('new');
+    expect(store().editing).toEqual({ id: 'new' });
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.ids).toEqual(['new']);
+    // `previous` is the state before: the new topic did not exist.
+    expect(changes[0]!.previous.new).toBeUndefined();
+    expect(changes[0]!.previous.a?.title).toBe('a');
+    expect(changes[0]!.selectionPrevious).toEqual({ selection: [BOARD], primary: BOARD });
+  });
+
+  it('removes descendants too and reports the previous state of each', () => {
+    const before = store().topics;
+    store().applyEdit(removeTopics(treeOf(before), ['a']));
+
+    expect(Object.keys(store().topics).sort()).toEqual([BOARD, 'b'].sort());
+    expect(store().selection).toEqual(['b']);
+    expect(store().editing).toBeNull();
+    const [change] = changes;
+    expect([...change!.ids].sort()).toEqual(['a', 'a1', 'a2']);
+    for (const id of ['a', 'a1', 'a2']) expect(change!.previous[id]).toBe(before[id]);
+  });
+
+  it('moves children and removes the topic when keeping children', () => {
+    store().applyEdit(removeTopicKeepChildren(treeOf(store().topics), 'a1'));
+
+    expect(store().topics.a1).toBeUndefined();
+    expect(store().topics.a2?.parentId).toBe('a');
+    expect([...changes[0]!.ids].sort()).toEqual(['a1', 'a2']);
+  });
+
+  it('renames a topic once per change', () => {
+    store().rename('a', 'Renamed');
+    store().rename('a', 'Renamed');
+
+    expect(store().topics.a?.title).toBe('Renamed');
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.previous.a?.title).toBe('a');
+  });
+
+  it('reports layout changes with the previous settings', () => {
+    store().setLayout('ORG_DOWN');
+
+    expect(store().settings?.layout).toBe('ORG_DOWN');
+    expect(changes).toEqual([
+      expect.objectContaining({ ids: [], settingsPrevious: { layout: 'MAP', version: 1 } }),
+    ]);
+  });
+
+  it('folds without reporting a change and moves a hidden selection to the folded topic', () => {
+    store().select(['a2'], 'a2');
+    store().toggleCollapsed('a');
+
+    expect(store().collapsed.has('a')).toBe(true);
+    expect(store().selection).toEqual(['a']);
+    store().toggleCollapsed('a');
+    expect(store().collapsed.has('a')).toBe(false);
+    expect(changes).toEqual([]);
+  });
+
+  it('applies server state without reporting it, dropping soft-deleted topics', () => {
+    store().select(['a2'], 'a2');
+    store().applyAuthoritative(
+      [
+        topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Server', version: 2 }),
+        topic('a2', 'a1', 'a0', { deletedAt: '2026-12-02T11:00:00.000Z', version: 2 }),
+      ],
+      { layout: 'LOGIC_RIGHT', version: 2 },
+    );
+
+    expect(store().topics.a?.title).toBe('Server');
+    expect(store().topics.a2).toBeUndefined();
+    expect(store().settings).toEqual({ layout: 'LOGIC_RIGHT', version: 2 });
+    expect(store().selection).toEqual([BOARD]);
+    expect(changes).toEqual([]);
+  });
+
+  it('selects, edits and switches views', () => {
+    store().select(['a', 'b', 'missing'], 'b');
+    expect(store().selection).toEqual(['a', 'b']);
+    expect(store().primary).toBe('b');
+
+    store().startEditing('a', 'x');
+    expect(store().editing).toEqual({ id: 'a', initialText: 'x' });
+    expect(store().selection).toEqual(['a']);
+    store().stopEditing();
+    expect(store().editing).toBeNull();
+
+    store().setView('outline');
+    expect(store().view).toBe('outline');
+  });
+});

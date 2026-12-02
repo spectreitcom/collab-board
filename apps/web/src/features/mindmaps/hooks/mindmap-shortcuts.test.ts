@@ -1,0 +1,156 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  MINDMAP_SHORTCUT_SECTIONS,
+  type MindMapKeyInput,
+  resolveMindMapShortcut,
+} from './mindmap-shortcuts';
+
+const key = (k: string, extra: Partial<MindMapKeyInput> = {}): MindMapKeyInput => ({
+  key: k,
+  code: '',
+  ctrlKey: false,
+  metaKey: false,
+  shiftKey: false,
+  altKey: false,
+  editing: false,
+  isComposing: false,
+  isMac: false,
+  ...extra,
+});
+const mac = (k: string, extra: Partial<MindMapKeyInput> = {}) => key(k, { isMac: true, ...extra });
+const editing = (k: string, extra: Partial<MindMapKeyInput> = {}) =>
+  key(k, { editing: true, ...extra });
+
+describe('resolveMindMapShortcut', () => {
+  it('treats AltGr (Ctrl + Alt) characters on Windows as text', () => {
+    expect(resolveMindMapShortcut(key('ą', { ctrlKey: true, altKey: true }))).toEqual({
+      type: 'startEdit',
+      text: 'ą',
+    });
+  });
+
+  it('treats Option characters on macOS as text', () => {
+    expect(resolveMindMapShortcut(mac('ś', { altKey: true }))).toEqual({
+      type: 'startEdit',
+      text: 'ś',
+    });
+  });
+
+  it('starts editing without text for dead keys and IME composition', () => {
+    expect(resolveMindMapShortcut(key('Dead'))).toEqual({ type: 'startEdit', text: undefined });
+    expect(resolveMindMapShortcut(key('a', { isComposing: true }))).toEqual({
+      type: 'startEdit',
+      text: undefined,
+    });
+    expect(resolveMindMapShortcut(key('Process'))).toEqual({ type: 'startEdit', text: undefined });
+  });
+
+  it('starts editing with the printable key, or without text on F2 and Space', () => {
+    expect(resolveMindMapShortcut(key('a'))).toEqual({ type: 'startEdit', text: 'a' });
+    expect(resolveMindMapShortcut(key('A', { shiftKey: true }))).toEqual({
+      type: 'startEdit',
+      text: 'A',
+    });
+    expect(resolveMindMapShortcut(key('?', { shiftKey: true }))).toEqual({
+      type: 'startEdit',
+      text: '?',
+    });
+    expect(resolveMindMapShortcut(key('F2'))).toEqual({ type: 'startEdit', text: undefined });
+    expect(resolveMindMapShortcut(key(' '))).toEqual({ type: 'startEdit', text: undefined });
+  });
+
+  it('creates topics with Tab, Enter, Shift + Enter and Mod + Enter', () => {
+    expect(resolveMindMapShortcut(key('Tab'))).toEqual({ type: 'addChild' });
+    expect(resolveMindMapShortcut(key('Enter'))).toEqual({ type: 'addSibling', where: 'after' });
+    expect(resolveMindMapShortcut(key('Enter', { shiftKey: true }))).toEqual({
+      type: 'addSibling',
+      where: 'before',
+    });
+    expect(resolveMindMapShortcut(key('Enter', { ctrlKey: true }))).toEqual({
+      type: 'insertParent',
+    });
+    expect(resolveMindMapShortcut(mac('Enter', { metaKey: true }))).toEqual({
+      type: 'insertParent',
+    });
+  });
+
+  it('moves the selection with arrows and topics with Alt + arrows', () => {
+    expect(resolveMindMapShortcut(key('ArrowUp'))).toEqual({ type: 'navigate', direction: 'up' });
+    expect(resolveMindMapShortcut(key('ArrowRight'))).toEqual({
+      type: 'navigate',
+      direction: 'right',
+    });
+    expect(resolveMindMapShortcut(key('ArrowUp', { altKey: true }))).toEqual({
+      type: 'moveAmongSiblings',
+      dir: -1,
+    });
+    expect(resolveMindMapShortcut(key('ArrowDown', { altKey: true }))).toEqual({
+      type: 'moveAmongSiblings',
+      dir: 1,
+    });
+    expect(resolveMindMapShortcut(key('ArrowLeft', { altKey: true }))).toEqual({
+      type: 'outdent',
+    });
+    expect(resolveMindMapShortcut(mac('ArrowRight', { altKey: true }))).toEqual({
+      type: 'indent',
+    });
+    expect(resolveMindMapShortcut(key('Home'))).toEqual({ type: 'selectRoot' });
+  });
+
+  it('folds with Mod + / and unfolds everything with Mod + Alt + /', () => {
+    expect(resolveMindMapShortcut(key('/', { ctrlKey: true, code: 'Slash' }))).toEqual({
+      type: 'toggleCollapse',
+    });
+    expect(
+      resolveMindMapShortcut(key('/', { ctrlKey: true, altKey: true, code: 'Slash' })),
+    ).toEqual({ type: 'expandAll' });
+    // Option changes the reported character on macOS.
+    expect(
+      resolveMindMapShortcut(mac('÷', { metaKey: true, altKey: true, code: 'Slash' })),
+    ).toEqual({ type: 'expandAll' });
+  });
+
+  it('deletes, undoes, redoes and toggles the view', () => {
+    expect(resolveMindMapShortcut(key('Delete'))).toEqual({ type: 'delete' });
+    expect(resolveMindMapShortcut(key('Backspace'))).toEqual({ type: 'delete' });
+    expect(resolveMindMapShortcut(key('Backspace', { ctrlKey: true, shiftKey: true }))).toEqual({
+      type: 'deleteKeepChildren',
+    });
+    expect(resolveMindMapShortcut(key('z', { ctrlKey: true }))).toEqual({ type: 'undo' });
+    expect(resolveMindMapShortcut(mac('z', { metaKey: true, shiftKey: true }))).toEqual({
+      type: 'redo',
+    });
+    expect(resolveMindMapShortcut(key('y', { ctrlKey: true }))).toEqual({ type: 'redo' });
+    expect(resolveMindMapShortcut(key('O', { ctrlKey: true, shiftKey: true }))).toEqual({
+      type: 'toggleView',
+    });
+  });
+
+  it('uses the platform modifier only', () => {
+    // Ctrl on macOS and the Windows key elsewhere are not Mod, and never text either.
+    expect(resolveMindMapShortcut(mac('z', { ctrlKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(key('z', { metaKey: true }))).toBeNull();
+    // Browser shortcuts stay with the browser.
+    expect(resolveMindMapShortcut(key('c', { ctrlKey: true }))).toBeNull();
+  });
+
+  it('handles keys while editing', () => {
+    expect(resolveMindMapShortcut(editing('Enter'))).toEqual({ type: 'commitEdit' });
+    expect(resolveMindMapShortcut(editing('Escape'))).toEqual({ type: 'cancelEdit' });
+    expect(resolveMindMapShortcut(editing('Tab'))).toEqual({ type: 'commitAndAddChild' });
+    expect(resolveMindMapShortcut(editing('Enter', { shiftKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(editing('z', { ctrlKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(editing('a'))).toBeNull();
+    expect(resolveMindMapShortcut(editing('ArrowUp'))).toBeNull();
+    expect(resolveMindMapShortcut(editing('Delete'))).toBeNull();
+    // Enter confirms the IME composition, not the topic.
+    expect(resolveMindMapShortcut(editing('Enter', { isComposing: true }))).toBeNull();
+  });
+
+  it('lists the shortcuts for the help dialog', () => {
+    const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
+    expect(keys).toContain('Tab');
+    expect(keys).toContain('Mod + Shift + Backspace');
+  });
+});

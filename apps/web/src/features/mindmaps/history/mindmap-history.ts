@@ -1,0 +1,155 @@
+import type { MindMapSettings, MindMapTopic } from '@board/contracts';
+
+import { type MindMapSelection, useMindMapStore } from '../stores/mindmap-store';
+
+/*
+ * User-specific undo and redo for mind maps (spec "Undo/redo per user, as inverse operations"), the same model as the
+ * canvas `UndoHistory`: each step stores the topic states before and after one of this user's changes. Undoing applies
+ * the previous states as a new local change, which the sync sends as ordinary operations with the expected versions.
+ * Every reported change is its own step — a structure edit (with the selection it made), one rename per edit session
+ * (the store reports a rename once, on commit), a layout change. Folding is view state and never recorded.
+ */
+
+/** Undo entries kept per editor session. */
+export const HISTORY_LIMIT = 100;
+
+interface TopicChange {
+  before: MindMapTopic | null;
+  after: MindMapTopic | null;
+}
+
+interface HistoryEntry {
+  topics: Map<string, TopicChange>;
+  settings: { before: MindMapSettings; after: MindMapSettings } | null;
+  selection: { before: MindMapSelection; after: MindMapSelection };
+}
+
+export type HistoryResult = 'applied' | 'empty' | 'blocked';
+
+/** Document content of a topic: server metadata (version, authors, timestamps) is ignored. */
+function content(topic: MindMapTopic | null): string {
+  if (!topic) return 'null';
+  const { id, parentId, orderKey, side, title } = topic;
+  return JSON.stringify({ id, parentId, orderKey, side, title });
+}
+
+const sameTopic = (a: MindMapTopic | null, b: MindMapTopic | null) => content(a) === content(b);
+const sameSettings = (a: MindMapSettings | null, b: MindMapSettings | null) =>
+  a?.layout === b?.layout;
+
+export interface MindMapHistoryTarget {
+  topics(): Readonly<Record<string, MindMapTopic>>;
+  settings(): MindMapSettings | null;
+  selection(): MindMapSelection;
+  restore(
+    states: ReadonlyMap<string, MindMapTopic | null>,
+    options: { settings?: MindMapSettings; selection: MindMapSelection },
+  ): void;
+}
+
+/** The history target backed by `useMindMapStore`. */
+export function storeHistoryTarget(): MindMapHistoryTarget {
+  const store = () => useMindMapStore.getState();
+  return {
+    topics: () => store().topics,
+    settings: () => store().settings,
+    selection: () => ({ selection: store().selection, primary: store().primary }),
+    restore: (states, options) => store().restoreStates(states, options),
+  };
+}
+
+export class MindMapHistory {
+  private readonly undoStack: HistoryEntry[] = [];
+  private readonly redoStack: HistoryEntry[] = [];
+  private applying = false;
+
+  constructor(private readonly target: MindMapHistoryTarget) {}
+
+  get canUndo(): boolean {
+    return this.undoStack.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.redoStack.length > 0;
+  }
+
+  /** Records a local change (topics changed with their states before). Changes made by undo/redo are skipped. */
+  record(
+    ids: readonly string[],
+    previous: Readonly<Record<string, MindMapTopic>>,
+    extra: { settingsPrevious?: MindMapSettings; selectionPrevious?: MindMapSelection } = {},
+  ): void {
+    if (this.applying) return;
+    const current = this.target.topics();
+    const topics = new Map<string, TopicChange>();
+    for (const id of ids) {
+      const before = previous[id] ?? null;
+      const after = current[id] ?? null;
+      if (!sameTopic(before, after)) topics.set(id, { before, after });
+    }
+    const settingsAfter = this.target.settings();
+    const settings =
+      extra.settingsPrevious &&
+      settingsAfter &&
+      !sameSettings(extra.settingsPrevious, settingsAfter)
+        ? { before: extra.settingsPrevious, after: settingsAfter }
+        : null;
+    if (topics.size === 0 && !settings) return;
+
+    const selectionAfter = this.target.selection();
+    this.redoStack.length = 0;
+    this.undoStack.push({
+      topics,
+      settings,
+      selection: { before: extra.selectionPrevious ?? selectionAfter, after: selectionAfter },
+    });
+    if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
+  }
+
+  undo(): HistoryResult {
+    return this.step(this.undoStack, this.redoStack, 'before');
+  }
+
+  redo(): HistoryResult {
+    return this.step(this.redoStack, this.undoStack, 'after');
+  }
+
+  clear(): void {
+    this.undoStack.length = 0;
+    this.redoStack.length = 0;
+  }
+
+  private step(from: HistoryEntry[], to: HistoryEntry[], goal: 'before' | 'after'): HistoryResult {
+    const entry = from.at(-1);
+    if (!entry) return 'empty';
+    const expected = goal === 'before' ? 'after' : 'before';
+    const current = this.target.topics();
+    // Unsafe when someone else changed (or deleted) a topic or the layout since: leave the step in place.
+    for (const [id, change] of entry.topics) {
+      if (!sameTopic(current[id] ?? null, change[expected])) return 'blocked';
+    }
+    if (entry.settings && !sameSettings(this.target.settings(), entry.settings[expected])) {
+      return 'blocked';
+    }
+    from.pop();
+    const states = new Map<string, MindMapTopic | null>();
+    for (const [id, change] of entry.topics) states.set(id, change[goal]);
+    // Only the layout goes back; the version stays the one the store knows.
+    const settingsNow = this.target.settings();
+    const settings =
+      entry.settings && settingsNow
+        ? { ...settingsNow, layout: entry.settings[goal].layout }
+        : undefined;
+    this.applying = true;
+    try {
+      this.target.restore(states, {
+        ...(settings ? { settings } : {}),
+        selection: entry.selection[goal],
+      });
+    } finally {
+      this.applying = false;
+    }
+    to.push(entry);
+    return 'applied';
+  }
+}

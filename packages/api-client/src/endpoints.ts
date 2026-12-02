@@ -26,6 +26,18 @@ import {
   type CanvasSnapshot,
   CanvasSnapshotSchema,
   type ElementConflict,
+  type MindMapChangesResponse,
+  MindMapChangesResponseSchema,
+  type MindMapConflict,
+  MindMapConflictResponseSchema,
+  type MindMapOperationRequest,
+  type MindMapOperationResult,
+  MindMapOperationResultSchema,
+  type MindMapSnapshot,
+  MindMapSnapshotSchema,
+  type MindMapViewState,
+  MindMapViewStateSchema,
+  type SaveMindMapViewStateRequest,
   type Asset,
   AssetSchema,
   type AssetUploadTicket,
@@ -293,3 +305,43 @@ export function createCanvasApi(http: HttpClient) {
 }
 
 export type CanvasApi = ReturnType<typeof createCanvasApi>;
+
+/** Authoritative states returned with a `409 VERSION_CONFLICT` from `POST /boards/:id/mindmap/operations`, or null. */
+export function mindMapConflictsOf(error: unknown): MindMapConflict[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'VERSION_CONFLICT') return null;
+  const parsed = MindMapConflictResponseSchema.safeParse(error.body);
+  return parsed.success ? parsed.data.conflicts : null;
+}
+
+/** Mind map documents (ADR-020): snapshot, operation batches, the change journal and the caller's view state. */
+export function createMindMapsApi(http: HttpClient) {
+  const base = (boardId: string) => `v1/boards/${enc(boardId)}/mindmap`;
+  return {
+    snapshot: (boardId: string, signal?: AbortSignal): Promise<MindMapSnapshot> =>
+      http.request('GET', base(boardId), {
+        schema: MindMapSnapshotSchema,
+        ...(signal ? { signal } : {}),
+      }),
+    /** Commits a batch; a stale version rejects with an ApiError (see `mindMapConflictsOf`). */
+    apply: (batch: MindMapOperationRequest): Promise<MindMapOperationResult> =>
+      http.request('POST', `${base(batch.boardId)}/operations`, {
+        body: batch,
+        schema: MindMapOperationResultSchema,
+      }),
+    changes: (
+      boardId: string,
+      afterRevision: string,
+      limit?: number,
+    ): Promise<MindMapChangesResponse> =>
+      http.request('GET', `${base(boardId)}/changes`, {
+        query: { afterRevision, limit },
+        schema: MindMapChangesResponseSchema,
+      }),
+    viewState: (boardId: string): Promise<MindMapViewState> =>
+      http.request('GET', `${base(boardId)}/view`, { schema: MindMapViewStateSchema }),
+    saveViewState: (boardId: string, state: SaveMindMapViewStateRequest): Promise<void> =>
+      http.request('PUT', `${base(boardId)}/view`, { body: state }),
+  };
+}
+
+export type MindMapsApi = ReturnType<typeof createMindMapsApi>;
