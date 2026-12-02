@@ -9,7 +9,13 @@ import {
   BoardId,
   BoardName,
   BoardNotFoundException,
+  BoardPermissionChanged,
+  BoardPermissionGranted,
+  BoardPermissionNotFoundException,
+  BoardPermissionRevoked,
   BoardRenamed,
+  InvalidBoardRoleException,
+  OwnerPermissionImmutableException,
   BoardVersionConflictException,
   UnsupportedBoardVisibilityException,
   type BoardStatus,
@@ -178,5 +184,67 @@ describe('BoardAccessPolicy', () => {
       role: null,
       canView: false,
     });
+  });
+});
+
+describe('Board permissions (spec 12)', () => {
+  it('grants, changes and revokes explicit roles with events', () => {
+    const b = board();
+    b.grantPermission(other, 'EDITOR', owner, now);
+    expect(b.explicitRole(other)).toBe('EDITOR');
+    b.grantPermission(other, 'EDITOR', owner, now); // unchanged: no event
+    b.grantPermission(other, 'VIEWER', owner, now);
+    b.revokePermission(other, owner, now);
+    expect(b.explicitRole(other)).toBeNull();
+    expect(b.pullDomainEvents()).toEqual([
+      expect.any(BoardPermissionGranted),
+      expect.any(BoardPermissionChanged),
+      expect.any(BoardPermissionRevoked),
+    ]);
+    expect(b.permissionsChanged).toBe(true);
+    expect(b.version).toBe(1); // metadata version untouched
+  });
+
+  it('never grants ownership and never touches the owner', () => {
+    const b = board();
+    expect(() => b.grantPermission(other, 'OWNER', owner, now)).toThrow(InvalidBoardRoleException);
+    expect(() => b.grantPermission(owner, 'VIEWER', owner, now)).toThrow(
+      OwnerPermissionImmutableException,
+    );
+    expect(() => b.revokePermission(other, owner, now)).toThrow(BoardPermissionNotFoundException);
+  });
+
+  it('cannot share an archived board, but access can still be removed', () => {
+    const b = board();
+    b.grantPermission(other, 'EDITOR', owner, now);
+    b.archive(owner, now);
+    expect(() => b.grantPermission(UserId.generate(), 'VIEWER', owner, now)).toThrow(
+      BoardArchivedException,
+    );
+    b.revokePermission(other, owner, now);
+  });
+
+  it('uses the stronger of the workspace-derived and the explicit role', () => {
+    const shared = board();
+    const privateBoard = board('PRIVATE');
+    const as = (
+      target: Board,
+      workspaceRole: 'MEMBER' | 'GUEST' | 'ADMIN',
+      explicitRole: 'EDITOR' | 'VIEWER' | null,
+    ) => BoardAccessPolicy.evaluate(target, { userId: other, workspaceRole, explicitRole }).role;
+    expect(as(shared, 'MEMBER', 'EDITOR')).toBe('EDITOR');
+    expect(as(shared, 'ADMIN', 'VIEWER')).toBe('OWNER');
+    // Explicit permissions open private boards and give guests access…
+    expect(as(privateBoard, 'MEMBER', 'VIEWER')).toBe('VIEWER');
+    expect(as(shared, 'GUEST', 'EDITOR')).toBe('EDITOR');
+    expect(as(privateBoard, 'ADMIN', null)).toBeNull();
+    // …but never without workspace membership.
+    expect(
+      BoardAccessPolicy.evaluate(shared, {
+        userId: other,
+        workspaceRole: null,
+        explicitRole: 'EDITOR',
+      }).role,
+    ).toBeNull();
   });
 });

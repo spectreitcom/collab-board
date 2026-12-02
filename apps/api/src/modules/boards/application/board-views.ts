@@ -70,6 +70,7 @@ function toView(
   const { role, canView, ...permissions } = BoardAccessPolicy.evaluate(record, {
     userId,
     workspaceRole: membership.role,
+    explicitRole: record.explicitRole,
   });
   if (!role || !canView) return null;
   return {

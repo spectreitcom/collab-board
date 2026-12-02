@@ -5,16 +5,22 @@ import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaTransactionManager } from '../../../shared/infrastructure/prisma/prisma-transaction-manager';
 import type { BoardReadModel, BoardRecord, BoardSearch } from '../application/views';
 
-type Row = Prisma.BoardGetPayload<{ include: { favorites: true } }>;
+type Row = Prisma.BoardGetPayload<{ include: { favorites: true; permissions: true } }>;
 
 function toRecord(row: Row): BoardRecord {
-  const { favorites, deletedAt: _deletedAt, ...board } = row;
-  return { ...board, isFavorite: favorites.length > 0 };
+  const { favorites, permissions, deletedAt: _deletedAt, ...board } = row;
+  return { ...board, isFavorite: favorites.length > 0, explicitRole: permissions[0]?.role ?? null };
 }
 
+/** The caller's favorite flag and explicit permission only. */
+const forUser = (userId: string) => ({
+  favorites: { where: { userId } },
+  permissions: { where: { userId } },
+});
+
 /**
- * Pre-filters candidates in SQL with the same rules as BoardAccessPolicy (owner, or non-private boards for
- * owners/admins/members); the policy still decides per board.
+ * Pre-filters candidates in SQL with the same rules as BoardAccessPolicy (owner, non-private boards for
+ * owners/admins/members, boards shared with the caller); the policy still decides per board.
  */
 @Injectable()
 export class PrismaBoardReadModel implements BoardReadModel {
@@ -24,16 +30,20 @@ export class PrismaBoardReadModel implements BoardReadModel {
     if (!isUuid(boardId)) return null;
     const row = await this.tx.executor.board.findFirst({
       where: { id: boardId, status: { not: 'DELETED' } },
-      include: { favorites: { where: { userId } } },
+      include: forUser(userId),
     });
     return row ? toRecord(row) : null;
   }
 
   async search(criteria: BoardSearch): Promise<BoardRecord[]> {
+    const shared: Prisma.BoardWhereInput = { permissions: { some: { userId: criteria.userId } } };
     const visibleIn: Prisma.BoardWhereInput[] = criteria.workspaces.map(({ workspaceId, role }) =>
       role === 'GUEST'
-        ? { workspaceId, ownerId: criteria.userId }
-        : { workspaceId, OR: [{ ownerId: criteria.userId }, { visibility: { not: 'PRIVATE' } }] },
+        ? { workspaceId, OR: [{ ownerId: criteria.userId }, shared] }
+        : {
+            workspaceId,
+            OR: [{ ownerId: criteria.userId }, { visibility: { not: 'PRIVATE' } }, shared],
+          },
     );
     const rows = await this.tx.executor.board.findMany({
       where: {
@@ -44,7 +54,7 @@ export class PrismaBoardReadModel implements BoardReadModel {
           criteria.favoritesOnly ? { favorites: { some: { userId: criteria.userId } } } : {},
         ],
       },
-      include: { favorites: { where: { userId: criteria.userId } } },
+      include: forUser(criteria.userId),
       orderBy: { updatedAt: 'desc' },
       take: criteria.limit,
     });

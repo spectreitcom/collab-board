@@ -54,3 +54,37 @@ export class BoardWorkspaceNotFoundException extends DomainException {
     super('Workspace not found');
   }
 }
+
+export class InvalidBoardRoleException extends DomainException {
+  readonly reason = 'INVALID_BOARD_ROLE';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super('Only the Editor, Commenter and Viewer roles can be granted');
+  }
+}
+
+/** The owner's access comes from ownership and cannot be granted, changed or revoked. */
+export class OwnerPermissionImmutableException extends DomainException {
+  readonly reason = 'OWNER_PERMISSION_IMMUTABLE';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super("The board owner's access cannot be changed");
+  }
+}
+
+export class BoardPermissionNotFoundException extends DomainException {
+  readonly reason = 'BOARD_PERMISSION_NOT_FOUND';
+  readonly category = 'NOT_FOUND' as const;
+  constructor() {
+    super('This person has no explicit access to the board');
+  }
+}
+
+/** Board permissions are granted to members (or guests) of the board's workspace. */
+export class PermissionTargetNotMemberException extends DomainException {
+  readonly reason = 'TARGET_NOT_WORKSPACE_MEMBER';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super("Only people in the board's workspace can be given access");
+  }
+}

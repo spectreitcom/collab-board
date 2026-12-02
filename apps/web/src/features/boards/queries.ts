@@ -24,3 +24,10 @@ export const boardSearchQuery = (
 
 export const boardQuery = (id: string) =>
   queryOptions({ queryKey: boardKeys.detail(id), queryFn: () => boardsApi.get(id), retry: false });
+
+/** Owner and explicit permissions; nested under the board key, so board invalidations refresh it too. */
+export const boardPermissionsQuery = (boardId: string) =>
+  queryOptions({
+    queryKey: [...boardKeys.detail(boardId), 'permissions'] as const,
+    queryFn: () => boardsApi.permissions(boardId),
+  });

@@ -55,3 +55,27 @@ export class BoardRestored extends BoardEvent {
 export class BoardDeleted extends BoardEvent {
   readonly eventName = 'boards.board-deleted';
 }
+
+abstract class BoardPermissionEvent extends BoardEvent {
+  constructor(
+    boardId: BoardId,
+    workspaceId: string,
+    actorId: UserId,
+    occurredAt: Date,
+    readonly userId: string,
+    readonly role: string | null,
+  ) {
+    super(boardId, workspaceId, actorId, occurredAt);
+  }
+}
+/** A user was given a role on the board (spec 12 GrantBoardPermission). */
+export class BoardPermissionGranted extends BoardPermissionEvent {
+  readonly eventName = 'boards.board-permission-granted';
+}
+export class BoardPermissionChanged extends BoardPermissionEvent {
+  readonly eventName = 'boards.board-permission-changed';
+}
+/** `role` is null: the explicit permission was removed. */
+export class BoardPermissionRevoked extends BoardPermissionEvent {
+  readonly eventName = 'boards.board-permission-revoked';
+}

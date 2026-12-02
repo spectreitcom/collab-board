@@ -8,6 +8,15 @@ enum BoardVisibility {
   @@map("board_visibility")
 }
 
+/// Roles that can be granted on a board (ownership is never granted).
+enum BoardRole {
+  EDITOR
+  COMMENTER
+  VIEWER
+
+  @@map("board_role")
+}
+
 enum BoardStatus {
   ACTIVE
   ARCHIVED
@@ -34,6 +43,7 @@ model Board {
   deletedAt    DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
   favorites   BoardFavorite[]
+  permissions BoardPermission[]
   /// Canvas context (canvas.prisma); removed with the board.
   canvasState BoardCanvasState?
   elements    CanvasElement[]
@@ -55,4 +65,22 @@ model BoardFavorite {
   /// Favorites are per user; one row per user and board.
   @@id([userId, boardId])
   @@map("board_favorites")
+}
+
+/// Explicit role of a user on a board (spec 12). Effective access = stronger of this and the workspace-derived role.
+model BoardPermission {
+  boardId   String    @map("board_id") @db.Uuid
+  /// References users.id (Identity context) — no cross-context foreign key.
+  userId    String    @map("user_id") @db.Uuid
+  role      BoardRole
+  grantedBy String    @map("granted_by") @db.Uuid
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime  @map("updated_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, userId])
+  /// Boards shared with a user (board lists).
+  @@index([userId])
+  @@map("board_permissions")
 }

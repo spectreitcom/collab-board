@@ -17,15 +17,22 @@ export class PrismaBoardRepository implements BoardRepository {
   constructor(private readonly tx: PrismaTransactionManager) {}
 
   async findById(id: BoardId): Promise<Board | null> {
-    const row = await this.tx.executor.board.findUnique({ where: { id } });
-    if (!row) return null;
-    return Board.restore({
-      ...row,
-      id: row.id as BoardId,
-      ownerId: row.ownerId as UserId,
-      name: BoardName.create(row.name),
-      description: BoardDescription.create(row.description),
+    const found = await this.tx.executor.board.findUnique({
+      where: { id },
+      include: { permissions: true },
     });
+    if (!found) return null;
+    const { permissions, ...row } = found;
+    return Board.restore(
+      {
+        ...row,
+        id: row.id as BoardId,
+        ownerId: row.ownerId as UserId,
+        name: BoardName.create(row.name),
+        description: BoardDescription.create(row.description),
+      },
+      permissions,
+    );
   }
 
   async save(board: Board): Promise<void> {
@@ -37,13 +44,33 @@ export class PrismaBoardRepository implements BoardRepository {
         where: { id, version: board.loadedVersion },
         data,
       });
-      if (count === 1) return;
-      if (await db.board.findUnique({ where: { id }, select: { id: true } })) {
-        throw new BoardVersionConflictException(board.loadedVersion);
+      if (count === 0) {
+        if (await db.board.findUnique({ where: { id }, select: { id: true } })) {
+          throw new BoardVersionConflictException(board.loadedVersion);
+        }
+        // The canvas state (revision) is created by the Canvas module on the first commit.
+        await db.board.create({ data: { id, ...data } });
       }
-      // The canvas state (revision) is created by the Canvas module on the first commit.
-      await db.board.create({ data: { id, ...data } });
+      if (board.permissionsChanged) await this.savePermissions(board);
     });
+  }
+
+  /** Explicit permissions are stored as a set: rows not in the aggregate are removed. */
+  private async savePermissions(board: Board): Promise<void> {
+    const db = this.tx.executor;
+    const entries = board.permissionEntries();
+    await db.boardPermission.deleteMany({
+      where: { boardId: board.id, userId: { notIn: entries.map((e) => e.userId) } },
+    });
+    for (const entry of entries) {
+      const row = { ...entry, boardId: board.id };
+      await db.boardPermission.upsert({
+        where: { boardId_userId: { boardId: board.id, userId: entry.userId } },
+        create: row,
+        update: { role: entry.role, grantedBy: entry.grantedBy, updatedAt: entry.updatedAt },
+      });
+    }
+    board.permissionsChanged = false;
   }
 
   async deleteAllInWorkspace(workspaceId: string, now: Date): Promise<number> {

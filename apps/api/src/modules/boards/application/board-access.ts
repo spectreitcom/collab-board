@@ -53,6 +53,7 @@ export class BoardAccess {
     const { role, ...permissions } = BoardAccessPolicy.evaluate(board, {
       userId,
       workspaceRole: membership?.role ?? null,
+      explicitRole: board.explicitRole(userId),
     });
     if (!role || !permissions.canView || !membership) throw new BoardNotFoundException();
     if (capability && !permissions[capability])

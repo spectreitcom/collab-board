@@ -18,7 +18,7 @@ import {
   ApiOkResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import type { Board, BoardListResponse } from '@board/contracts';
+import type { Board, BoardAccessList, BoardListResponse } from '@board/contracts';
 
 import { CurrentAuth, type RequestAuth } from '../../../shared/presentation/http/request-auth';
 import {
@@ -26,19 +26,25 @@ import {
   ChangeBoardLifecycleCommand,
   CreateBoardCommand,
   DuplicateBoardCommand,
+  GetBoardPermissionsQuery,
   GetBoardQuery,
+  GrantBoardPermissionCommand,
   ListBoardsQuery,
+  RevokeBoardPermissionCommand,
   SetBoardFavoriteCommand,
   UpdateBoardCommand,
 } from '../application';
 import {
+  BoardAccessListDto,
   BoardListQueryDto,
   BoardListResponseDto,
   BoardResponse,
   BoardSearchQueryDto,
   CreateBoardDto,
   DuplicateBoardDto,
+  GrantBoardPermissionDto,
   UpdateBoardDto,
+  UpdateBoardPermissionDto,
 } from './dto/boards.dto';
 
 @ApiTags('boards')
@@ -158,6 +164,56 @@ export class BoardsController {
     @Param('boardId') boardId: string,
   ): Promise<void> {
     await this.commands.execute(new SetBoardFavoriteCommand(auth.userId, boardId, false));
+  }
+
+  @Get('boards/:boardId/permissions')
+  @ApiOkResponse({ type: BoardAccessListDto, description: 'The owner and explicit permissions.' })
+  permissions(
+    @CurrentAuth() auth: RequestAuth,
+    @Param('boardId') boardId: string,
+  ): Promise<BoardAccessList> {
+    return this.queries.execute<GetBoardPermissionsQuery, BoardAccessList>(
+      new GetBoardPermissionsQuery(auth.userId, boardId),
+    );
+  }
+
+  @Post('boards/:boardId/permissions')
+  @ApiCreatedResponse({
+    type: BoardAccessListDto,
+    description: 'Grants (or changes) a role; board managers only.',
+  })
+  grant(
+    @CurrentAuth() auth: RequestAuth,
+    @Param('boardId') boardId: string,
+    @Body() body: GrantBoardPermissionDto,
+  ): Promise<BoardAccessList> {
+    return this.commands.execute<GrantBoardPermissionCommand, BoardAccessList>(
+      new GrantBoardPermissionCommand(auth.userId, boardId, body.userId, body.role),
+    );
+  }
+
+  @Patch('boards/:boardId/permissions/:userId')
+  @ApiOkResponse({ type: BoardAccessListDto })
+  changePermission(
+    @CurrentAuth() auth: RequestAuth,
+    @Param('boardId') boardId: string,
+    @Param('userId') userId: string,
+    @Body() body: UpdateBoardPermissionDto,
+  ): Promise<BoardAccessList> {
+    return this.commands.execute<GrantBoardPermissionCommand, BoardAccessList>(
+      new GrantBoardPermissionCommand(auth.userId, boardId, userId, body.role, true),
+    );
+  }
+
+  @Delete('boards/:boardId/permissions/:userId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiNoContentResponse()
+  async revokePermission(
+    @CurrentAuth() auth: RequestAuth,
+    @Param('boardId') boardId: string,
+    @Param('userId') userId: string,
+  ): Promise<void> {
+    await this.commands.execute(new RevokeBoardPermissionCommand(auth.userId, boardId, userId));
   }
 
   private list(auth: RequestAuth, options: ListBoardsQuery['options']): Promise<BoardView[]> {

@@ -14,6 +14,25 @@ export interface BoardAccessSubject {
   userId: UserId | string;
   /** Role in the board's workspace; null when not a member or the workspace is deleted. */
   workspaceRole: WorkspaceRoleForAccess | null;
+  /** Role granted to this user on this board (BoardPermission), if any. */
+  explicitRole?: GrantableBoardRole | null;
+}
+
+/** Roles that can be granted on a board; ownership is never granted (spec 12). */
+export type GrantableBoardRole = Exclude<BoardRole, 'OWNER'>;
+export const GRANTABLE_BOARD_ROLES: readonly GrantableBoardRole[] = [
+  'EDITOR',
+  'COMMENTER',
+  'VIEWER',
+];
+
+const RANK: Record<BoardRole, number> = { VIEWER: 1, COMMENTER: 2, EDITOR: 3, OWNER: 4 };
+
+/** The stronger of two roles. */
+export function strongerRole(a: BoardRole | null, b: BoardRole | null): BoardRole | null {
+  if (!a) return b;
+  if (!b) return a;
+  return RANK[a] >= RANK[b] ? a : b;
 }
 
 export interface BoardPermissions {
@@ -47,14 +66,23 @@ const NO_ACCESS: BoardPermissions = {
  * - Workspace-visible boards: workspace owners/admins manage them (OWNER), members get default VIEWER access,
  *   guests nothing.
  * - Private boards: only the owner. Workspace membership never grants access to private boards.
- * - Explicit board permissions and share links extend this in Phase 8.
+ * - Explicit board permissions (granted to workspace members, guests included) add access: the effective role is the
+ *   stronger of the workspace-derived and the explicit role — also on private boards. Share links: later.
  */
 export const BoardAccessPolicy = {
   resolveRole(board: BoardAccessTarget, subject: BoardAccessSubject): BoardRole | null {
     if (board.status === 'DELETED' || subject.workspaceRole === null) return null;
     if (board.ownerId === subject.userId) return 'OWNER';
+    return strongerRole(
+      BoardAccessPolicy.workspaceRole(board, subject.workspaceRole),
+      subject.explicitRole ?? null,
+    );
+  },
+
+  /** Default access from workspace membership alone. */
+  workspaceRole(board: BoardAccessTarget, workspaceRole: WorkspaceRoleForAccess): BoardRole | null {
     if (board.visibility === 'PRIVATE') return null;
-    switch (subject.workspaceRole) {
+    switch (workspaceRole) {
       case 'OWNER':
       case 'ADMIN':
         return 'OWNER';

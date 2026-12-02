@@ -1,4 +1,10 @@
-import type { BoardPermissions, BoardRole, BoardStatus, BoardVisibility } from '../domain';
+import type {
+  BoardPermissions,
+  BoardRole,
+  BoardStatus,
+  BoardVisibility,
+  GrantableBoardRole,
+} from '../domain';
 
 export interface BoardView {
   id: string;
@@ -34,6 +40,8 @@ export interface BoardRecord {
   updatedAt: Date;
   archivedAt: Date | null;
   isFavorite: boolean;
+  /** The caller's explicit permission on the board, if any. */
+  explicitRole: GrantableBoardRole | null;
 }
 
 export interface BoardSearch {

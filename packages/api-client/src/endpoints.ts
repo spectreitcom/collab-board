@@ -1,4 +1,8 @@
 import {
+  type BoardAccessList,
+  BoardAccessListSchema,
+  type GrantBoardPermissionRequest,
+  type UpdateBoardPermissionRequest,
   type BoardOperationRequest,
   type BoardOperationResult,
   BoardOperationResultSchema,
@@ -152,6 +156,22 @@ export function createBoardsApi(http: HttpClient) {
     ): Promise<BoardListResponse> =>
       http.request('GET', 'v1/boards', { query: { ...options }, schema: BoardListResponseSchema }),
     get: (id: string): Promise<Board> => http.request('GET', base(id), { schema: BoardSchema }),
+    /** Owner and explicit permissions (spec 12). */
+    permissions: (id: string): Promise<BoardAccessList> =>
+      http.request('GET', `${base(id)}/permissions`, { schema: BoardAccessListSchema }),
+    grantPermission: (id: string, body: GrantBoardPermissionRequest): Promise<BoardAccessList> =>
+      http.request('POST', `${base(id)}/permissions`, { body, schema: BoardAccessListSchema }),
+    changePermission: (
+      id: string,
+      userId: string,
+      body: UpdateBoardPermissionRequest,
+    ): Promise<BoardAccessList> =>
+      http.request('PATCH', `${base(id)}/permissions/${enc(userId)}`, {
+        body,
+        schema: BoardAccessListSchema,
+      }),
+    revokePermission: (id: string, userId: string): Promise<void> =>
+      http.request('DELETE', `${base(id)}/permissions/${enc(userId)}`),
     create: (workspaceId: string, body: CreateBoardRequest): Promise<Board> =>
       http.request('POST', `v1/workspaces/${enc(workspaceId)}/boards`, {
         body,

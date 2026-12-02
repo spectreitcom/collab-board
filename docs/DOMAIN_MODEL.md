@@ -110,7 +110,7 @@ target), `TransferWorkspaceOwnership`. **Queries:** `GetUserWorkspaces`, `GetWor
 **Aggregate:** `Board` — metadata only (`id`, `workspaceId`, `ownerId`, `name`, `description`, `thumbnailUrl`, `visibility`,
 `status`, `version`, timestamps, `archivedAt`, `deletedAt`). Canvas elements are never loaded into it. Behaviour: `create`,
 `update` (name/description/visibility with expected version), `archive`, `restore`, `delete`, `duplicate` (new id, copy
-owned by the actor). `BoardCanvasState` (revision 0) is created with the board.
+owned by the actor; explicit permissions are not copied).
 
 **Value objects:** `BoardId`, `BoardName` (trimmed, 1–120), `BoardVisibility` (`PRIVATE`, `WORKSPACE`; `SHARED_LINK`
 rejected until share links exist in Phase 8), `BoardStatus` (`ACTIVE`, `ARCHIVED`, `DELETED`).
@@ -118,7 +118,13 @@ rejected until share links exist in Phase 8), `BoardStatus` (`ACTIVE`, `ARCHIVED
 **Policy:** `BoardAccessPolicy` (pure, spec section 12) resolves the caller's board role — board owner → OWNER; on
 workspace-visible boards workspace owners/admins → OWNER, members → VIEWER (default viewer access), guests → none; private
 boards → owner only — and maps it to permissions (`canView`, `canEdit`, `canComment`, `canManage`, `canDelete`). Archived
-boards keep only view and lifecycle management; deleted boards grant nothing. Explicit board permissions extend it in Phase 8.
+boards keep only view and lifecycle management; deleted boards grant nothing. **Explicit permissions** (`BoardPermission`,
+spec 12): the board aggregate holds explicit roles (EDITOR, COMMENTER, VIEWER — never OWNER) of workspace members and
+guests; the effective role is the stronger of the workspace-derived and the explicit role, also on private boards, and
+never without workspace membership. `grantPermission` / `revokePermission` raise `BoardPermissionGranted` / `Changed` /
+`Revoked` (outbox; Collaboration re-checks open connections). Managers (`canManage`) grant; the owner's access cannot be
+changed; archived boards cannot be shared further, but access can still be removed. Permission changes do not bump the
+metadata `version`.
 
 **Invariants**
 

@@ -322,6 +322,39 @@ describe('Real-time collaboration (Socket.IO + PostgreSQL + Redis)', () => {
     expect(await archived).toEqual({ boardId: board.id, canEdit: false });
   });
 
+  it('applies explicit board permissions to open connections', async () => {
+    const { owner, member, workspace } = await setup();
+    const secret = bodyOf<Board>(
+      await owner
+        .post(`/workspaces/${workspace.id}/boards`, { name: 'Secret', visibility: 'PRIVATE' })
+        .expect(201),
+    );
+    await owner
+      .post(`/boards/${secret.id}/permissions`, { userId: member.id, role: 'VIEWER' })
+      .expect(201);
+    const b = await connected(member);
+    const joined = await request<BoardJoined>(b, ClientEvent.join, { boardId: secret.id });
+    expect(joined).toMatchObject({ ok: true, data: { canEdit: false } });
+
+    // Promoted to editor: told immediately and allowed to submit.
+    const promoted = next<AccessChanged>(b, ServerEvent.accessChanged);
+    await owner
+      .patch(`/boards/${secret.id}/permissions/${member.id}`, { role: 'EDITOR' })
+      .expect(200);
+    await t.drainOutbox();
+    expect(await promoted).toEqual({ boardId: secret.id, canEdit: true });
+    const ack = await request(b, ClientEvent.submit, batch(secret.id, [create(note())]));
+    expect(ack).toMatchObject({ ok: true });
+
+    // Revoked on a private board: removed from the room.
+    const revoked = next<AccessRevoked>(b, ServerEvent.accessRevoked);
+    await owner.delete(`/boards/${secret.id}/permissions/${member.id}`).expect(204);
+    await t.drainOutbox();
+    expect(await revoked).toEqual({ boardId: secret.id });
+    const refused = await request(b, ClientEvent.submit, batch(secret.id, [create(note())]));
+    expect(refused).toMatchObject({ ok: false, error: { code: 'NOT_FOUND' } });
+  });
+
   it('ends connections whose session was revoked', async () => {
     const { owner, board } = await setup();
     const a = await connected(owner);

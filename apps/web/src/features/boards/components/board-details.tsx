@@ -20,6 +20,7 @@ import { apiErrorMessage } from '~/lib/api-errors';
 import { boardsApi } from '~/services/api-client';
 
 import { boardKeys } from '../queries';
+import { BoardSharing } from './board-sharing';
 import { FavoriteButton } from './favorite-button';
 
 /** Form shape: every field present; the API still validates `UpdateBoardRequest`. */
@@ -73,6 +74,7 @@ export function BoardDetails({ board }: { board: Board }) {
       ) : board.description ? (
         <p className="text-sm whitespace-pre-line">{board.description}</p>
       ) : null}
+      <BoardSharing board={board} />
     </div>
   );
 }

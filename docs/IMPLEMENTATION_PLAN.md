@@ -213,7 +213,9 @@ Grupowanie, ramki, kopiuj/wklej, wyrównanie, snapping, minimapa, pełne skróty
 
 ### Faza 8 – Udostępnianie i komentarze (sekcje 12, 13, 17)
 
-Zaproszenia do tablic, role tablicowe, share linki, wątki komentarzy, odpowiedzi, wzmianki, powiadomienia (przez outbox), `board:access:revoked` w trakcie sesji WS.
+- [x] Role tablicowe (`BoardPermission`: EDITOR / COMMENTER / VIEWER dla członków i gości workspace'u), endpointy `/boards/:id/permissions`, sekcja „Sharing” w ustawieniach tablicy — **wyciągnięte przed Fazę 7 (2026-12-02) na prośbę użytkownika**.
+- [x] `board:access:revoked` / `board:access:changed` w trakcie sesji WS (Faza 6, rozszerzone o zmiany uprawnień).
+- [ ] Zaproszenia do tablic (e-mail), share linki (tokeny jako hashe, wygasanie, bez własności), wątki komentarzy, odpowiedzi, wzmianki, powiadomienia (przez outbox).
 
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
@@ -246,4 +248,4 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-MVP ukończone (Fazy 1–6b). Dalej: Faza 7 (zaawansowany edytor) lub — jeśli edycja przez zwykłych członków jest potrzebna wcześniej — uprawnienia tablic z Fazy 8.
+MVP ukończone (Fazy 1–6b) + role tablicowe z Fazy 8. Dalej: Faza 7 (zaawansowany edytor).

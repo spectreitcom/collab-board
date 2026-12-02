@@ -1,11 +1,13 @@
 import { Module } from '@nestjs/common';
 
 import { BOARD_DIRECTORY } from '../../shared/application';
+import { IdentityModule } from '../identity/identity.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import {
   BOARD_READ_MODEL,
   BoardAccess,
   BoardAccessDirectory,
+  BoardAccessListBuilder,
   BoardUnitOfWork,
   BoardViews,
   ChangeBoardLifecycleHandler,
@@ -13,7 +15,10 @@ import {
   DeleteBoardsOfDeletedWorkspace,
   DuplicateBoardHandler,
   GetBoardHandler,
+  GetBoardPermissionsHandler,
+  GrantBoardPermissionHandler,
   ListBoardsHandler,
+  RevokeBoardPermissionHandler,
   SetBoardFavoriteHandler,
   UpdateBoardHandler,
 } from './application';
@@ -30,7 +35,7 @@ import { BoardsController } from './presentation/boards.controller';
  * BoardDirectory (board permissions) to other modules.
  */
 @Module({
-  imports: [WorkspacesModule],
+  imports: [WorkspacesModule, IdentityModule],
   controllers: [BoardsController],
   providers: [
     { provide: BOARD_REPOSITORY, useClass: PrismaBoardRepository },
@@ -38,6 +43,7 @@ import { BoardsController } from './presentation/boards.controller';
     { provide: BOARD_READ_MODEL, useClass: PrismaBoardReadModel },
     BoardAccess,
     BoardViews,
+    BoardAccessListBuilder,
     BoardUnitOfWork,
     CreateBoardHandler,
     UpdateBoardHandler,
@@ -45,7 +51,13 @@ import { BoardsController } from './presentation/boards.controller';
     DuplicateBoardHandler,
     SetBoardFavoriteHandler,
     GetBoardHandler,
+    GetBoardPermissionsHandler,
+    GrantBoardPermissionHandler,
+    RevokeBoardPermissionHandler,
+    GetBoardPermissionsHandler,
+    GrantBoardPermissionHandler,
     ListBoardsHandler,
+    RevokeBoardPermissionHandler,
     DeleteBoardsOfDeletedWorkspace,
     { provide: BOARD_DIRECTORY, useClass: BoardAccessDirectory },
   ],

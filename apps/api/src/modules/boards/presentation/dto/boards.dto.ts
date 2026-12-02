@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, IsPositive, IsString, Length, MaxLength } from 'class-validator';
+import {
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsPositive,
+  IsString,
+  IsUUID,
+  Length,
+  MaxLength,
+} from 'class-validator';
 
 const SELECTABLE = ['PRIVATE', 'WORKSPACE'] as const;
 
@@ -101,4 +110,35 @@ export class BoardResponse {
 
 export class BoardListResponseDto {
   @ApiProperty({ type: [BoardResponse] }) items!: BoardResponse[];
+}
+
+const GRANTABLE = ['EDITOR', 'COMMENTER', 'VIEWER'] as const;
+
+export class GrantBoardPermissionDto {
+  @ApiProperty({ format: 'uuid', description: "A member or guest of the board's workspace." })
+  @IsUUID()
+  userId!: string;
+
+  @ApiProperty({ enum: GRANTABLE })
+  @IsIn(GRANTABLE)
+  role!: (typeof GRANTABLE)[number];
+}
+
+export class UpdateBoardPermissionDto {
+  @ApiProperty({ enum: GRANTABLE })
+  @IsIn(GRANTABLE)
+  role!: (typeof GRANTABLE)[number];
+}
+
+class BoardAccessEntryDto {
+  @ApiProperty({ format: 'uuid' }) userId!: string;
+  @ApiProperty() displayName!: string;
+  @ApiProperty() email!: string;
+  @ApiProperty({ enum: ['OWNER', ...GRANTABLE] }) role!: string;
+  @ApiProperty({ enum: ['OWNER', 'EXPLICIT'] }) source!: string;
+  @ApiProperty({ nullable: true, type: String, format: 'date-time' }) grantedAt!: string | null;
+}
+
+export class BoardAccessListDto {
+  @ApiProperty({ type: [BoardAccessEntryDto] }) items!: BoardAccessEntryDto[];
 }

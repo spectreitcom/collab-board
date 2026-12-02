@@ -69,7 +69,7 @@ implemented: drags are committed when they end.
 
 ## Authorization during a session
 
-Permission changes reach open connections through the outbox: board visibility changes, archive/restore/delete and
+Permission changes reach open connections through the outbox: board visibility changes, explicit board permissions granted/changed/revoked, archive/restore/delete and
 workspace membership changes re-check every affected connection. Connections that can no longer view the board receive
 `board:access:revoked` and leave the room; others receive `board:access:changed` (e.g. `canEdit: false` after
 archiving). Every submitted operation is authorized again by the command handler regardless of room membership.

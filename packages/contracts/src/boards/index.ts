@@ -82,3 +82,38 @@ export type Board = z.infer<typeof BoardSchema>;
 
 export const BoardListResponseSchema = z.object({ items: z.array(BoardSchema) });
 export type BoardListResponse = z.infer<typeof BoardListResponseSchema>;
+
+// ---------------------------------------------------------------------------------------------
+// Board permissions (spec 12)
+
+/** Roles that can be granted on a board; ownership is never granted. */
+export const GrantableBoardRoleSchema = z.enum(['EDITOR', 'COMMENTER', 'VIEWER']);
+export type GrantableBoardRole = z.infer<typeof GrantableBoardRoleSchema>;
+
+export const GrantBoardPermissionRequestSchema = z.object({
+  /** A member (or guest) of the board's workspace. */
+  userId: IdSchema,
+  role: GrantableBoardRoleSchema,
+});
+export type GrantBoardPermissionRequest = z.infer<typeof GrantBoardPermissionRequestSchema>;
+
+export const UpdateBoardPermissionRequestSchema = z.object({ role: GrantableBoardRoleSchema });
+export type UpdateBoardPermissionRequest = z.infer<typeof UpdateBoardPermissionRequestSchema>;
+
+/** Someone with access through ownership or an explicit permission. */
+export const BoardAccessEntrySchema = z.object({
+  userId: IdSchema,
+  displayName: z.string(),
+  email: z.string(),
+  role: BoardRoleSchema,
+  /** `OWNER`: the board owner; `EXPLICIT`: a granted permission. */
+  source: z.enum(['OWNER', 'EXPLICIT']),
+  grantedAt: z.iso.datetime().nullable(),
+});
+export type BoardAccessEntry = z.infer<typeof BoardAccessEntrySchema>;
+
+export const BoardAccessListSchema = z.object({
+  /** The owner first, then explicit permissions by name. */
+  items: z.array(BoardAccessEntrySchema),
+});
+export type BoardAccessList = z.infer<typeof BoardAccessListSchema>;

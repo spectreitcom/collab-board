@@ -33,6 +33,9 @@ const BOARD_EVENTS = [
   'boards.board-archived',
   'boards.board-restored',
   'boards.board-deleted',
+  'boards.board-permission-granted',
+  'boards.board-permission-changed',
+  'boards.board-permission-revoked',
 ];
 /** Workspace events after which access of connections on the workspace's boards is re-checked. */
 const WORKSPACE_EVENTS = [

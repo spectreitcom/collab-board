@@ -36,10 +36,10 @@ docker compose exec api pnpm db:seed         # seed
 | User, Session                                   | Identity      | 2     | Done    |
 | PasswordResetToken                              | Identity      | 8     | Planned |
 | Workspace, WorkspaceMember, WorkspaceInvitation | Workspaces    | 3     | Done    |
-| Board, BoardFavorite                            | Boards        | 3     | Done    |
+| Board, BoardFavorite, BoardPermission           | Boards        | 3, 8  | Done    |
 | OutboxEvent                                     | Shared        | 3     | Done    |
 | BoardCanvasState, CanvasElement, BoardOperation | Canvas        | 5     | Done    |
-| BoardPermission, BoardInvitation, ShareLink     | Sharing       | 8     | Planned |
+| BoardInvitation, ShareLink                      | Sharing       | 8     | Planned |
 | CommentThread, Comment                          | Comments      | 8     | Planned |
 | Notification                                    | Notifications | 8     | Planned |
 | Asset                                           | Assets        | 4b    | Done    |
@@ -66,10 +66,11 @@ resolved by the unique index (`P2002` → `409 EMAIL_ALREADY_TAKEN`).
 
 ## Boards (`prisma/schema/boards.prisma`)
 
-| Table             | Key columns                                                                                                                                                                                                                                                                          | Constraints / indexes                                                          |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `boards`          | `id uuid`, `workspace_id` (no FK — deletion propagates through the outbox), `owner_id`, `name varchar(120)`, `description varchar(1000)`, `thumbnail_url`, `visibility`, `status`, `version` (metadata, independent of the canvas revision), timestamps, `archived_at`, `deleted_at` | index `(workspace_id, status, updated_at)` (workspace lists), index `owner_id` |
-| `board_favorites` | `user_id`, `board_id`, `created_at`                                                                                                                                                                                                                                                  | PK `(user_id, board_id)`, FK `board_id` (cascade)                              |
+| Table               | Key columns                                                                                                                                                                                                                                                                          | Constraints / indexes                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `boards`            | `id uuid`, `workspace_id` (no FK — deletion propagates through the outbox), `owner_id`, `name varchar(120)`, `description varchar(1000)`, `thumbnail_url`, `visibility`, `status`, `version` (metadata, independent of the canvas revision), timestamps, `archived_at`, `deleted_at` | index `(workspace_id, status, updated_at)` (workspace lists), index `owner_id` |
+| `board_favorites`   | `user_id`, `board_id`, `created_at`                                                                                                                                                                                                                                                  | PK `(user_id, board_id)`, FK `board_id` (cascade)                              |
+| `board_permissions` | `board_id` (FK cascade), `user_id` (no FK — Identity context), `role` (enum `board_role`: EDITOR/COMMENTER/VIEWER), `granted_by`, `created_at`, `updated_at`                                                                                                                         | PK `(board_id, user_id)`, index `user_id` (boards shared with a user)          |
 
 ## Outbox (`prisma/schema/outbox.prisma`, ADR-015)
 

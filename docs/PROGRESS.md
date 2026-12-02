@@ -717,3 +717,46 @@ przesunięciem (undo usuwało element) → scalane są tylko edycje istniejącyc
 undo nie przetrwa przeładowania strony (stos lokalny, zgodnie ze spec 15).
 
 **Następny krok:** decyzja — Faza 7 (zaawansowany edytor) albo wcześniej uprawnienia tablic z Fazy 8.
+
+## Faza 8 (część) – Role tablicowe — ukończona (2026-12-02)
+
+Gałąź `feat/board-permissions`. Wyciągnięte z Fazy 8 przed Fazę 7 na prośbę użytkownika (usuwa uwagę z checklisty MVP:
+współpraca nad cudzą tablicą nie wymaga już roli admina workspace'u).
+
+**Backend (moduł Boards, spec 12):**
+
+- Agregat `Board` przechowuje jawne uprawnienia (`BoardPermissionEntry`: EDITOR / COMMENTER / VIEWER); `grantPermission`
+  (także zmiana roli, idempotentne), `revokePermission`; zdarzenia `boards.board-permission-granted|changed|revoked`
+  przez outbox. Właściciela nie można zmienić; roli OWNER nie można nadać; zarchiwizowanej tablicy nie można dalej
+  udostępniać, ale dostęp można odebrać. Zmiany uprawnień nie zmieniają `version` metadanych.
+- `BoardAccessPolicy`: rola efektywna = silniejsza z roli z workspace'u i roli jawnej (także na tablicach prywatnych i
+  dla gości), nigdy bez członkostwa w workspace. Ta sama polityka dla REST i WebSocket (`BoardDirectory`).
+- Read model: listy tablic obejmują tablice udostępnione użytkownikowi; `explicitRole` w rekordzie.
+- Komendy `GrantBoardPermission` (POST/PATCH), `RevokeBoardPermission`, zapytanie `GetBoardPermissions`; cel musi być
+  członkiem lub gościem workspace'u (`TARGET_NOT_WORKSPACE_MEMBER`).
+- Collaboration: zdarzenia uprawnień wywołują ponowne sprawdzenie otwartych połączeń tablicy (`board:access:changed` /
+  `board:access:revoked`).
+- Migracja `20261202104145_board_permissions` (tabela `board_permissions`, enum `board_role`).
+
+**Frontend:** sekcja „Sharing” w ustawieniach tablicy — lista osób z dostępem (właściciel + role jawne), dla
+zarządzających: dodawanie członka workspace'u z rolą, zmiana roli, usunięcie. Otwarty edytor użytkownika reaguje na
+zmianę roli na żywo (odświeżenie uprawnień tablicy).
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                           | Wynik                                                                              |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6)       | OK                                                                                 |
+| `pnpm test --force`                                                   | OK — API 180, web 97, canvas-engine 69, contracts 48, api-client 13, ui 5, utils 6 |
+| `pnpm test:integration`                                               | OK — 67 (nowe: board-permissions 3, collaboration +1: awans/odebranie w sesji WS)  |
+| Playwright smoke                                                      | OK — 5                                                                             |
+| Playwright full-stack, dev (dwa przebiegi)                            | OK — 33/33 (nowy: nadanie roli Editor w UI, edycja, degradacja na żywo)            |
+| Playwright full-stack, obrazy produkcyjne (`board-ci`, port 8080), ×2 | OK — 33/33, 60/60/60 FPS                                                           |
+
+**Uwaga operacyjna:** po nowej migracji stack dev wymagał `up --build --renew-anon-volumes` (klient Prisma w
+anonimowym wolumenie); pierwszy przebieg E2E przed przebudową nie przeszedł z tego powodu. `board-ci` zatrzymany.
+
+**Odłożone (reszta Fazy 8):** zaproszenia do tablic e-mailem, share linki, komentarze, wzmianki, powiadomienia.
+Uprawnienia jawne zostają po usunięciu z workspace'u, ale nie dają dostępu (polityka wymaga członkostwa).
+
+**Następny krok:** Faza 7 — zaawansowany edytor.

@@ -4,6 +4,9 @@ import {
   BoardCreated,
   BoardDeleted,
   BoardDuplicated,
+  BoardPermissionChanged,
+  BoardPermissionGranted,
+  BoardPermissionRevoked,
   BoardRenamed,
   BoardRestored,
   BoardVisibilityChanged,
@@ -11,9 +14,13 @@ import {
 import {
   BoardArchivedException,
   BoardNotFoundException,
+  BoardPermissionNotFoundException,
   BoardVersionConflictException,
+  InvalidBoardRoleException,
+  OwnerPermissionImmutableException,
   UnsupportedBoardVisibilityException,
 } from './board.exceptions';
+import { GRANTABLE_BOARD_ROLES, type GrantableBoardRole } from './board-access.policy';
 import { BoardId } from './board-ids';
 import { BoardDescription, type BoardName } from './board-name';
 
@@ -37,17 +44,34 @@ export interface BoardProps {
   deletedAt: Date | null;
 }
 
+/** An explicit role of one user on the board (spec 12 BoardPermission). */
+export interface BoardPermissionEntry {
+  userId: string;
+  role: GrantableBoardRole;
+  grantedBy: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 /**
- * Board lifecycle and metadata. Never holds canvas elements (a board may contain thousands).
+ * Board lifecycle, metadata and explicit permissions. Never holds canvas elements (a board may contain thousands).
  * Archived boards are read-only; deleted boards behave as missing.
  */
 export class Board extends AggregateRoot<BoardId> {
   /** Version as loaded, used by the repository for the optimistic concurrency check. */
   readonly loadedVersion: number;
 
-  private constructor(private props: BoardProps) {
+  private readonly permissions: Map<string, BoardPermissionEntry>;
+  /** Set when permissions changed, so the repository stores them. */
+  permissionsChanged = false;
+
+  private constructor(
+    private props: BoardProps,
+    permissions: readonly BoardPermissionEntry[] = [],
+  ) {
     super(props.id);
     this.loadedVersion = props.version;
+    this.permissions = new Map(permissions.map((p) => [p.userId, { ...p }]));
   }
 
   static create(input: {
@@ -79,8 +103,8 @@ export class Board extends AggregateRoot<BoardId> {
     return board;
   }
 
-  static restore(props: BoardProps): Board {
-    return new Board({ ...props });
+  static restore(props: BoardProps, permissions: readonly BoardPermissionEntry[] = []): Board {
+    return new Board({ ...props }, permissions);
   }
 
   get workspaceId(): string {
@@ -104,6 +128,48 @@ export class Board extends AggregateRoot<BoardId> {
 
   toSnapshot(): Readonly<BoardProps> {
     return { ...this.props };
+  }
+
+  /** Explicit role of a user, if any (owners have none: their access comes from ownership). */
+  explicitRole(userId: string): GrantableBoardRole | null {
+    return this.permissions.get(userId)?.role ?? null;
+  }
+
+  permissionEntries(): BoardPermissionEntry[] {
+    return [...this.permissions.values()].map((p) => ({ ...p }));
+  }
+
+  /**
+   * Gives a user a role on the board, or changes it (spec 12 Grant/ChangeBoardPermission). The caller checks that the
+   * actor may manage the board and that the user belongs to its workspace. Idempotent for an unchanged role.
+   */
+  grantPermission(userId: string, role: string, actorId: UserId, now: Date): void {
+    this.assertEditable();
+    if (!(GRANTABLE_BOARD_ROLES as readonly string[]).includes(role))
+      throw new InvalidBoardRoleException();
+    if (userId === this.props.ownerId) throw new OwnerPermissionImmutableException();
+    const grantable = role as GrantableBoardRole;
+    const existing = this.permissions.get(userId);
+    if (existing?.role === grantable) return;
+    this.permissions.set(userId, {
+      userId,
+      role: grantable,
+      grantedBy: actorId,
+      createdAt: existing?.createdAt ?? now,
+      updatedAt: now,
+    });
+    this.permissionsChanged = true;
+    const Event = existing ? BoardPermissionChanged : BoardPermissionGranted;
+    this.raise(new Event(this.id, this.workspaceId, actorId, now, userId, grantable));
+  }
+
+  /** Removes a user's explicit role; workspace-derived access (if any) remains (spec 12 RevokeBoardPermission). */
+  revokePermission(userId: string, actorId: UserId, now: Date): void {
+    this.assertNotDeleted();
+    if (userId === this.props.ownerId) throw new OwnerPermissionImmutableException();
+    if (!this.permissions.delete(userId)) throw new BoardPermissionNotFoundException();
+    this.permissionsChanged = true;
+    this.raise(new BoardPermissionRevoked(this.id, this.workspaceId, actorId, now, userId, null));
   }
 
   update(
