@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { CanvasElementSchema, type StickyNoteElement } from '../index.js';
+import {
+  ArrowheadSchema,
+  CanvasElementSchema,
+  type ConnectorProperties,
+  connectorLabel,
+  type StickyNoteElement,
+} from '../index.js';
 
 const note: StickyNoteElement = {
   id: '6f1c7a3e-2b1d-4c5e-9f00-1a2b3c4d5e6f',
@@ -234,5 +240,65 @@ describe('frames, groups and connector routing (Phase 7)', () => {
 
   it('accepts members of a container', () => {
     expect(ok({ ...note, parentId: '6f1c7a3e-2b1d-4c5e-9f00-1a2b3c4d5e70' })).toBe(true);
+  });
+});
+
+describe('connector labels and arrowheads', () => {
+  const { properties: _p, type: _t, ...base } = note;
+  const end = { elementId: null, anchor: 'auto', x: 0, y: 0 } as const;
+  const properties: ConnectorProperties = {
+    source: end,
+    target: { ...end, x: 100 },
+    routing: 'straight',
+    strokeColor: '#111827',
+    strokeWidth: 2,
+    strokeStyle: 'solid',
+    startArrowhead: 'none',
+    endArrowhead: 'arrow',
+    points: [],
+  };
+  const connector = (extra: Record<string, unknown> = {}) => ({
+    ...base,
+    type: 'CONNECTOR',
+    properties: { ...properties, ...extra },
+  });
+
+  it('accepts a connector without label fields', () => {
+    expect(ok(connector())).toBe(true);
+  });
+
+  it('accepts labels up to 200 characters and rejects longer', () => {
+    for (const field of ['startLabel', 'middleLabel', 'endLabel']) {
+      expect(ok(connector({ [field]: 'x'.repeat(200) }))).toBe(true);
+      expect(ok(connector({ [field]: 'x'.repeat(201) }))).toBe(false);
+    }
+  });
+
+  it('accepts every notation arrowhead', () => {
+    const kinds = [
+      'none',
+      'arrow',
+      'open-arrow',
+      'circle',
+      'triangle',
+      'diamond',
+      'diamond-filled',
+      'er-one',
+      'er-only-one',
+      'er-zero-or-one',
+      'er-many',
+      'er-one-or-many',
+      'er-zero-or-many',
+    ];
+    expect([...ArrowheadSchema.options].sort()).toEqual([...kinds].sort());
+    for (const kind of kinds) {
+      expect(ok(connector({ startArrowhead: kind, endArrowhead: kind }))).toBe(true);
+    }
+    expect(ok(connector({ endArrowhead: 'crow' }))).toBe(false);
+  });
+
+  it('connectorLabel returns empty string for missing slots', () => {
+    expect(connectorLabel(properties, 'end')).toBe('');
+    expect(connectorLabel({ ...properties, middleLabel: 'yes' }, 'middle')).toBe('yes');
   });
 });

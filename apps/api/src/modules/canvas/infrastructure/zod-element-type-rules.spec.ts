@@ -5,6 +5,8 @@ import {
   ORDER_KEY_MAX_LENGTH,
 } from '@board/contracts';
 
+import { UserId } from '../../../shared/domain';
+import { CanvasElement, type EditContext, ElementId } from '../domain/canvas-element';
 import * as rules from '../domain/element-rules';
 import { ZodElementTypeRules } from './zod-element-type-rules';
 
@@ -35,5 +37,46 @@ describe('ZodElementTypeRules', () => {
 
   it('exposes type-specific minimum sizes', () => {
     expect(zodRules.minSize('STICKY_NOTE')).toEqual({ width: 40, height: 40 });
+  });
+
+  it('keeps the other connector label slots when one slot is patched', () => {
+    const ctx: EditContext = { actor: UserId.generate(), now: new Date(), rules: zodRules };
+    const end = { elementId: null, anchor: 'auto', x: 0, y: 0 };
+    const connector = CanvasElement.create(
+      'board-1',
+      {
+        id: ElementId.generate(),
+        type: 'CONNECTOR',
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 1,
+        rotation: 0,
+        orderKey: 'a0',
+        opacity: 1,
+        locked: false,
+        visible: true,
+        parentId: null,
+        properties: {
+          source: end,
+          target: { ...end, x: 100 },
+          routing: 'straight',
+          strokeColor: '#111827',
+          strokeWidth: 2,
+          strokeStyle: 'solid',
+          startArrowhead: 'none',
+          endArrowhead: 'er-zero-or-many',
+          points: [],
+        },
+      },
+      ctx,
+    );
+    connector.change(1, { properties: { middleLabel: 'yes' } }, ctx);
+    connector.change(2, { properties: { endLabel: '0..*' } }, ctx);
+    expect(connector.toSnapshot().properties).toMatchObject({
+      middleLabel: 'yes',
+      endLabel: '0..*',
+      endArrowhead: 'er-zero-or-many',
+    });
   });
 });

@@ -18,6 +18,7 @@ export const ORDER_KEY_MAX_LENGTH = 128;
 export const FREEHAND_MAX_POINTS = 5_000;
 export const CONNECTOR_MAX_WAYPOINTS = 100;
 export const FRAME_TITLE_MAX_LENGTH = 200;
+export const CONNECTOR_LABEL_MAX_LENGTH = 200;
 /** Parent chains (frame → groups → element) deeper than this are rejected. */
 export const MAX_NESTING_DEPTH = 16;
 
@@ -178,8 +179,25 @@ export type ConnectorEndpoint = z.infer<typeof ConnectorEndpointSchema>;
 export const ConnectorRoutingSchema = z.enum(['straight', 'orthogonal', 'curved']);
 export type ConnectorRouting = z.infer<typeof ConnectorRoutingSchema>;
 
-export const ArrowheadSchema = z.enum(['none', 'arrow']);
+/** Line ends: general, UML (triangle, diamonds) and ER crow's foot notations. */
+export const ArrowheadSchema = z.enum([
+  'none',
+  'arrow',
+  'open-arrow',
+  'circle',
+  'triangle',
+  'diamond',
+  'diamond-filled',
+  'er-one',
+  'er-only-one',
+  'er-zero-or-one',
+  'er-many',
+  'er-one-or-many',
+  'er-zero-or-many',
+]);
 export type Arrowhead = z.infer<typeof ArrowheadSchema>;
+
+const ConnectorLabelSchema = z.string().max(CONNECTOR_LABEL_MAX_LENGTH);
 
 export const ConnectorPropertiesSchema = z
   .object({
@@ -191,6 +209,13 @@ export const ConnectorPropertiesSchema = z
     strokeStyle: BorderStyleSchema,
     startArrowhead: ArrowheadSchema,
     endArrowhead: ArrowheadSchema,
+    /*
+     * Labels near the start, in the middle and near the end. Flat optional fields: property patches merge shallowly,
+     * so concurrent edits of different slots do not overwrite each other, and older connectors stay valid.
+     */
+    startLabel: ConnectorLabelSchema.optional(),
+    middleLabel: ConnectorLabelSchema.optional(),
+    endLabel: ConnectorLabelSchema.optional(),
     /** Manual intermediate points (world coordinates); reserved — routes are computed, so this stays empty. */
     points: z
       .array(z.object({ x: CoordinateSchema, y: CoordinateSchema }))
@@ -201,6 +226,17 @@ export const ConnectorPropertiesSchema = z
     path: ['target'],
   });
 export type ConnectorProperties = z.infer<typeof ConnectorPropertiesSchema>;
+
+export const CONNECTOR_LABEL_SLOTS = ['start', 'middle', 'end'] as const;
+export type ConnectorLabelSlot = (typeof CONNECTOR_LABEL_SLOTS)[number];
+export const CONNECTOR_LABEL_FIELD: Readonly<
+  Record<ConnectorLabelSlot, 'startLabel' | 'middleLabel' | 'endLabel'>
+> = { start: 'startLabel', middle: 'middleLabel', end: 'endLabel' };
+
+/** Label text of a slot; connectors saved before labels existed read as empty. */
+export function connectorLabel(properties: ConnectorProperties, slot: ConnectorLabelSlot): string {
+  return properties[CONNECTOR_LABEL_FIELD[slot]] ?? '';
+}
 
 /** A frame: a titled area; elements whose `parentId` is the frame move with it (spec 23). Frames are never nested. */
 export const FramePropertiesSchema = z.object({

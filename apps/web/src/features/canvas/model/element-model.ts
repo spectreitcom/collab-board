@@ -320,6 +320,9 @@ export function createConnectorElement(
       strokeStyle: 'solid',
       startArrowhead: 'none',
       endArrowhead: 'arrow',
+      startLabel: '',
+      middleLabel: '',
+      endLabel: '',
       points: [],
     },
   };
