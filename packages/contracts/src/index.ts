@@ -8,3 +8,4 @@ export * from './canvas/index.js';
 export * from './assets/index.js';
 export * from './realtime/index.js';
 export * from './notifications/index.js';
+export * from './mindmaps/index.js';
