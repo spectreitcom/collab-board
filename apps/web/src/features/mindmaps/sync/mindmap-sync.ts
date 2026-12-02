@@ -25,7 +25,9 @@ export const ACCESS_LOST_MESSAGE =
   'Unsaved changes to this map could not be saved because you no longer have access.';
 
 export function adoptionMessage(count: number): string {
-  return `${count} unsaved change${count === 1 ? '' : 's'} from your last session are being saved`;
+  return count === 1
+    ? '1 unsaved change from your last session is being saved'
+    : `${count} unsaved changes from your last session are being saved`;
 }
 
 export type MindMapSyncApi = Pick<MindMapsApi, 'apply' | 'changes'>;
