@@ -1,22 +1,108 @@
-import { type CanvasElement, FRAME_TITLE_MAX_LENGTH, type FrameElement } from '@board/contracts';
-import { type Viewport, worldToScreen } from '@board/canvas-engine';
+import {
+  type CanvasElement,
+  CONNECTOR_LABEL_MAX_LENGTH,
+  type ConnectorElement,
+  type ConnectorLabelSlot,
+  connectorLabel,
+  FRAME_TITLE_MAX_LENGTH,
+  type FrameElement,
+} from '@board/contracts';
+import { flattenRoute, labelPosition, type Viewport, worldToScreen } from '@board/canvas-engine';
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { commitText } from '../../model/editor-commands';
+import { connectorGeometry } from '../../model/connectors';
+import { commitConnectorLabel, commitText } from '../../model/editor-commands';
 import { FRAME_TITLE_OFFSET } from '../elements/render-zoom';
 import { FONT_STACKS, TEXT_PADDING, type TextElementType } from '../../model/element-model';
-import { editingElementId, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
+import {
+  editingElementId,
+  editingLabel,
+  useCanvasStore,
+  useToolStore,
+  useViewportStore,
+} from '../../stores';
 
 /** Accessible HTML textarea positioned over the element being edited (spec section 24). */
 export function TextEditorOverlay() {
   const editingId = useToolStore((s) => editingElementId(s.interaction));
   const element = useCanvasStore((s) => (editingId ? s.elements[editingId] : undefined));
   const viewport = useViewportStore((s) => s.viewport);
+  const label = useToolStore((s) => editingLabel(s.interaction));
+  const connector = useCanvasStore((s) => (label ? s.elements[label.elementId] : undefined));
+  if (label && connector?.type === 'CONNECTOR') {
+    return (
+      <ConnectorLabelEditor
+        key={`${connector.id}-${label.slot}`}
+        connector={connector}
+        slot={label.slot}
+        viewport={viewport}
+      />
+    );
+  }
   if (element?.type === 'FRAME') {
     return <FrameTitleEditor key={element.id} element={element} viewport={viewport} />;
   }
   if (!element || !isTextElement(element)) return null;
   return <TextEditor key={element.id} element={element} viewport={viewport} />;
+}
+
+const SLOT_NAMES: Record<ConnectorLabelSlot, string> = {
+  start: 'Start',
+  middle: 'Middle',
+  end: 'End',
+};
+const LABEL_EDITOR_WIDTH = 160;
+const LABEL_EDITOR_HEIGHT = 26;
+
+/** Single-line input centred on a connector label (double click on a connector). */
+function ConnectorLabelEditor({
+  connector,
+  slot,
+  viewport,
+}: {
+  connector: ConnectorElement;
+  slot: ConnectorLabelSlot;
+  viewport: Viewport;
+}) {
+  const elements = useCanvasStore((s) => s.elements);
+  const [value, setValue] = useState(connectorLabel(connector.properties, slot));
+  const ref = useRef<HTMLInputElement>(null);
+  const done = useRef(false);
+  useEffect(() => {
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
+  const finish = () => {
+    if (done.current) return;
+    done.current = true;
+    commitConnectorLabel(connector.id, slot, value);
+  };
+  const { route } = connectorGeometry(connector, elements);
+  const centre = worldToScreen(labelPosition(flattenRoute(route), slot), viewport);
+  return (
+    <input
+      ref={ref}
+      aria-label={`${SLOT_NAMES[slot]} label`}
+      value={value}
+      maxLength={CONNECTOR_LABEL_MAX_LENGTH}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={finish}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Enter' || event.key === 'Escape') {
+          event.preventDefault();
+          ref.current?.blur();
+        }
+      }}
+      className="absolute m-0 rounded-sm border-0 bg-background px-1 text-center text-[13px] text-slate-700 outline-2 outline-blue-600"
+      style={{
+        left: centre.x - LABEL_EDITOR_WIDTH / 2,
+        top: centre.y - LABEL_EDITOR_HEIGHT / 2,
+        width: LABEL_EDITOR_WIDTH,
+        height: LABEL_EDITOR_HEIGHT,
+      }}
+    />
+  );
 }
 
 /** Single-line input over a frame's title (spec 23 "Frame titles"). */

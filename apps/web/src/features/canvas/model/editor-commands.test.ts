@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { connectHistory, undo } from '../history/history-store';
 import {
   resetEditorStores,
+  subscribeCanvasChanges,
   useCanvasStore,
   useSelectionStore,
   useToolStore,
@@ -14,6 +16,7 @@ import {
   addFreehand,
   attachableElementAt,
   cancel,
+  commitConnectorLabel,
   commitText,
   deleteSelection,
   duplicateSelection,
@@ -25,6 +28,7 @@ import {
   selectAll,
   setSelectionLocked,
   setTool,
+  startConnectorLabelEditing,
   startTextEditing,
   updateSelection,
 } from './editor-commands';
@@ -399,5 +403,68 @@ describe('pen, highlighter and eraser', () => {
     expect(ids).not.toContain(stroke.id);
     expect(ids).toContain(locked.id);
     expect(ids).toContain(note.id);
+  });
+});
+
+describe('connector labels', () => {
+  beforeEach(() => start());
+
+  const end = (elementId: string) => ({ elementId, anchor: 'auto' as const, x: 0, y: 0 });
+  function connector() {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    const b = addElement('RECTANGLE', { x: 300, y: 0, width: 100, height: 50 })!;
+    return addConnector(end(a.id), end(b.id))!;
+  }
+  const props = (id: string) => {
+    const element = useCanvasStore.getState().elements[id]!;
+    if (element.type !== 'CONNECTOR') throw new Error('expected a connector');
+    return element.properties;
+  };
+
+  it('commitConnectorLabel patches only the edited slot', () => {
+    const stop = connectHistory();
+    const { id } = connector();
+    commitConnectorLabel(id, 'start', '1');
+    commitConnectorLabel(id, 'end', '0..*  ');
+    expect(props(id)).toMatchObject({ startLabel: '1', middleLabel: '', endLabel: '0..*' });
+    // Quick consecutive edits of one element form a single undo step (UndoHistory merge window).
+    undo();
+    expect(props(id)).toMatchObject({ startLabel: '', middleLabel: '', endLabel: '' });
+    stop();
+  });
+
+  it('commitConnectorLabel with unchanged text records no change', () => {
+    const { id } = connector();
+    commitConnectorLabel(id, 'middle', 'yes');
+    let changes = 0;
+    const stop = subscribeCanvasChanges(() => changes++);
+    commitConnectorLabel(id, 'middle', 'yes');
+    stop();
+    expect(changes).toBe(0);
+  });
+
+  it('commitConnectorLabel ends label editing', () => {
+    const { id } = connector();
+    startConnectorLabelEditing(id, 'middle');
+    expect(useToolStore.getState().interaction).toEqual({
+      mode: 'EDITING_LABEL',
+      elementId: id,
+      slot: 'middle',
+    });
+    commitConnectorLabel(id, 'middle', 'yes');
+    expect(useToolStore.getState().interaction).toEqual({ mode: 'IDLE' });
+  });
+
+  it('startConnectorLabelEditing ignores locked connectors and viewers', () => {
+    const { id } = connector();
+    useSelectionStore.getState().select([id]);
+    setSelectionLocked(true);
+    startConnectorLabelEditing(id, 'middle');
+    expect(useToolStore.getState().interaction.mode).toBe('IDLE');
+
+    const other = connector();
+    useCanvasStore.getState().setCanEdit(false);
+    startConnectorLabelEditing(other.id, 'middle');
+    expect(useToolStore.getState().interaction.mode).toBe('IDLE');
   });
 });

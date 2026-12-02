@@ -4,12 +4,13 @@ import {
   CONNECTOR_LABEL_SLOTS,
   connectorLabel,
 } from '@board/contracts';
-import { type ConnectorRoute, flattenRoute } from '@board/canvas-engine';
+import { type ConnectorRoute, flattenRoute, nearestLabelSlot } from '@board/canvas-engine';
 import type Konva from 'konva';
 import { memo } from 'react';
 import { Shape } from 'react-konva';
 
 import { connectorGeometry } from '../../model/connectors';
+import { startConnectorLabelEditing } from '../../model/editor-commands';
 import { useCanvasStore } from '../../stores';
 import { type ConnectorDrawStyle, connectorScene, drawConnector } from './connector-drawing';
 
@@ -73,6 +74,13 @@ export const ConnectorNode = memo(function ConnectorNode({ id }: { id: string })
           i === 0 ? context.moveTo(point.x, point.y) : context.lineTo(point.x, point.y),
         );
         context.strokeShape(shape);
+      }}
+      onDblClick={(event) => {
+        const shape = event.target as Konva.Shape;
+        // The shape has no transform of its own: pointer relative to it is in world coordinates.
+        const pointer = shape.getRelativePointerPosition();
+        if (!pointer) return;
+        startConnectorLabelEditing(id, nearestLabelSlot(flattenRoute(routeOf(shape)), pointer));
       }}
       stroke={p.strokeColor}
       strokeWidth={p.strokeWidth}

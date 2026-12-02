@@ -1,4 +1,9 @@
-import type { ConnectorEndpoint, EditableElementType, FreehandTool } from '@board/contracts';
+import type {
+  ConnectorEndpoint,
+  ConnectorLabelSlot,
+  EditableElementType,
+  FreehandTool,
+} from '@board/contracts';
 import type { Point } from '@board/canvas-engine';
 import { create } from 'zustand';
 
@@ -37,7 +42,8 @@ export type InteractionState =
       /** Element under the pointer the connector would attach to. */
       targetId: string | null;
     }
-  | { mode: 'EDITING_TEXT'; elementId: string };
+  | { mode: 'EDITING_TEXT'; elementId: string }
+  | { mode: 'EDITING_LABEL'; elementId: string; slot: ConnectorLabelSlot };
 
 export const IDLE: InteractionState = { mode: 'IDLE' };
 
@@ -61,6 +67,13 @@ export const useToolStore = create<ToolState>()((set) => ({
   setInteraction: (interaction) => set({ interaction }),
   reset: () => set({ activeTool: 'select', spacePressed: false, interaction: IDLE }),
 }));
+
+/** The connector label being edited; returns the interaction itself so it is stable as a store selector. */
+export function editingLabel(
+  interaction: InteractionState,
+): Extract<InteractionState, { mode: 'EDITING_LABEL' }> | null {
+  return interaction.mode === 'EDITING_LABEL' ? interaction : null;
+}
 
 export function editingElementId(interaction: InteractionState): string | null {
   return interaction.mode === 'EDITING_TEXT' ? interaction.elementId : null;

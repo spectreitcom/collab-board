@@ -5,6 +5,10 @@ import {
   FRAME_TITLE_MAX_LENGTH,
   type FreehandTool,
   type LinkPreview,
+  CONNECTOR_LABEL_FIELD,
+  CONNECTOR_LABEL_MAX_LENGTH,
+  type ConnectorLabelSlot,
+  connectorLabel,
 } from '@board/contracts';
 import {
   boundingRect,
@@ -537,6 +541,30 @@ export function startTextEditing(id: string): void {
   if (!isTextElementType(element.type) && element.type !== 'FRAME') return;
   selection().select([id]);
   useToolStore.getState().setInteraction({ mode: 'EDITING_TEXT', elementId: id });
+}
+
+/** Double click on a connector: edit the label slot nearest the click. */
+export function startConnectorLabelEditing(id: string, slot: ConnectorLabelSlot): void {
+  const element = canvas().elements[id];
+  if (element?.type !== 'CONNECTOR' || isEffectivelyLocked(canvas().elements, id) || !canEdit()) {
+    return;
+  }
+  selection().select([id]);
+  useToolStore.getState().setInteraction({ mode: 'EDITING_LABEL', elementId: id, slot });
+}
+
+/** Ends label editing; changes only the edited slot (one undo step), and nothing if the text is unchanged. */
+export function commitConnectorLabel(id: string, slot: ConnectorLabelSlot, text: string): void {
+  const tools = useToolStore.getState();
+  const editing = tools.interaction;
+  if (editing.mode === 'EDITING_LABEL' && editing.elementId === id && editing.slot === slot) {
+    tools.setInteraction(IDLE);
+  }
+  const element = canvas().elements[id];
+  if (element?.type !== 'CONNECTOR' || !canEdit()) return;
+  const label = text.trimEnd().slice(0, CONNECTOR_LABEL_MAX_LENGTH);
+  if (label === connectorLabel(element.properties, slot)) return;
+  updateElements({ [id]: { properties: { [CONNECTOR_LABEL_FIELD[slot]]: label } } });
 }
 
 /**

@@ -1,13 +1,22 @@
 import type {
+  Arrowhead,
   CanvasElement,
   ConnectorElement,
+  ConnectorLabelSlot,
   FrameElement,
   FreehandElement,
   GroupElement,
   ImageElement,
   LinkElement,
 } from '@board/contracts';
-import { ELEMENT_MIN_SIZE, FRAME_TITLE_MAX_LENGTH } from '@board/contracts';
+import {
+  ArrowheadSchema,
+  CONNECTOR_LABEL_MAX_LENGTH,
+  CONNECTOR_LABEL_SLOTS,
+  connectorLabel,
+  ELEMENT_MIN_SIZE,
+  FRAME_TITLE_MAX_LENGTH,
+} from '@board/contracts';
 import { resizeKeepingRatio, rotateAroundCenter } from '@board/canvas-engine';
 import { Button } from '@board/ui/components/button';
 import { cn } from '@board/ui/lib/utils';
@@ -47,6 +56,7 @@ import {
   ungroupSelection,
 } from '../../model/arrange-commands';
 import {
+  commitConnectorLabel,
   deleteSelection,
   duplicateSelection,
   refreshFrameMembership,
@@ -291,27 +301,127 @@ function ConnectorSection({ element }: { element: ConnectorElement }) {
         ]}
         onChange={(strokeWidth) => set({ strokeWidth })}
       />
-      <div className="flex gap-3 text-xs">
-        <label className="flex items-center gap-1.5">
-          <input
-            type="checkbox"
-            className="accent-primary"
-            checked={p.startArrowhead === 'arrow'}
-            onChange={(event) => set({ startArrowhead: event.target.checked ? 'arrow' : 'none' })}
-          />
-          Start arrow
-        </label>
-        <label className="flex items-center gap-1.5">
-          <input
-            type="checkbox"
-            className="accent-primary"
-            checked={p.endArrowhead === 'arrow'}
-            onChange={(event) => set({ endArrowhead: event.target.checked ? 'arrow' : 'none' })}
-          />
-          End arrow
-        </label>
+      <div className="grid grid-cols-2 gap-2">
+        <ArrowheadSelect
+          label="Start"
+          value={p.startArrowhead}
+          onChange={(startArrowhead) => set({ startArrowhead })}
+        />
+        <ArrowheadSelect
+          label="End"
+          value={p.endArrowhead}
+          onChange={(endArrowhead) => set({ endArrowhead })}
+        />
       </div>
+      {CONNECTOR_LABEL_SLOTS.map((slot) => (
+        <ConnectorLabelInput key={slot} element={element} slot={slot} />
+      ))}
     </Section>
+  );
+}
+
+const ARROWHEAD_GROUPS: ReadonlyArray<{
+  label: string;
+  options: ReadonlyArray<{ value: Arrowhead; label: string }>;
+}> = [
+  {
+    label: 'General',
+    options: [
+      { value: 'none', label: 'None' },
+      { value: 'arrow', label: 'Arrow' },
+      { value: 'open-arrow', label: 'Open arrow' },
+      { value: 'circle', label: 'Circle' },
+    ],
+  },
+  {
+    label: 'UML',
+    options: [
+      { value: 'triangle', label: 'Inheritance' },
+      { value: 'diamond', label: 'Aggregation' },
+      { value: 'diamond-filled', label: 'Composition' },
+    ],
+  },
+  {
+    label: 'ER',
+    options: [
+      { value: 'er-one', label: 'One' },
+      { value: 'er-only-one', label: 'Exactly one' },
+      { value: 'er-zero-or-one', label: 'Zero or one' },
+      { value: 'er-many', label: 'Many' },
+      { value: 'er-one-or-many', label: 'One or many' },
+      { value: 'er-zero-or-many', label: 'Zero or many' },
+    ],
+  },
+];
+
+function ArrowheadSelect({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: Arrowhead;
+  onChange: (value: Arrowhead) => void;
+}) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="grid gap-1 text-xs text-muted-foreground">
+      {label}
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(ArrowheadSchema.parse(event.target.value))}
+        className="h-8 w-full rounded-md border bg-transparent px-1 text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      >
+        {ARROWHEAD_GROUPS.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.options.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const LABEL_SLOT_TITLE: Record<ConnectorLabelSlot, string> = {
+  start: 'Start label',
+  middle: 'Middle label',
+  end: 'End label',
+};
+
+function ConnectorLabelInput({
+  element,
+  slot,
+}: {
+  element: ConnectorElement;
+  slot: ConnectorLabelSlot;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    commitConnectorLabel(element.id, slot, draft);
+    setDraft(null);
+  };
+  return (
+    <label htmlFor={id} className="grid gap-1 text-xs text-muted-foreground">
+      {LABEL_SLOT_TITLE[slot]}
+      <input
+        id={id}
+        value={draft ?? connectorLabel(element.properties, slot)}
+        maxLength={CONNECTOR_LABEL_MAX_LENGTH}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit();
+        }}
+        className="h-8 w-full rounded-md border bg-transparent px-2 text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      />
+    </label>
   );
 }
 

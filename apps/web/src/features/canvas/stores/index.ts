@@ -18,6 +18,7 @@ export { GRID_SIZE, useSnapStore } from './snap-store';
 export { type SyncStatus, useSyncStore } from './sync-store';
 export {
   editingElementId,
+  editingLabel,
   IDLE,
   type InteractionState,
   type ToolId,
