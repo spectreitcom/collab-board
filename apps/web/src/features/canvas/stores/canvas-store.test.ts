@@ -1,0 +1,70 @@
+import type { CanvasElement } from '@board/contracts';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { createConnectorElement, createElement } from '../model/element-model';
+import { resetEditorStores, setCanvasChangeListener, useCanvasStore } from '.';
+
+const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const USER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
+const session = { boardId: BOARD, userId: USER, canEdit: true };
+const context = (orderKey: string) => ({
+  boardId: BOARD,
+  userId: USER,
+  orderKey,
+  now: new Date('2026-12-02T10:00:00Z'),
+});
+
+function snapshot(): CanvasElement[] {
+  const a = createElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 100 }, context('a0'));
+  const b = createElement('RECTANGLE', { x: 400, y: 0, width: 100, height: 100 }, context('a1'));
+  // Stored end positions are stale: they are derived again when the board is loaded.
+  const connector = createConnectorElement(
+    { elementId: a.id, anchor: 'auto', x: -50, y: -50 },
+    { elementId: b.id, anchor: 'auto', x: -50, y: -50 },
+    context('a2'),
+  );
+  return [a, b, connector];
+}
+
+describe('canvas store', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    setCanvasChangeListener(null);
+  });
+
+  it('can start twice from the same (frozen) snapshot and derives connector positions', () => {
+    const elements = snapshot();
+    useCanvasStore.getState().start(session, elements);
+    // React StrictMode runs the editor effect twice with the same snapshot objects.
+    expect(() => useCanvasStore.getState().start(session, elements)).not.toThrow();
+    const connector = useCanvasStore.getState().elements[elements[2]!.id]!;
+    expect(connector.type === 'CONNECTOR' && connector.properties.source.x).toBe(100);
+  });
+
+  it('reports local changes but not server state or derived connector geometry', () => {
+    const elements = snapshot();
+    const listener = vi.fn();
+    useCanvasStore.getState().start(session, elements);
+    setCanvasChangeListener(listener);
+    const [a, b, connector] = elements as [CanvasElement, CanvasElement, CanvasElement];
+
+    useCanvasStore.getState().update({ [b.id]: { x: 600 } });
+    expect(listener).toHaveBeenLastCalledWith([b.id]);
+
+    useCanvasStore.getState().remove([a.id]);
+    expect(listener).toHaveBeenLastCalledWith([a.id, connector.id]);
+
+    listener.mockClear();
+    useCanvasStore.getState().applyAuthoritative([{ ...b, x: 10 }], []);
+    useCanvasStore.getState().acknowledge([{ ...b, version: 9 }]);
+    expect(listener).not.toHaveBeenCalled();
+    expect(useCanvasStore.getState().elements[b.id]).toMatchObject({ x: 10, version: 9 });
+  });
+
+  it('removes connectors of elements the server reports as gone', () => {
+    const elements = snapshot();
+    useCanvasStore.getState().start(session, elements);
+    useCanvasStore.getState().applyAuthoritative([], [elements[0]!.id]);
+    expect(useCanvasStore.getState().order).toEqual([elements[1]!.id]);
+  });
+});

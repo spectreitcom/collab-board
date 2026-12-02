@@ -1,4 +1,13 @@
 import {
+  type BoardOperationRequest,
+  type BoardOperationResult,
+  BoardOperationResultSchema,
+  type CanvasChangesResponse,
+  CanvasChangesResponseSchema,
+  CanvasConflictResponseSchema,
+  type CanvasSnapshot,
+  CanvasSnapshotSchema,
+  type ElementConflict,
   type Asset,
   AssetSchema,
   type AssetUploadTicket,
@@ -40,6 +49,7 @@ import {
   UserProfileSchema,
 } from '@board/contracts';
 
+import { ApiError } from './api-error.js';
 import type { HttpClient } from './http-client.js';
 
 /** Paths are relative to the API base URL (`/api`). */
@@ -186,3 +196,37 @@ export function createAssetsApi(http: HttpClient) {
 }
 
 export type AssetsApi = ReturnType<typeof createAssetsApi>;
+
+/** Authoritative states returned with a `409 VERSION_CONFLICT` from `POST /boards/:id/operations`, or null. */
+export function canvasConflictsOf(error: unknown): ElementConflict[] | null {
+  if (!(error instanceof ApiError) || error.code !== 'VERSION_CONFLICT') return null;
+  const parsed = CanvasConflictResponseSchema.safeParse(error.body);
+  return parsed.success ? parsed.data.conflicts : null;
+}
+
+export function createCanvasApi(http: HttpClient) {
+  return {
+    snapshot: (boardId: string, signal?: AbortSignal): Promise<CanvasSnapshot> =>
+      http.request('GET', `v1/boards/${enc(boardId)}/canvas`, {
+        schema: CanvasSnapshotSchema,
+        ...(signal ? { signal } : {}),
+      }),
+    changes: (
+      boardId: string,
+      afterRevision: string,
+      limit?: number,
+    ): Promise<CanvasChangesResponse> =>
+      http.request('GET', `v1/boards/${enc(boardId)}/operations`, {
+        query: { afterRevision, limit },
+        schema: CanvasChangesResponseSchema,
+      }),
+    /** Commits a batch; a stale element version rejects with an ApiError (see `canvasConflictsOf`). */
+    apply: (batch: BoardOperationRequest): Promise<BoardOperationResult> =>
+      http.request('POST', `v1/boards/${enc(batch.boardId)}/operations`, {
+        body: batch,
+        schema: BoardOperationResultSchema,
+      }),
+  };
+}
+
+export type CanvasApi = ReturnType<typeof createCanvasApi>;

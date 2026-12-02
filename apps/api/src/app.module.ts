@@ -7,6 +7,7 @@ import { AppConfig } from './config/app-config';
 import { AppConfigModule } from './config/config.module';
 import { AssetsModule } from './modules/assets/assets.module';
 import { BoardsModule } from './modules/boards/boards.module';
+import { CanvasModule } from './modules/canvas/canvas.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
@@ -56,6 +57,7 @@ import { SharedModule } from './shared/shared.module';
     WorkspacesModule,
     BoardsModule,
     AssetsModule,
+    CanvasModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

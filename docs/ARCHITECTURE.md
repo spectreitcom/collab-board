@@ -51,7 +51,10 @@ src/
 ├── generated/prisma/           generated Prisma client (git-ignored)
 └── modules/
     ├── health/                 liveness/readiness (supporting module, no domain layer)
-    └── identity/               accounts, sessions, tokens (DDD layers; see DOMAIN_MODEL.md)
+    ├── identity/               accounts, sessions, tokens (DDD layers; see DOMAIN_MODEL.md)
+    ├── workspaces/, boards/    workspaces, members, invitations; boards, favorites, BoardAccessPolicy
+    ├── assets/                 uploads to S3-compatible storage, link previews (ADR-013)
+    └── canvas/                 canvas elements, board revisions, operation journal (ADR-009, ADR-010)
 ```
 
 Each business module follows the layering from spec section 5.2:
@@ -88,8 +91,12 @@ queries (`@nestjs/cqrs`, ADR-004). Reliable cross-module events use a transactio
   comments, … follow in later phases); routes stay thin.
 - Board editor (`features/canvas`, ADR-006, ADR-011): `/boards/$boardId` renders full-screen and loads the editor
   lazily inside `ClientOnly` (Konva never runs during SSR); `/boards/$boardId/settings` holds board metadata. Zustand
-  stores per concern, tools with an interaction state machine, editor commands as the single write path. Phase 4 keeps
-  the content in memory only — persistence arrives in Phase 5.
+  stores per concern, tools with an interaction state machine, editor commands as the single write path.
+- Canvas persistence (Phase 5, ADR-009/010): the editor starts from `GET /boards/:id/canvas` (snapshot, never refetched in
+  the background); the canvas store reports locally changed element ids to `CanvasSync` (`features/canvas/sync`), which
+  diffs the server-confirmed state against the editor model, sends operation batches (autosave after 500 ms of quiet,
+  at least every 2 s), retries with the same operation id, and reconciles version conflicts with the authoritative
+  state. The header shows the save state.
 - Media on the canvas (Phase 4b): images are uploaded with presigned POSTs to MinIO and served through `/storage/`
   presigned URLs on the same origin (ADR-013); link cards get server-side previews; supported videos (YouTube, Vimeo,
   Loom) play in a sandboxed iframe overlay; pen, highlighter, eraser and connectors are canvas elements.

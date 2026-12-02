@@ -137,12 +137,12 @@ favorites, recent).
 
 **Consumers:** `workspaces.workspace-deleted` → all boards of the workspace become `DELETED` (idempotent).
 
-**Deferred:** duplicating canvas elements with new ids and remapped references (Phase 5, when elements exist).
+**Deferred:** duplicating canvas elements with new ids and remapped references — moved from Phase 5 to Phase 9:
+image elements reference assets of the source board, so content is copied together with assets (ADR-010).
 
-### Canvas — shared contracts only (Phase 4)
+### Canvas (`apps/api/src/modules/canvas`) — Phase 5
 
-The backend Canvas module arrives in Phase 5. Phase 4 defines the element contract in `@board/contracts`
-(`canvas/elements.ts`), used by the editor's local model and later by the API:
+Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations.ts`), shared by the editor and the API:
 
 - Common properties from spec 10.3; `rotation` in degrees `[0, 360)` around the top-left corner.
 - Discriminated union by `type` for the editable types: `STICKY_NOTE` (text, colours, font, alignment), `TEXT`,
@@ -156,6 +156,24 @@ The backend Canvas module arrives in Phase 5. Phase 4 defines the element contra
   duplicating elements remaps connectors between duplicated elements to the copies.
 - Rules from spec 10.13 enforced by the schema: finite coordinates within ±1,000,000, positive sizes with type-specific
   minimums (`ELEMENT_MIN_SIZE`), opacity in `[0, 1]`, alphanumeric order keys, properties validated per type.
+
+Backend (ADR-009, ADR-010):
+
+- **Aggregate `CanvasElement`** (one per element — the canvas is not an aggregate, spec 10.2): `create`, `change`
+  (move/resize/rotate/reorder/properties/lock), `delete`, `deleteByCascade`, `restoreDeleted`. Every change checks the
+  expected version and increments `version`; deleted elements cannot be modified; a locked element accepts only being
+  unlocked; geometry, opacity and order key are validated; `parentId` must be null until groups (Phase 7).
+- **Port `ElementTypeRules`** (domain) — properties validation and minimum sizes per type, implemented in infrastructure
+  with the shared Zod schemas, so the domain stays framework-free. Limits mirrored in the domain are checked against the
+  contracts by a unit test.
+- **Command `ApplyBoardOperationsCommand`** (ApplyCanvasOperationsCommand in spec 10.10): row lock on the board's canvas
+  state, idempotency by `(board, operationId)`, operations in order, cascade deletion of connectors, connector ends must be
+  live elements of the same board, one revision per batch, journal entry; conflicts → `CanvasConflictException` with the
+  authoritative states.
+- **Queries** `GetCanvasSnapshotQuery`, `GetCanvasChangesQuery` (read model, `REPEATABLE READ`).
+- Not yet: per-element commands from spec 10.10 as separate classes (they are operation types of the batch),
+  group/align/distribute (Phase 7), domain events for broadcasting (Phase 6), copying content when duplicating a board
+  (Phase 9).
 
 ### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
 

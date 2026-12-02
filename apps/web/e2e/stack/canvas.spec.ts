@@ -3,8 +3,8 @@ import { expect, type Page, test } from '@playwright/test';
 import { createBoard, createWorkspace, open, register, uniqueEmail } from './helpers';
 
 /*
- * Board editor (Phase 4: local state only). The canvas is a bitmap, so assertions use the accessible element list
- * ("Board elements"), whose items carry the element geometry as `data-*` attributes.
+ * Board editor. The canvas is a bitmap, so assertions use the accessible element list ("Board elements"), whose
+ * items carry the element geometry as `data-*` attributes.
  */
 
 async function openEditor(page: Page, name: string) {
@@ -49,7 +49,7 @@ async function elements(page: Page): Promise<ElementInfo[]> {
 
 test('creates, edits, moves, reorders and deletes elements', async ({ page }) => {
   const { at } = await openEditor(page, 'Canvas basics');
-  await expect(page.getByText('Local draft — changes are not saved yet')).toBeVisible();
+  await expect(page.getByTestId('save-status')).toHaveText('All changes saved');
 
   // Sticky note via keyboard shortcut; the text editor opens immediately.
   await page.keyboard.press('n');
@@ -113,12 +113,13 @@ test('creates, edits, moves, reorders and deletes elements', async ({ page }) =>
   await page.keyboard.press('Escape');
   await expect(elementList(page)).toHaveText(['Sticky note: Hello canvas', 'Rectangle']);
 
-  // A direct load renders the page on the server and starts the editor in the browser. Content is local-only until
-  // Phase 5 adds persistence, so it is gone after the reload — as the header warns.
+  // Changes are saved automatically; a direct load (server render, then the editor in the browser) restores them.
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  const saved = await elements(page);
   await open(page, page.url());
   await expect(page.getByTestId('board-canvas').locator('canvas').first()).toBeVisible();
-  await expect(page.getByText('Local draft — changes are not saved yet')).toBeVisible();
-  await expect(elementList(page)).toHaveCount(0);
+  await expect(elementList(page)).toHaveText(['Sticky note: Hello canvas', 'Rectangle']);
+  expect(await elements(page)).toEqual(saved);
 });
 
 test('resizes (optionally keeping the ratio) and rotates with the transformer handles', async ({
@@ -298,6 +299,10 @@ test('stays smooth with 512 elements', async ({ page }, testInfo) => {
   }
   await expect(elementList(page)).toHaveCount(512);
   await page.keyboard.press('Escape');
+  // 512 new elements are saved in a few batches.
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved', {
+    timeout: 30_000,
+  });
 
   const measure = async (gesture: () => Promise<void>) => {
     await page.evaluate(() => {

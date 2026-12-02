@@ -50,6 +50,18 @@ describe('GlobalExceptionFilter', () => {
     });
   });
 
+  it('adds exception extensions without letting them override the contract fields', () => {
+    class WithConflicts extends ElementVersionConflict {
+      override readonly extensions = { conflicts: [{ elementId: 'e1' }], code: 'NOPE' };
+    }
+    expect(run(new WithConflicts('Conflict')).body).toEqual({
+      code: 'VERSION_CONFLICT',
+      reason: 'ELEMENT_VERSION_CONFLICT',
+      message: 'Conflict',
+      conflicts: [{ elementId: 'e1' }],
+    });
+  });
+
   it('turns ValidationPipe messages into structured details', () => {
     const { status, body } = run(new BadRequestException(['name must be a string']));
     expect(status).toBe(400);

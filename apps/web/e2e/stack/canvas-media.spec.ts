@@ -140,7 +140,9 @@ test('pasted video links play in place; other links become cards', async ({ page
   await dialog.getByRole('button', { name: 'Add to board' }).click();
   await expect(items(page)).toHaveCount(2);
   await expect(items(page).last()).toHaveText(/^Link: .+ \(selected\)$/);
-  await expect(page.getByRole('status')).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole('list', { name: 'Uploads' }).getByRole('status')).toHaveCount(0, {
+    timeout: 15_000,
+  });
 });
 
 test('draws with the pen and the highlighter and erases strokes', async ({ page }) => {

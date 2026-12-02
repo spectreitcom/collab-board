@@ -25,6 +25,8 @@ export function configureApp(app: INestApplication): void {
       contentSecurityPolicy: config.isProduction ? undefined : false,
     }),
   );
+  // Operation batches with freehand strokes exceed Express's default 100 kB JSON limit (Nginx allows 25 MB).
+  (app as NestExpressApplication).useBodyParser('json', { limit: '2mb' });
   app.use(cookieParser());
   app.setGlobalPrefix(API_PREFIX);
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });

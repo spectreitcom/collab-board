@@ -285,10 +285,9 @@ describe('Workspaces and boards (HTTP + PostgreSQL + Redis + outbox)', () => {
         version: 1,
       });
       expect(copy.id).not.toBe(source.id);
-      const [revision] = await t.sql(
-        `select revision from board_canvas_states where board_id = '${copy.id}'`,
-      );
-      expect(revision).toBe('0');
+      // Board content is not copied yet (Phase 9, together with assets): the copy starts empty.
+      const canvas = await member.get(`/boards/${copy.id}/canvas`).expect(200);
+      expect(canvas.body).toMatchObject({ revision: '0', elements: [] });
     });
 
     it('deletes boards (owner only); deleted boards are gone', async () => {

@@ -273,3 +273,17 @@ export type CanvasElement = z.infer<typeof CanvasElementSchema>;
 
 /** Element properties by type, for type-safe updates. */
 export type ElementProperties = CanvasElement['properties'];
+
+/** Property schema per element type (server-side validation of merged partial updates, spec 10.13). */
+export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.ZodType>> = {
+  STICKY_NOTE: StickyNotePropertiesSchema,
+  TEXT: TextPropertiesSchema,
+  RECTANGLE: ShapePropertiesSchema,
+  ELLIPSE: ShapePropertiesSchema,
+  DIAMOND: ShapePropertiesSchema,
+  TRIANGLE: ShapePropertiesSchema,
+  IMAGE: ImagePropertiesSchema,
+  LINK: LinkPropertiesSchema,
+  FREEHAND: FreehandPropertiesSchema,
+  CONNECTOR: ConnectorPropertiesSchema,
+};

@@ -41,10 +41,8 @@ export class PrismaBoardRepository implements BoardRepository {
       if (await db.board.findUnique({ where: { id }, select: { id: true } })) {
         throw new BoardVersionConflictException(board.loadedVersion);
       }
-      // New board: its canvas state starts at revision 0 (spec section 19).
-      await db.board.create({
-        data: { id, ...data, canvasState: { create: { revision: 0n, updatedAt: data.createdAt } } },
-      });
+      // The canvas state (revision) is created by the Canvas module on the first commit.
+      await db.board.create({ data: { id, ...data } });
     });
   }
 

@@ -4,9 +4,15 @@ import { useSelectionStore } from './selection-store';
 import { useToolStore } from './tool-store';
 import { useViewportStore } from './viewport-store';
 
-export { type EditorSession, type ElementPatch, useCanvasStore } from './canvas-store';
+export {
+  type EditorSession,
+  type ElementPatch,
+  setCanvasChangeListener,
+  useCanvasStore,
+} from './canvas-store';
 export { type MediaTask, useMediaStore } from './media-store';
 export { useSelectionStore } from './selection-store';
+export { type SyncStatus, useSyncStore } from './sync-store';
 export {
   editingElementId,
   IDLE,

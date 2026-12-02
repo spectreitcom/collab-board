@@ -1,0 +1,323 @@
+import type { BoardOperationRequest, CanvasElementDraft, ElementOperation } from '@board/contracts';
+
+import type {
+  BoardAccessSummary,
+  BoardDirectory,
+  TransactionManager,
+} from '../../../shared/application';
+import { UserId } from '../../../shared/domain';
+import {
+  type BoardRevisions,
+  CanvasEditDeniedException,
+  CanvasElement,
+  type CanvasElementRepository,
+  type ElementId,
+  type JournalEntry,
+  type OperationJournal,
+  OperationIdReusedException,
+} from '../domain';
+import { ZodElementTypeRules } from '../infrastructure/zod-element-type-rules';
+import { ApplyBoardOperationsCommand, ApplyBoardOperationsHandler } from './apply-board-operations';
+import { CanvasAccess } from './canvas-access';
+import { CanvasConflictException } from './views';
+
+const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const OTHER_BOARD = '1b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const alice = UserId.generate();
+const bob = UserId.generate();
+
+class InMemoryElements implements CanvasElementRepository {
+  readonly rows = new Map<string, ReturnType<CanvasElement['toSnapshot']>>();
+
+  findByIds(boardId: string, ids: readonly string[]): Promise<CanvasElement[]> {
+    return Promise.resolve(
+      ids
+        .map((id) => this.rows.get(id))
+        .filter((row) => row?.boardId === boardId)
+        .map((row) => CanvasElement.restore(row!)),
+    );
+  }
+  existsOnOtherBoard(boardId: string, ids: readonly string[]): Promise<boolean> {
+    return Promise.resolve(
+      ids.some(
+        (id) => this.rows.get(id)?.boardId !== undefined && this.rows.get(id)?.boardId !== boardId,
+      ),
+    );
+  }
+  findConnectorsAttachedTo(boardId: string, ids: readonly ElementId[]): Promise<CanvasElement[]> {
+    const set = new Set<string>(ids);
+    return Promise.resolve(
+      [...this.rows.values()]
+        .map((row) => CanvasElement.restore(row))
+        .filter((e) => e.boardId === boardId && !e.isDeleted && e.isAttachedToAny(set)),
+    );
+  }
+  saveAll(elements: readonly CanvasElement[]): Promise<void> {
+    for (const e of elements) this.rows.set(e.id, e.toSnapshot());
+    return Promise.resolve();
+  }
+  get(id: string) {
+    return this.rows.get(id);
+  }
+}
+
+class InMemoryRevisions implements BoardRevisions {
+  revision = 0n;
+  lock(): Promise<bigint> {
+    return Promise.resolve(this.revision);
+  }
+  advance(_boardId: string, revision: bigint): Promise<void> {
+    this.revision = revision;
+    return Promise.resolve();
+  }
+}
+
+class InMemoryJournal implements OperationJournal {
+  readonly entries: JournalEntry[] = [];
+  find(boardId: string, operationId: string): Promise<JournalEntry | null> {
+    return Promise.resolve(
+      this.entries.find((e) => e.boardId === boardId && e.operationId === operationId) ?? null,
+    );
+  }
+  append(entry: JournalEntry): Promise<void> {
+    this.entries.push(entry);
+    return Promise.resolve();
+  }
+}
+
+function setup(canEdit = true) {
+  const elements = new InMemoryElements();
+  const revisions = new InMemoryRevisions();
+  const journal = new InMemoryJournal();
+  const directory: BoardDirectory = {
+    access: (boardId): Promise<BoardAccessSummary | null> =>
+      Promise.resolve(
+        boardId === BOARD ? { boardId, workspaceId: 'ws', canView: true, canEdit } : null,
+      ),
+  };
+  const tx: TransactionManager = { run: (work) => work() };
+  const handler = new ApplyBoardOperationsHandler(
+    new CanvasAccess(directory),
+    tx,
+    elements,
+    revisions,
+    journal,
+    new ZodElementTypeRules(),
+    { now: () => new Date('2026-12-02T10:00:00Z') },
+  );
+  const apply = (
+    actor: UserId,
+    operations: ElementOperation[],
+    operationId = crypto.randomUUID(),
+  ) =>
+    handler.execute(
+      new ApplyBoardOperationsCommand(actor, BOARD, {
+        operationId,
+        boardId: BOARD,
+        clientId: 'tab-1',
+        baseRevision: '0',
+        operations,
+      } satisfies BoardOperationRequest),
+    );
+  return { elements, revisions, journal, apply };
+}
+
+function note(id = crypto.randomUUID(), x = 0): CanvasElementDraft {
+  return {
+    id,
+    type: 'STICKY_NOTE',
+    x,
+    y: 0,
+    width: 200,
+    height: 200,
+    rotation: 0,
+    orderKey: 'a0',
+    opacity: 1,
+    locked: false,
+    visible: true,
+    parentId: null,
+    properties: {
+      text: '',
+      backgroundColor: '#fde68a',
+      textColor: '#1f2937',
+      fontFamily: 'SANS',
+      fontSize: 20,
+      textAlign: 'center',
+      verticalAlign: 'middle',
+    },
+  };
+}
+
+function connector(from: string, to: string | null): CanvasElementDraft {
+  return {
+    id: crypto.randomUUID(),
+    type: 'CONNECTOR',
+    x: 0,
+    y: 0,
+    width: 100,
+    height: 1,
+    rotation: 0,
+    orderKey: 'a1',
+    opacity: 1,
+    locked: false,
+    visible: true,
+    parentId: null,
+    properties: {
+      source: { elementId: from, anchor: 'auto', x: 0, y: 0 },
+      target: { elementId: to, anchor: 'auto', x: 100, y: 0 },
+      routing: 'straight',
+      strokeColor: '#111827',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+      points: [],
+    },
+  };
+}
+
+const create = (element: CanvasElementDraft): ElementOperation => ({
+  type: 'CREATE_ELEMENT',
+  elementId: element.id,
+  payload: { element },
+});
+const move = (id: string, expectedVersion: number, x: number): ElementOperation => ({
+  type: 'MOVE_ELEMENT',
+  elementId: id,
+  expectedVersion,
+  payload: { x, y: 0 },
+});
+const remove = (id: string, expectedVersion: number): ElementOperation => ({
+  type: 'DELETE_ELEMENT',
+  elementId: id,
+  expectedVersion,
+  payload: {},
+});
+
+describe('ApplyBoardOperationsHandler', () => {
+  it('commits a batch as one revision with server-assigned authorship and journals it', async () => {
+    const { apply, journal, elements } = setup();
+    const a = note();
+    const b = note();
+    const result = await apply(alice, [create(a), create(b)]);
+    expect(result).toMatchObject({ revision: '1', duplicate: false });
+    expect(result.elements.map((e) => [e.id, e.version, e.createdBy])).toEqual([
+      [a.id, 1, alice],
+      [b.id, 1, alice],
+    ]);
+    expect(journal.entries).toHaveLength(1);
+    expect(journal.entries[0]).toMatchObject({
+      revision: 1n,
+      type: 'CREATE_ELEMENT',
+      actorId: alice,
+    });
+    expect(elements.get(a.id)?.boardId).toBe(BOARD);
+  });
+
+  it('returns the stored result for a duplicate operation id without applying it again', async () => {
+    const { apply, revisions, journal } = setup();
+    const a = note();
+    const operationId = crypto.randomUUID();
+    const first = await apply(alice, [create(a)], operationId);
+    const again = await apply(alice, [create(a)], operationId);
+    expect(again).toEqual({ ...first, duplicate: true });
+    expect(revisions.revision).toBe(1n);
+    expect(journal.entries).toHaveLength(1);
+    await expect(apply(bob, [create(note())], operationId)).rejects.toThrow(
+      OperationIdReusedException,
+    );
+  });
+
+  it('accepts changes to independent elements based on an old board revision', async () => {
+    const { apply } = setup();
+    const a = note();
+    const b = note();
+    await apply(alice, [create(a), create(b)]);
+    await apply(alice, [move(a.id, 1, 10)]);
+    // Bob still has revision 1, but element b is unchanged: accepted.
+    const result = await apply(bob, [move(b.id, 1, 20)]);
+    expect(result.revision).toBe('3');
+    expect(result.elements[0]).toMatchObject({ x: 20, version: 2, updatedBy: bob });
+  });
+
+  it('rejects stale versions atomically and returns authoritative states', async () => {
+    const { apply, elements, revisions } = setup();
+    const a = note();
+    const b = note();
+    await apply(alice, [create(a), create(b)]);
+    await apply(alice, [move(a.id, 1, 50)]);
+    const error = await apply(bob, [move(b.id, 1, 99), move(a.id, 1, 70)]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(CanvasConflictException);
+    const { conflicts } = error as CanvasConflictException;
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]).toMatchObject({ elementId: a.id, element: { x: 50, version: 2 } });
+    // Nothing from the batch was applied (b unchanged), no revision consumed.
+    expect(elements.get(b.id)).toMatchObject({ x: 0, version: 1 });
+    expect(revisions.revision).toBe(2n);
+  });
+
+  it('reports missing elements as conflicts without state', async () => {
+    const { apply } = setup();
+    const missing = crypto.randomUUID();
+    const error = (await apply(alice, [move(missing, 1, 1)]).catch(
+      (e: unknown) => e,
+    )) as CanvasConflictException;
+    expect(error.conflicts).toEqual([{ elementId: missing, element: null }]);
+  });
+
+  it('deletes connectors together with the elements they are attached to', async () => {
+    const { apply, elements } = setup();
+    const a = note();
+    const b = note();
+    const c = connector(a.id, b.id);
+    await apply(alice, [create(a), create(b), create(c)]);
+    const result = await apply(alice, [remove(a.id, 1), remove(c.id, 1)]);
+    expect(result.elements.map((e) => [e.id, e.deletedAt !== null])).toEqual(
+      expect.arrayContaining([
+        [a.id, true],
+        [c.id, true],
+      ]),
+    );
+    expect(result.elements).toHaveLength(2);
+    expect(elements.get(b.id)?.deletedAt).toBeNull();
+  });
+
+  it('rejects connectors to elements that are not on the board', async () => {
+    const { apply, elements } = setup();
+    const a = note();
+    await apply(alice, [create(a)]);
+    await apply(alice, [remove(a.id, 1)]);
+    const error = (await apply(bob, [create(connector(a.id, null))]).catch(
+      (e: unknown) => e,
+    )) as CanvasConflictException;
+    expect(error).toBeInstanceOf(CanvasConflictException);
+    expect(error.conflicts).toHaveLength(1);
+    expect(error.conflicts[0]?.elementId).toBe(a.id);
+    expect(typeof error.conflicts[0]?.element?.deletedAt).toBe('string');
+    expect([...elements.rows.values()].filter((e) => e.type === 'CONNECTOR')).toHaveLength(0);
+  });
+
+  it('never reuses an element id from another board', async () => {
+    const { apply, elements } = setup();
+    const a = note();
+    await elements.saveAll([
+      CanvasElement.restore({
+        ...CanvasElement.create(
+          OTHER_BOARD,
+          { ...a, id: a.id as ElementId },
+          {
+            actor: alice,
+            now: new Date(),
+            rules: new ZodElementTypeRules(),
+          },
+        ).toSnapshot(),
+      }),
+    ]);
+    await expect(apply(alice, [create(a)])).rejects.toMatchObject({ reason: 'ELEMENT_ID_TAKEN' });
+  });
+
+  it('requires edit permission', async () => {
+    const { apply } = setup(false);
+    await expect(apply(alice, [create(note())])).rejects.toThrow(CanvasEditDeniedException);
+  });
+});

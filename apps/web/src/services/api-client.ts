@@ -4,6 +4,7 @@ import {
   createAuthApi,
   createAssetsApi,
   createBoardsApi,
+  createCanvasApi,
   createHttpClient,
   createUsersApi,
   createWorkspacesApi,
@@ -63,3 +64,4 @@ export const usersApi = createUsersApi(apiClient);
 export const workspacesApi = createWorkspacesApi(apiClient);
 export const boardsApi = createBoardsApi(apiClient);
 export const assetsApi = createAssetsApi(apiClient);
+export const canvasApi = createCanvasApi(apiClient);

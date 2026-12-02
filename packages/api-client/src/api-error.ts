@@ -14,6 +14,8 @@ export class ApiError extends Error {
     readonly details: readonly ErrorDetail[] = [],
     readonly correlationId?: string,
     readonly reason?: string,
+    /** The raw error body, for endpoints that add fields to `ErrorResponse` (e.g. canvas conflicts). */
+    readonly body?: unknown,
   ) {
     super(message);
   }
@@ -24,7 +26,15 @@ export class ApiError extends Error {
     const parsed = ErrorResponseSchema.safeParse(body);
     if (parsed.success) {
       const { code, reason, message, details, correlationId } = parsed.data;
-      return new ApiError(response.status, code, message, details ?? [], correlationId, reason);
+      return new ApiError(
+        response.status,
+        code,
+        message,
+        details ?? [],
+        correlationId,
+        reason,
+        body,
+      );
     }
     return new ApiError(
       response.status,

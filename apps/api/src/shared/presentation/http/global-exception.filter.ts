@@ -76,7 +76,15 @@ export class GlobalExceptionFilter implements ExceptionFilter {
   private toErrorResponse(exception: unknown): { status: number; body: ErrorResponse } {
     if (exception instanceof DomainException) {
       const { status, code } = CATEGORY_TO_HTTP[exception.category];
-      return { status, body: { code, reason: exception.reason, message: exception.message } };
+      return {
+        status,
+        body: {
+          ...exception.extensions,
+          code,
+          reason: exception.reason,
+          message: exception.message,
+        },
+      };
     }
 
     if (exception instanceof HttpException) {

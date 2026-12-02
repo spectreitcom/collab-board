@@ -172,15 +172,16 @@ pociągnięcia i połączenia działają (połączenia podążają za elementami
 
 ### Faza 5 – Persystencja canvas (sekcje 10, 19)
 
-- [ ] Agregat `CanvasElement` + VO (Geometry, Color, OrderKey…), reguły biznesowe.
-- [ ] Prisma: `CanvasElement`, `BoardOperation`, rewizje `BoardCanvasState`.
-- [ ] Komenda `ApplyBoardOperations`: transakcja, `SELECT … FOR UPDATE` na `BoardCanvasState`, idempotencja (`boardId+operationId`), optimistic concurrency per element, inkrementacja rewizji, zapis operacji.
-- [ ] Zapytania: snapshot tablicy, operacje od rewizji.
-- [ ] REST: `GET /boards/:id/canvas`, `POST /boards/:id/operations` (fallback/autosave).
-- [ ] Frontend: ładowanie snapshotu, batching operacji, autosave.
-- [ ] Testy integracyjne: idempotencja, konflikty wersji, kolejność rewizji. ADR-009, ADR-010.
+- [x] Agregat `CanvasElement` + reguły biznesowe (geometria, przezroczystość, klucz porządku, blokada, usunięte, wersja); walidacja właściwości per typ przez port `ElementTypeRules`.
+- [x] Prisma: `CanvasElement`, `BoardOperation`, rewizje `BoardCanvasState` (przeniesione do `canvas.prisma`), ograniczenia CHECK.
+- [x] Komenda `ApplyBoardOperations`: transakcja, `SELECT … FOR UPDATE` na `BoardCanvasState`, idempotencja (`boardId+operationId`), optimistic concurrency per element, kaskadowe usuwanie połączeń, inkrementacja rewizji, zapis operacji.
+- [x] Zapytania: snapshot tablicy (`REPEATABLE READ`), operacje od rewizji.
+- [x] REST: `GET /boards/:id/canvas`, `GET` + `POST /boards/:id/operations` (fallback/autosave).
+- [x] Frontend: ładowanie snapshotu, batching operacji (diff stanu potwierdzonego), autosave, ponawianie z tym samym ID, rekonsyliacja konfliktów, wskaźnik zapisu.
+- [x] Testy integracyjne: idempotencja (też równoległe duplikaty), konflikty wersji, kolejność rewizji (równoległe batche). ADR-009, ADR-010.
 
 **Akceptacja:** odświeżenie strony przywraca stan; duplikat operacji nie zmienia stanu; konflikt zwraca autorytatywny stan elementu.
+**Status (2026-12-02): ukończona** — szczegóły w `PROGRESS.md`. Kopiowanie treści przy duplikowaniu tablicy przeniesione do Fazy 9 (razem z assetami).
 
 ### Faza 6 – Współpraca w czasie rzeczywistym (sekcja 11) — **koniec ścieżki do MVP-core**
 
@@ -213,7 +214,7 @@ Zaproszenia do tablic, role tablicowe, share linki, wątki komentarzy, odpowiedz
 
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
-Szablony + galeria, tworzenie tablic z szablonu, miniatury tablic, lista assetów workspace'u, sprzątanie nieużywanych assetów, SVG/PDF. (MinIO z presigned URL, walidacja i element Image — zrobione w Fazie 4b, ADR-013.)
+Szablony + galeria, tworzenie tablic z szablonu, kopiowanie treści przy duplikowaniu tablicy (przeniesione z Fazy 5), miniatury tablic, lista assetów workspace'u, sprzątanie nieużywanych assetów, SVG/PDF. (MinIO z presigned URL, walidacja i element Image — zrobione w Fazie 4b, ADR-013.)
 
 ### Faza 10 – Historia i eksport (sekcje 15, 18)
 
@@ -242,4 +243,4 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-Po potwierdzeniu decyzji D1–D4: start **Fazy 1, krok 1.1** (monorepo + konfiguracje współdzielone).
+Faza 6 — współpraca w czasie rzeczywistym (Fazy 1–5 ukończone).

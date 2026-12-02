@@ -1,0 +1,75 @@
+// Canvas bounded context (spec sections 10, 15, 19). Owned by apps/api/src/modules/canvas.
+// Rows belong to a board (foreign keys with cascade): canvas data has no meaning without its board.
+
+/// Current canvas revision (spec section 19). Created lazily by the first commit; locked per commit
+/// (`SELECT … FOR UPDATE`) to serialize revisions of one board.
+model BoardCanvasState {
+  boardId   String   @id @map("board_id") @db.Uuid
+  revision  BigInt   @default(0)
+  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@map("board_canvas_states")
+}
+
+/// A graphical element (spec 10.3). Type-specific properties in JSONB; frequently queried fields in columns.
+model CanvasElement {
+  id         String    @id @db.Uuid
+  boardId    String    @map("board_id") @db.Uuid
+  type       String    @db.VarChar(32)
+  x          Float
+  y          Float
+  width      Float
+  height     Float
+  rotation   Float     @default(0)
+  /// Fractional index (ADR-010); ties are broken by id.
+  orderKey   String    @map("order_key") @db.VarChar(128)
+  opacity    Float     @default(1)
+  locked     Boolean   @default(false)
+  visible    Boolean   @default(true)
+  /// Groups and frames (Phase 7).
+  parentId   String?   @map("parent_id") @db.Uuid
+  properties Json
+  /// Optimistic concurrency (ADR-009); incremented by every committed change.
+  version    Int       @default(1)
+  createdBy  String    @map("created_by") @db.Uuid
+  updatedBy  String    @map("updated_by") @db.Uuid
+  createdAt  DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt  DateTime  @map("updated_at") @db.Timestamptz(3)
+  /// Soft deletion: deleted elements can be restored (undo, history).
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  /// Snapshot: live elements of a board.
+  @@index([boardId, deletedAt])
+  @@index([boardId, orderKey])
+  @@index([boardId, parentId])
+  @@map("canvas_elements")
+}
+
+/// A committed operation batch (spec 15); one board revision per batch.
+model BoardOperation {
+  id           String   @id @db.Uuid
+  /// Client-generated id: idempotency key together with the board.
+  operationId  String   @map("operation_id") @db.Uuid
+  boardId      String   @map("board_id") @db.Uuid
+  revision     BigInt
+  /// Revision the client based the batch on (diagnostics).
+  baseRevision BigInt   @map("base_revision")
+  actorId      String   @map("actor_id") @db.Uuid
+  clientId     String   @map("client_id") @db.VarChar(64)
+  /// Operation type, or BATCH for mixed batches.
+  type         String   @db.VarChar(32)
+  payload      Json
+  result       Json
+  createdAt    DateTime @map("created_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@unique([boardId, operationId])
+  @@unique([boardId, revision])
+  @@index([boardId, createdAt])
+  @@map("board_operations")
+}

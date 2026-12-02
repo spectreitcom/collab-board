@@ -1,4 +1,4 @@
-import type { Board, UserProfile } from '@board/contracts';
+import type { Board, CanvasSnapshot, UserProfile } from '@board/contracts';
 import { Link } from '@tanstack/react-router';
 import { ChevronLeft, Settings } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -9,6 +9,7 @@ import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
 import { onMediaDragOver, onMediaDrop, usePasteMedia } from '../../hooks/use-media-input';
 import { rememberPointer } from '../../services/media';
 import { resetEditorStores, useCanvasStore, useToolStore, useViewportStore } from '../../stores';
+import { connectCanvasSync } from '../../sync/connect-canvas-sync';
 import { TOOLS } from '../../tools';
 import { PropertiesPanel } from '../properties-panel/properties-panel';
 import { ToolBar } from '../toolbar/tool-bar';
@@ -17,17 +18,36 @@ import { BoardStage } from './board-stage';
 import { ElementList } from './element-list';
 import { EmbedOverlay } from './embed-overlay';
 import { MediaStatus } from './media-status';
+import { SaveStatus } from './save-status';
 import { TextEditorOverlay } from './text-editor-overlay';
 
-/** Client-only board editor (spec sections 23–26). Loaded lazily, never rendered during SSR. */
-export function BoardEditor({ board, user }: { board: Board; user: UserProfile }) {
+/**
+ * Client-only board editor (spec sections 23–26). Loaded lazily, never rendered during SSR. Starts from the canvas
+ * snapshot; local changes are saved automatically as board operations.
+ */
+export function BoardEditor({
+  board,
+  user,
+  snapshot,
+}: {
+  board: Board;
+  user: UserProfile;
+  snapshot: CanvasSnapshot;
+}) {
   const canEdit = board.permissions.canEdit;
 
   useEffect(() => {
     resetEditorStores();
-    useCanvasStore.getState().start({ boardId: board.id, userId: user.id, canEdit });
-    return resetEditorStores;
-    // Permission changes are applied below without discarding the local model.
+    useCanvasStore
+      .getState()
+      .start({ boardId: board.id, userId: user.id, canEdit }, snapshot.elements);
+    const disconnect = connectCanvasSync(board.id, snapshot);
+    return () => {
+      // Sends pending changes from the current model before the stores are cleared.
+      disconnect();
+      resetEditorStores();
+    };
+    // The snapshot is only the starting point; permission changes are applied below without discarding the model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [board.id, user.id]);
 
@@ -81,12 +101,7 @@ function EditorHeader({ board }: { board: Board }) {
       </Link>
       <h1 className="truncate text-sm font-semibold">{board.name}</h1>
       {canEdit ? (
-        <span
-          className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
-          title="Saving board content arrives in the next phase; changes are lost on reload."
-        >
-          Local draft — changes are not saved yet
-        </span>
+        <SaveStatus />
       ) : (
         <span className="rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
           {board.status === 'ARCHIVED' ? 'Archived — read-only' : 'View only'}

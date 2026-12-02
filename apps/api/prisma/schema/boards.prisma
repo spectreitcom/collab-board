@@ -33,24 +33,16 @@ model Board {
   archivedAt   DateTime?       @map("archived_at") @db.Timestamptz(3)
   deletedAt    DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  canvasState BoardCanvasState?
   favorites   BoardFavorite[]
+  /// Canvas context (canvas.prisma); removed with the board.
+  canvasState BoardCanvasState?
+  elements    CanvasElement[]
+  operations  BoardOperation[]
 
   /// Workspace board lists filtered by status, newest first.
   @@index([workspaceId, status, updatedAt])
   @@index([ownerId])
   @@map("boards")
-}
-
-/// Current canvas revision (spec section 19); incremented by committed canvas operations from Phase 5.
-model BoardCanvasState {
-  boardId   String   @id @map("board_id") @db.Uuid
-  revision  BigInt   @default(0)
-  updatedAt DateTime @map("updated_at") @db.Timestamptz(3)
-
-  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
-
-  @@map("board_canvas_states")
 }
 
 model BoardFavorite {

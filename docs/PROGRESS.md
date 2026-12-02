@@ -512,3 +512,71 @@ punktów, punkty zaczepienia na bokach obróconych elementów, automatyczny wyb�
 - Nginx i API muszą zgadzać się co do wewnętrznego hosta MinIO (`minio:9000`).
 
 **Uwaga operacyjna:** `board-ci` uruchomiony na porcie 8080 do testów na obrazach produkcyjnych i ponownie zatrzymany.
+
+## Faza 5 – Persystencja canvas — ukończona (2026-12-02)
+
+Gałąź `feat/canvas-persistence` (od `feat/canvas-media` po commicie Fazy 4b).
+
+**Backend — moduł `canvas` (ADR-009, ADR-010):**
+
+- Agregat `CanvasElement` (jeden na element): tworzenie, zmiany (przesunięcie, rozmiar, obrót, kolejność, właściwości,
+  blokada), usuwanie miękkie, usuwanie kaskadowe połączeń, przywracanie. Każda zmiana sprawdza `expectedVersion` i
+  zwiększa `version`; usunięte elementy nie mogą być zmieniane; zablokowany element przyjmuje tylko odblokowanie.
+  Walidacja właściwości i minimalnych rozmiarów per typ przez port `ElementTypeRules` (implementacja na schematach Zod z
+  `@board/contracts` — domena bez zależności od frameworków).
+- `ApplyBoardOperationsHandler`: transakcja → `INSERT … ON CONFLICT` + `SELECT … FOR UPDATE` na `board_canvas_states` →
+  idempotencja `(board_id, operation_id)` (po blokadzie, więc równoległe duplikaty stosowane raz) → operacje w kolejności →
+  połączenia muszą wskazywać żywe elementy tej samej tablicy → zapis elementów, `revision + 1`, wpis w dzienniku.
+  Konflikt: `409 VERSION_CONFLICT` z `conflicts` (stan autorytatywny), nic nie jest zapisywane.
+- Zapytania: snapshot (`REPEATABLE READ`), operacje od rewizji (stronicowane, `hasMore`).
+- REST: `GET /boards/:id/canvas`, `GET` / `POST /boards/:id/operations`; `ZodValidationPipe` dla unii z kontraktów;
+  limit JSON 2 MB; `DomainException.extensions` → dodatkowe pola w `ErrorResponse`.
+- Prisma: `canvas.prisma` (`BoardCanvasState` przeniesiony z Boards, `CanvasElement`, `BoardOperation`), migracja
+  `20261202093100_canvas` z ograniczeniami CHECK. Boards nie tworzy już stanu canvas (tworzony leniwie).
+
+**Kontrakty i klient API:** `canvas/operations.ts` (unia operacji, batch ≤ 200, wynik, snapshot, zmiany, konflikt),
+`ELEMENT_PROPERTIES_SCHEMAS`; `createCanvasApi`, `canvasConflictsOf`, `ApiError.body`.
+
+**Frontend:**
+
+- Edytor startuje ze snapshotu (zapytanie bez odświeżania w tle; błąd ładowania z „Try again”).
+- Store canvas zgłasza zmienione id (`setCanvasChangeListener`); geometria połączeń wyliczana z elementów nie jest
+  wysyłana. `CanvasSync`: diff stanu potwierdzonego i lokalnego → najwęższe operacje (połączenia na końcu,
+  odblokowanie osobno), autosave po 500 ms ciszy (co najmniej co 2 s), jeden batch naraz (≤ 100 operacji, ≤ 1 MB),
+  ponawianie z backoffem i tym samym `operationId`, rekonsyliacja konfliktów, cofnięcie odrzuconych zmian, wysyłka
+  pozostałych zmian przy wyjściu z edytora, potwierdzenie zamknięcia karty z niezapisanymi zmianami.
+- Nagłówek: wskaźnik zapisu („All changes saved” / „Saving…” / „Offline — …” / błąd) zamiast „Local draft”.
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                           | Wynik                                                                                     |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `pnpm format:check`, `lint` (12), `typecheck` (11), `build` (6)       | OK                                                                                        |
+| `pnpm test --force`                                                   | OK — API 172, web 80, canvas-engine 69, contracts 45, api-client 13, ui 5, utils 6        |
+| `pnpm test:integration`                                               | OK — 57 (canvas 8: snapshot, idempotencja równoległa, 8 równoległych batchy, konflikt, …) |
+| Playwright smoke (build produkcyjny web)                              | OK — 5                                                                                    |
+| Playwright full-stack, dev (dwa przebiegi)                            | OK — 27/27 (nowe: zapis i odtworzenie, konflikt między kartami, offline + ponowienie)     |
+| Playwright full-stack, obrazy produkcyjne (`board-ci`, port 8080), ×2 | OK — 27/27                                                                                |
+| Wydajność, 512 elementów (prod / dev)                                 | 60/60/60 FPS / 60/57/59 FPS (pan/zoom/drag); 512 elementów zapisanych w kilku batchach    |
+
+**Znalezione i naprawione w trakcie:**
+
+- `syncConnectors` mutował obiekty snapshotu zamrożone przez Immer (StrictMode uruchamia efekt dwa razy) → błąd po
+  przeładowaniu tablicy z połączeniem; teraz elementy są podmieniane, test regresji w `canvas-store.test.ts`.
+- Nowy wskaźnik zapisu ma `role="status"` — test mediów zawężony do listy „Uploads”.
+- Pierwszy przebieg na `board-ci` bez `S3_PUBLIC_ENDPOINT=http://localhost:8080/storage` (błąd konfiguracji
+  uruchomienia, nie kodu) — upload szedł do stacku dev; po poprawce 27/27.
+
+**Odstępstwa / odłożone:**
+
+- Kopiowanie treści przy duplikowaniu tablicy → Faza 9 (obrazy wskazują assety tablicy źródłowej). Test duplikowania
+  sprawdza pustą kopię przez `GET /canvas`.
+- `GROUP_ELEMENTS` / `UNGROUP_ELEMENTS` i `parentId ≠ null` odrzucane do Fazy 7; `GET /boards/:id/elements[/:id]` niezaimplementowane.
+- Zdarzenia domenowe dla rozgłaszania (spec 10.12) — Faza 6. `BoardOperation` tymczasowo w module Canvas (History: Faza 10).
+- Brak realtime: druga karta widzi zmiany dopiero po przeładowaniu; jednoczesna edycja tego samego elementu kończy się
+  konfliktem i podmianą (użytkownik jest informowany).
+
+**Uwaga operacyjna:** stack dev przebudowany z `--renew-anon-volumes` (migracja zastosowana); `board-ci` (port 8080)
+uruchomiony do testów na obrazach produkcyjnych i ponownie zatrzymany (`stop`, wolumeny zachowane).
+
+**Następny krok:** Faza 6 — współpraca w czasie rzeczywistym (Socket.IO, ten sam handler operacji, broadcast po commicie).

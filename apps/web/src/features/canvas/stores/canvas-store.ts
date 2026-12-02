@@ -38,7 +38,29 @@ interface CanvasState {
   update: (patches: Readonly<Record<string, ElementPatch>>) => void;
   remove: (ids: readonly string[]) => void;
   setOrderKeys: (changes: ReadonlyMap<string, string>) => void;
+  /**
+   * Applies server state that replaces the local one (conflicts, reverted batches): upserts `elements`, removes
+   * `removedIds`. Not reported as a local change.
+   */
+  applyAuthoritative: (elements: readonly CanvasElement[], removedIds: readonly string[]) => void;
+  /** Takes over server-assigned metadata (version, authors, timestamps) of committed elements. */
+  acknowledge: (elements: readonly CanvasElement[]) => void;
   reset: () => void;
+}
+
+type ChangeListener = (ids: readonly string[]) => void;
+let changeListener: ChangeListener | null = null;
+
+/**
+ * Local edits (add, update, remove, reorder) are reported to the listener — the canvas sync turns them into board
+ * operations. Connector geometry that only follows other elements is derived, not reported.
+ */
+export function setCanvasChangeListener(listener: ChangeListener | null): void {
+  changeListener = listener;
+}
+
+function changed(ids: readonly string[]): void {
+  if (ids.length > 0) changeListener?.(ids);
 }
 
 function orderOf(elements: Record<string, CanvasElement>): string[] {
@@ -57,17 +79,23 @@ function syncConnectors(
     if (element.type !== 'CONNECTOR') continue;
     if (!changed.has(element.id) && !isAttachedTo(element, changed)) continue;
     const { start, end, bounds } = connectorGeometry(element, elements);
-    element.properties.source.x = start.x;
-    element.properties.source.y = start.y;
-    element.properties.target.x = end.x;
-    element.properties.target.y = end.y;
-    Object.assign(element, bounds);
+    const { source, target } = element.properties;
+    // Replaced rather than mutated: elements may be frozen objects shared with the server state (snapshot, sync).
+    elements[element.id] = {
+      ...element,
+      ...bounds,
+      properties: {
+        ...element.properties,
+        source: { ...source, x: start.x, y: start.y },
+        target: { ...target, x: end.x, y: end.y },
+      },
+    };
   }
 }
 
 /**
- * Local editor model. Phase 4 keeps it in memory only; from Phase 5 it is loaded from the canvas snapshot and
- * changes become board operations (versions are then assigned by the server).
+ * Local editor model (spec 22): loaded from the canvas snapshot; local changes are reported to the canvas sync, which
+ * persists them as board operations (versions are assigned by the server).
  */
 export const useCanvasStore = create<CanvasState>()(
   immer((set) => ({
@@ -79,6 +107,8 @@ export const useCanvasStore = create<CanvasState>()(
       set((state) => {
         state.session = session;
         state.elements = Object.fromEntries(elements.map((e) => [e.id, e]));
+        // Stored connector positions are only the last known ones: derive them from the loaded elements.
+        syncConnectors(state.elements, new Set(Object.keys(state.elements)));
         state.order = orderOf(state.elements);
       }),
 
@@ -87,14 +117,17 @@ export const useCanvasStore = create<CanvasState>()(
         if (state.session) state.session.canEdit = canEdit;
       }),
 
-    add: (elements) =>
+    add: (elements) => {
       set((state) => {
         for (const element of elements) state.elements[element.id] = element;
         syncConnectors(state.elements, new Set(elements.map((e) => e.id)));
         state.order = orderOf(state.elements);
-      }),
+      });
+      changed(elements.map((e) => e.id));
+    },
 
-    update: (patches) =>
+    update: (patches) => {
+      const updated: string[] = [];
       set((state) => {
         const now = new Date().toISOString();
         for (const [id, patch] of Object.entries(patches)) {
@@ -134,29 +167,67 @@ export const useCanvasStore = create<CanvasState>()(
           }
           element.updatedAt = now;
           if (state.session) element.updatedBy = state.session.userId;
+          updated.push(id);
         }
         syncConnectors(state.elements, new Set(Object.keys(patches)));
-      }),
+      });
+      changed(updated);
+    },
 
     /** Deleting an element also deletes its connectors (explicit cascade policy, spec 10.13). */
-    remove: (ids) =>
+    remove: (ids) => {
+      const removed = new Set<string>();
       set((state) => {
-        const removed = new Set(ids);
+        for (const id of ids) if (state.elements[id]) removed.add(id);
         for (const element of Object.values(state.elements)) {
           if (element.type === 'CONNECTOR' && isAttachedTo(element, removed))
             removed.add(element.id);
         }
         for (const id of removed) delete state.elements[id];
         state.order = orderOf(state.elements);
-      }),
+      });
+      changed([...removed]);
+    },
 
-    setOrderKeys: (changes) =>
+    setOrderKeys: (changes) => {
+      const reordered: string[] = [];
       set((state) => {
         for (const [id, orderKey] of changes) {
           const element = state.elements[id];
-          if (element) element.orderKey = orderKey;
+          if (!element) continue;
+          element.orderKey = orderKey;
+          reordered.push(id);
         }
         state.order = orderOf(state.elements);
+      });
+      changed(reordered);
+    },
+
+    applyAuthoritative: (elements, removedIds) =>
+      set((state) => {
+        const removed = new Set(removedIds);
+        // Connectors of removed elements were deleted with them on the server (cascade policy).
+        for (const element of Object.values(state.elements)) {
+          if (element.type === 'CONNECTOR' && isAttachedTo(element, removed))
+            removed.add(element.id);
+        }
+        for (const id of removed) delete state.elements[id];
+        for (const element of elements) state.elements[element.id] = element;
+        syncConnectors(state.elements, new Set([...removedIds, ...elements.map((e) => e.id)]));
+        state.order = orderOf(state.elements);
+      }),
+
+    acknowledge: (elements) =>
+      set((state) => {
+        for (const committed of elements) {
+          const element = state.elements[committed.id];
+          if (!element) continue;
+          element.version = committed.version;
+          element.createdBy = committed.createdBy;
+          element.updatedBy = committed.updatedBy;
+          element.createdAt = committed.createdAt;
+          element.updatedAt = committed.updatedAt;
+        }
       }),
 
     reset: () =>
