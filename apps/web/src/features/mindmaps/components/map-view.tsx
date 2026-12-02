@@ -7,7 +7,7 @@ import {
 } from '@board/canvas-engine';
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Layer, Line, Rect as KonvaRect, Stage } from 'react-konva';
 
 import { resolveWheel } from '~/features/canvas/utils/wheel';
@@ -22,7 +22,7 @@ import {
 import { MAP_COLORS, TOPIC_STYLES } from '../model/topic-theme';
 import type { MapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
-import { useMindMapStore } from '../stores/mindmap-store';
+import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
 import { TopicContextMenu } from './topic-context-menu';
 import { TopicEditorOverlay } from './topic-editor-overlay';
 import { TopicNode } from './topic-node';
@@ -78,12 +78,33 @@ export function MapView({ map }: { map: MapLayout }) {
     useMapViewportStore.getState().fit(map.layout.bounds);
   }, [ready, map.layout.bounds]);
 
-  // Keyboard navigation and new topics stay on screen.
-  const primary = useMindMapStore((s) => s.primary);
-  const primaryBox = primary ? map.layout.boxes.get(primary) : undefined;
+  // The selected topic is brought on screen when the selection moves or a local edit changed the map (a new or
+  // moved topic) — not on every relayout, so remote changes and folding never pull the view away from the user.
+  const revealPending = useRef(false);
+  const [revealRequest, setRevealRequest] = useState(0);
   useEffect(() => {
-    if (ready && fitted.current && primaryBox) useMapViewportStore.getState().reveal(primaryBox);
-  }, [ready, primaryBox]);
+    const request = () => {
+      revealPending.current = true;
+      setRevealRequest((n) => n + 1);
+    };
+    const stopSelection = useMindMapStore.subscribe((state, previous) => {
+      if (state.primary !== previous.primary) request();
+    });
+    const stopChanges = subscribeMindMapChanges(request);
+    return () => {
+      stopSelection();
+      stopChanges();
+    };
+  }, []);
+  useEffect(() => {
+    if (!revealPending.current || !ready || !fitted.current) return;
+    const primary = useMindMapStore.getState().primary;
+    const box = primary ? map.layout.boxes.get(primary) : undefined;
+    // A topic just created appears in the next layout: the request waits for it.
+    if (primary && !box) return;
+    revealPending.current = false;
+    if (box) useMapViewportStore.getState().reveal(box);
+  }, [ready, map, revealRequest]);
 
   const onWheel = (event: KonvaEventObject<WheelEvent>) => {
     event.evt.preventDefault();
@@ -164,7 +185,11 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
             <TopicNode
               key={id}
               id={id}
-              box={box}
+              x={box.x}
+              y={box.y}
+              width={box.width}
+              height={box.height}
+              side={box.side}
               title={topics[id]?.title ?? ''}
               level={map.levels.get(id) ?? 2}
               selected={selected.has(id)}
@@ -246,9 +271,10 @@ function TitleEditor({ map, onDone }: { map: MapLayout; onDone: () => void }) {
         height: box.height * viewport.zoom,
       }}
       zoom={viewport.zoom}
-      onCommit={(title, then) => {
+      onCommit={(title, then, source) => {
         commitTopicTitle(editing.id, title, then);
-        onDone();
+        // After a blur the focus stays where the user moved it (a toolbar control, another field).
+        if (source === 'keyboard') onDone();
       }}
       onCancel={() => {
         cancelEditingTopic();

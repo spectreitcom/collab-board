@@ -1,7 +1,8 @@
 import type { NavigationDirection } from '@board/mindmap-engine';
 import { useEffect, useLayoutEffect, useRef } from 'react';
+import { flushSync } from 'react-dom';
 
-import { isMenuTarget, isTypingTarget } from '~/features/canvas/hooks/shortcuts';
+import { isControlTarget, isMenuTarget } from '~/features/canvas/hooks/shortcuts';
 
 import { redoMindMap, undoMindMap } from '../history/connect-mindmap-history';
 import {
@@ -28,8 +29,11 @@ export interface MindMapKeyboardOptions {
   onHelp: () => void;
 }
 
-/** Runs an action on the primary topic; returns whether the key was used. */
-function run(action: MindMapAction, options: MindMapKeyboardOptions): boolean {
+/**
+ * Runs an action on the primary topic; returns whether the key was used. `composing`: the key starts a composition
+ * (dead key, IME), which must land in the title field.
+ */
+function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: boolean): boolean {
   const store = useMindMapStore.getState();
   const primary = store.primary;
   const rootId = store.session?.boardId ?? null;
@@ -71,7 +75,11 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions): boolean {
     case 'toggleCollapse':
       return onPrimary(toggleTopicCollapsed);
     case 'startEdit':
-      return edit((id) => startEditingTopic(id, action.text));
+      return edit((id) => {
+        if (!composing) return startEditingTopic(id, action.text);
+        // Render and focus the (emptied) field before this keydown returns, so the composed character goes into it.
+        flushSync(() => startEditingTopic(id, ''));
+      });
     case 'addChild':
       return edit(addChildTopic);
     case 'addSibling':
@@ -93,7 +101,7 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions): boolean {
 
 /**
  * Window-level keyboard of the mind map editor while it is mounted (spec "Keyboard"). Keys typed into fields, menus
- * and dialogs are left alone; the title textarea handles its own keys. Read-only maps ignore editing keys (the
+ * and dialogs, and keys on focused controls (buttons, links: Tab, Enter and Space keep their meaning) are left alone; the title textarea handles its own keys. Read-only maps ignore editing keys (the
  * commands refuse them) but keep navigation and folding.
  */
 export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
@@ -104,7 +112,7 @@ export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTypingTarget(event.target) || isMenuTarget(event.target)) {
+      if (event.defaultPrevented || isControlTarget(event.target) || isMenuTarget(event.target)) {
         return;
       }
       if (event.target instanceof HTMLElement && event.target.closest('[role="dialog"]')) return;
@@ -115,10 +123,11 @@ export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
         latest.current.onHelp();
         return;
       }
-      const action = resolveMindMapShortcut(keyInputOf(event, false));
-      if (!action || !run(action, latest.current)) return;
+      const input = keyInputOf(event, false);
+      const action = resolveMindMapShortcut(input);
       // Dead keys and IME input reach the title through composition: their keydown is left alone.
-      const composing = event.isComposing || event.key === 'Dead' || event.key === 'Process';
+      const composing = input.isComposing || event.key === 'Dead' || event.key === 'Process';
+      if (!action || !run(action, latest.current, composing)) return;
       if (!(action.type === 'startEdit' && composing)) event.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);

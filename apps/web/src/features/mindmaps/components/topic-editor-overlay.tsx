@@ -1,12 +1,14 @@
 import { TOPIC_TITLE_MAX_LENGTH } from '@board/contracts';
 import type { Rect } from '@board/mindmap-engine';
-import { useEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { keyInputOf, resolveMindMapShortcut } from '../hooks/mindmap-shortcuts';
 import { layoutTopicTitle, TOPIC_PLACEHOLDER } from '../model/measure-topic';
 import { TOPIC_FONT_FAMILY, type TopicLevel, TOPIC_STYLES } from '../model/topic-theme';
 
 export type CommitFollowUp = 'stop' | 'addChild';
+/** How editing ended: a key (focus goes back to the map) or leaving the field (focus stays where the user put it). */
+export type EditEndSource = 'keyboard' | 'blur';
 
 export interface TopicEditorOverlayProps {
   title: string;
@@ -16,7 +18,7 @@ export interface TopicEditorOverlayProps {
   /** The topic box on screen (world → screen). */
   rect: Rect;
   zoom: number;
-  onCommit: (title: string, then: CommitFollowUp) => void;
+  onCommit: (title: string, then: CommitFollowUp, source: EditEndSource) => void;
   onCancel: () => void;
 }
 
@@ -38,7 +40,8 @@ export function TopicEditorOverlay({
   const ref = useRef<HTMLTextAreaElement>(null);
   const done = useRef(false);
 
-  useEffect(() => {
+  // Focus synchronously on mount, so a composition (dead key, IME) that started editing lands in the field.
+  useLayoutEffect(() => {
     const textarea = ref.current;
     if (!textarea) return;
     textarea.focus();
@@ -48,10 +51,10 @@ export function TopicEditorOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const finish = (then: CommitFollowUp) => {
+  const finish = (then: CommitFollowUp, source: EditEndSource) => {
     if (done.current) return;
     done.current = true;
-    onCommit(value, then);
+    onCommit(value, then, source);
   };
   const cancel = () => {
     if (done.current) return;
@@ -72,14 +75,14 @@ export function TopicEditorOverlay({
       spellCheck
       rows={1}
       onChange={(event) => setValue(event.target.value)}
-      onBlur={() => finish('stop')}
+      onBlur={() => finish('stop', 'blur')}
       onKeyDown={(event) => {
         event.stopPropagation();
         const action = resolveMindMapShortcut(keyInputOf(event.nativeEvent, true));
         if (!action) return;
         event.preventDefault();
-        if (action.type === 'commitEdit') finish('stop');
-        else if (action.type === 'commitAndAddChild') finish('addChild');
+        if (action.type === 'commitEdit') finish('stop', 'keyboard');
+        else if (action.type === 'commitAndAddChild') finish('addChild', 'keyboard');
         else if (action.type === 'cancelEdit') cancel();
       }}
       className="absolute m-0 resize-none overflow-hidden border-0 text-center outline-2 outline-blue-600"

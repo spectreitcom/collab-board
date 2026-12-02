@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { BOARD, snapshot, topic, USER } from '../test-fixtures';
 import { MindMapEditor } from './mindmap-editor';
@@ -169,5 +170,41 @@ describe('MindMapEditor', () => {
     act(() => useMindMapStore.getState().select([], null));
     press('?', { shiftKey: true });
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
+  });
+
+  it('starts editing in a focused field before a dead key returns, so the composition lands there', () => {
+    renderEditor();
+    fireEvent.keyDown(window, { key: 'Dead', code: 'BracketLeft' });
+    const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Topic title' });
+    expect(document.activeElement).toBe(editor);
+    expect(editor.value).toBe('');
+  });
+
+  it('leaves Tab, Enter and Space on focused controls alone', () => {
+    renderEditor();
+    const button = screen.getByRole('button', { name: 'Keyboard shortcuts' });
+    button.focus();
+    for (const key of ['Tab', 'Enter', ' ']) {
+      expect(fireEvent.keyDown(button, { key })).toBe(true); // not prevented
+    }
+    expect(Object.keys(useMindMapStore.getState().topics)).toHaveLength(2);
+    expect(useMindMapStore.getState().editing).toBeNull();
+  });
+
+  it('keeps the view where the user put it on remote changes and folding, and follows the selection', () => {
+    renderEditor();
+    const away = { x: -5_000, y: -5_000, zoom: 1 };
+    act(() => useMapViewportStore.setState({ viewport: away }));
+    const alpha = useMindMapStore.getState().topics.a!;
+    act(() =>
+      useMindMapStore
+        .getState()
+        .applyAuthoritative([{ ...alpha, title: 'Renamed elsewhere', version: 2 }]),
+    );
+    act(() => useMindMapStore.getState().toggleCollapsed('a'));
+    expect(useMapViewportStore.getState().viewport).toEqual(away);
+
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    expect(useMapViewportStore.getState().viewport).not.toEqual(away);
   });
 });

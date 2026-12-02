@@ -1,4 +1,4 @@
-import type { TopicBox } from '@board/mindmap-engine';
+import type { BoxDirection } from '@board/mindmap-engine';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { memo, useState } from 'react';
 import { Circle, Group, Rect, Text } from 'react-konva';
@@ -11,7 +11,12 @@ const CONTROL_RADIUS = 10;
 
 export interface TopicNodeProps {
   id: string;
-  box: TopicBox;
+  /** Box geometry as primitives, so the memo survives relayouts that recreate the box objects. */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  side: BoxDirection;
   title: string;
   level: TopicLevel;
   selected: boolean;
@@ -25,8 +30,11 @@ export interface TopicNodeProps {
 }
 
 /** Centre of a control on the edge the topic's children grow from. */
-function controlCentre(box: TopicBox): { x: number; y: number } {
-  switch (box.side) {
+function controlCentre(
+  side: BoxDirection,
+  box: { width: number; height: number },
+): { x: number; y: number } {
+  switch (side) {
     case 'LEFT':
       return { x: 0, y: box.height / 2 };
     case 'DOWN':
@@ -47,7 +55,11 @@ const stopGesture = (event: KonvaEventObject<PointerEvent>) => {
  */
 export const TopicNode = memo(function TopicNode({
   id,
-  box,
+  x,
+  y,
+  width,
+  height,
+  side,
   title,
   level,
   selected,
@@ -60,14 +72,15 @@ export const TopicNode = memo(function TopicNode({
   const [hovered, setHovered] = useState(false);
   const style = TOPIC_STYLES[level];
   const { lines } = layoutTopicTitle(title, level);
-  const control = controlCentre(box);
+  const box = { width, height };
+  const control = controlCentre(side, box);
 
   return (
     <Group
       id={id}
       name="topic"
-      x={box.x}
-      y={box.y}
+      x={x}
+      y={y}
       opacity={dimmed ? 0.4 : 1}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}

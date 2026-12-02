@@ -50,10 +50,17 @@ describe('TopicEditorOverlay', () => {
     expect(screen.getByRole('textbox', { name: 'Topic title' })).toBe(textarea);
 
     fireEvent.keyDown(textarea, { key: 'Enter' });
-    expect(onCommit).toHaveBeenCalledExactlyOnceWith('ą\nb', 'stop');
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith('ą\nb', 'stop', 'keyboard');
     // The blur that follows does not commit a second time.
     fireEvent.blur(textarea);
     expect(onCommit).toHaveBeenCalledOnce();
+  });
+
+  it('leaves the Enter that ends an IME composition to the field (Safari key code 229)', () => {
+    const { textarea, onCommit } = renderOverlay({ initialText: 'k' });
+    fireEvent.keyDown(textarea, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(textarea, { key: 'Enter', isComposing: true });
+    expect(onCommit).not.toHaveBeenCalled();
   });
 
   it('cancels on Escape, commits and adds a child on Tab, commits on blur', () => {
@@ -65,11 +72,11 @@ describe('TopicEditorOverlay', () => {
 
     const tab = renderOverlay({ initialText: 'x' });
     fireEvent.keyDown(tab.textarea, { key: 'Tab' });
-    expect(tab.onCommit).toHaveBeenCalledExactlyOnceWith('x', 'addChild');
+    expect(tab.onCommit).toHaveBeenCalledExactlyOnceWith('x', 'addChild', 'keyboard');
     cleanup();
 
     const blur = renderOverlay({ initialText: 'y' });
     fireEvent.blur(blur.textarea);
-    expect(blur.onCommit).toHaveBeenCalledExactlyOnceWith('y', 'stop');
+    expect(blur.onCommit).toHaveBeenCalledExactlyOnceWith('y', 'stop', 'blur');
   });
 });

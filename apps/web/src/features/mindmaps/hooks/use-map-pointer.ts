@@ -7,7 +7,7 @@ import {
 } from '@board/canvas-engine';
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { type RefObject, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 
 import { type DropTarget, findDropTarget } from '../model/drop-target';
 import { canEditMap, moveTopicTo, startEditingTopic } from '../model/mindmap-commands';
@@ -62,13 +62,23 @@ export function useMapPointer(
   const worldPoint = (screen: Point) =>
     screenToWorld(screen, useMapViewportStore.getState().viewport);
 
+  // The window listeners of the gesture in progress, removed on release or when the map unmounts.
+  const stopTracking = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopTracking.current?.(), []);
+
   const track = (onMove: (event: PointerEvent) => void, onUp: (event: PointerEvent) => void) => {
-    const up = (event: PointerEvent) => {
+    stopTracking.current?.();
+    const stop = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
+      if (stopTracking.current === stop) stopTracking.current = null;
+    };
+    const up = (event: PointerEvent) => {
+      stop();
       onUp(event);
     };
+    stopTracking.current = stop;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', up);
@@ -148,13 +158,18 @@ export function useMapPointer(
     if (!topicId && evt.button === 0 && evt.shiftKey) {
       const from = worldPoint(start);
       const before = store.selection;
+      let boxing = false;
       track(
         (move) => {
+          if (!boxing && !moved(move)) return;
+          boxing = true;
           const point = screenPoint(move);
           if (point) setGesture({ ...IDLE, selectionBox: rectFromPoints(from, worldPoint(point)) });
         },
         (up) => {
           setGesture(IDLE);
+          // A Shift + click on empty space keeps the selection.
+          if (!boxing) return;
           const point = screenPoint(up);
           const map = mapRef.current;
           if (!point || !map) return;

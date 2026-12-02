@@ -177,7 +177,7 @@ export function isMacPlatform(): boolean {
 export function keyInputOf(
   event: Pick<
     KeyboardEvent,
-    'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'isComposing'
+    'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'isComposing' | 'keyCode'
   >,
   editing: boolean,
 ): MindMapKeyInput {
@@ -188,8 +188,9 @@ export function keyInputOf(
     metaKey: event.metaKey,
     shiftKey: event.shiftKey,
     altKey: event.altKey,
-    // jsdom and some synthetic events leave it undefined.
-    isComposing: event.isComposing === true,
+    // jsdom and some synthetic events leave it undefined; Safari reports the Enter that ends a composition with
+    // `isComposing: false` but key code 229.
+    isComposing: event.isComposing === true || event.keyCode === 229,
     editing,
     isMac: isMacPlatform(),
   };
