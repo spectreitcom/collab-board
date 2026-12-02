@@ -10,7 +10,7 @@ import { Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
-import { journalSettingsToView, journalTopicsToViews } from '../application';
+import { journalSettingsToView, journalTopicsToViews } from '../application/views';
 import type { MindMapReadModel } from '../application/ports';
 import type { MindMapJournalResult } from '../domain';
 

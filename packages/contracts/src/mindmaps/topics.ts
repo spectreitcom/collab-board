@@ -1,6 +1,5 @@
 import { z } from 'zod';
 
-import { ColorSchema } from '../canvas/elements.js';
 import { WebUrlSchema } from '../canvas/embeds.js';
 import { OrderKeySchema } from '../canvas/operations.js';
 import { IdSchema, RevisionSchema } from '../common/ids.js';
@@ -18,11 +17,11 @@ export const TOPIC_TITLE_MAX_LENGTH = 2000;
 export const MAX_TOPICS_PER_MAP = 10000;
 export const TOPIC_NOTE_MAX_LENGTH = 20000;
 export const MAX_LABELS_PER_TOPIC = 10;
-export const LABEL_MAX_LENGTH = 40;
-export const TOPIC_FONT_SIZE_MIN = 8;
+export const LABEL_MAX_LENGTH = 50;
+export const TOPIC_FONT_SIZE_MIN = 10;
 export const TOPIC_FONT_SIZE_MAX = 48;
 export const TOPIC_IMAGE_WIDTH_MIN = 16;
-export const TOPIC_IMAGE_WIDTH_MAX = 2000;
+export const TOPIC_IMAGE_WIDTH_MAX = 800;
 
 export const TopicNoteSchema = z.string().max(TOPIC_NOTE_MAX_LENGTH);
 
@@ -41,12 +40,15 @@ export const TopicImageSchema = z.strictObject({
 });
 export type TopicImage = z.infer<typeof TopicImageSchema>;
 
-/** Optional per-topic style overrides. */
+/** `#rrggbb` only. */
+export const TopicColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #rrggbb');
+
+/** Optional per-topic style overrides; `null` means "use the theme". */
 export const TopicStyleSchema = z.strictObject({
-  fillColor: ColorSchema.optional(),
+  fill: TopicColorSchema.nullable().optional(),
   shape: TopicShapeSchema.optional(),
-  borderColor: ColorSchema.optional(),
-  textColor: ColorSchema.optional(),
+  borderColor: TopicColorSchema.nullable().optional(),
+  textColor: TopicColorSchema.nullable().optional(),
   fontSize: z.number().int().min(TOPIC_FONT_SIZE_MIN).max(TOPIC_FONT_SIZE_MAX).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),

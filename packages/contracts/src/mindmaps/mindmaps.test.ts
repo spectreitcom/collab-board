@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_MINDMAP_OPERATIONS_PER_BATCH,
   MindMapLayoutSchema,
-  MindMapSettingsSchema,
   MindMapOperationRequestSchema,
   MindMapOperationSchema,
+  MindMapSettingsSchema,
   MindMapTopicSchema,
   TOPIC_TITLE_MAX_LENGTH,
   TopicLabelsSchema,
@@ -157,6 +157,8 @@ describe('mind map content contracts', () => {
     expect(TopicLabelsSchema.safeParse(labels(11)).success).toBe(false);
     expect(TopicLabelsSchema.safeParse(['A', 'a']).success).toBe(false);
     expect(TopicLabelsSchema.safeParse(['']).success).toBe(false);
+    expect(TopicLabelsSchema.safeParse(['x'.repeat(50)]).success).toBe(true);
+    expect(TopicLabelsSchema.safeParse(['x'.repeat(51)]).success).toBe(false);
   });
 
   it('validates hyperlink, image and style', () => {
@@ -166,8 +168,15 @@ describe('mind map content contracts', () => {
     expect(parse({ hyperlink: 'javascript:alert(1)' })).toBe(false);
     expect(parse({ image: { assetId: id(5), width: 200 } })).toBe(true);
     expect(parse({ image: { assetId: id(5), width: 0 } })).toBe(false);
-    expect(parse({ style: { fontSize: 48, bold: true, fillColor: '#ff0000' } })).toBe(true);
+    expect(parse({ style: { fontSize: 48, bold: true, fill: '#ff0000' } })).toBe(true);
     expect(parse({ style: { fontSize: 49 } })).toBe(false);
+    expect(parse({ style: { fontSize: 9 } })).toBe(false);
+    expect(parse({ style: { fontSize: 10 } })).toBe(true);
+    expect(parse({ style: { fill: null, borderColor: null, textColor: null } })).toBe(true);
+    expect(parse({ style: { fill: '#ff000080' } })).toBe(false);
+    expect(parse({ style: { fill: 'transparent' } })).toBe(false);
+    expect(parse({ image: { assetId: id(5), width: 800 } })).toBe(true);
+    expect(parse({ image: { assetId: id(5), width: 801 } })).toBe(false);
     expect(parse({ style: { unknown: 1 } })).toBe(false);
   });
 
