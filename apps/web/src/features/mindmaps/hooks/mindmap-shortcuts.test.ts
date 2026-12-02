@@ -37,6 +37,16 @@ describe('resolveMindMapShortcut', () => {
     });
   });
 
+  it('does not treat plain Alt + letter on Windows and Linux as text', () => {
+    // Only macOS Option and AltGr (Ctrl + Alt) produce characters; Alt + letter is a menu accelerator.
+    expect(resolveMindMapShortcut(key('a', { altKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(key('A', { altKey: true, shiftKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(mac('å', { altKey: true }))).toEqual({
+      type: 'startEdit',
+      text: 'å',
+    });
+  });
+
   it('starts editing without text for dead keys and IME composition', () => {
     expect(resolveMindMapShortcut(key('Dead'))).toEqual({ type: 'startEdit', text: undefined });
     expect(resolveMindMapShortcut(key('a', { isComposing: true }))).toEqual({
@@ -114,9 +124,15 @@ describe('resolveMindMapShortcut', () => {
   it('deletes, undoes, redoes and toggles the view', () => {
     expect(resolveMindMapShortcut(key('Delete'))).toEqual({ type: 'delete' });
     expect(resolveMindMapShortcut(key('Backspace'))).toEqual({ type: 'delete' });
-    expect(resolveMindMapShortcut(key('Backspace', { ctrlKey: true, shiftKey: true }))).toEqual({
+    expect(resolveMindMapShortcut(key('Backspace', { shiftKey: true }))).toEqual({
       type: 'deleteKeepChildren',
     });
+    expect(resolveMindMapShortcut(mac('Delete', { shiftKey: true }))).toEqual({
+      type: 'deleteKeepChildren',
+    });
+    // Mod + Shift + Backspace opens the browser's clear-history dialog on macOS.
+    expect(resolveMindMapShortcut(mac('Backspace', { metaKey: true, shiftKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(key('Backspace', { ctrlKey: true, shiftKey: true }))).toBeNull();
     expect(resolveMindMapShortcut(key('z', { ctrlKey: true }))).toEqual({ type: 'undo' });
     expect(resolveMindMapShortcut(mac('z', { metaKey: true, shiftKey: true }))).toEqual({
       type: 'redo',
@@ -151,6 +167,7 @@ describe('resolveMindMapShortcut', () => {
   it('lists the shortcuts for the help dialog', () => {
     const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
     expect(keys).toContain('Tab');
-    expect(keys).toContain('Mod + Shift + Backspace');
+    expect(keys).toContain('Shift + Delete / Backspace');
+    expect(keys).not.toContain('Mod + Shift + Backspace');
   });
 });

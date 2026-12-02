@@ -64,14 +64,15 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   if (input.key === 'Enter' && !input.shiftKey) return { type: 'insertParent' };
   if (slash) return { type: 'toggleCollapse' };
   if (input.shiftKey && key === 'o') return { type: 'toggleView' };
-  if (input.shiftKey && input.key === 'Backspace') return { type: 'deleteKeepChildren' };
+  // Not Mod + Shift + Backspace: on macOS that opens the browser's clear-history dialog.
   return null; // copy, paste, find… stay with the browser
 }
 
 /**
  * Maps a key press in the mind map editor to an action (pure: the platform comes in as `isMac`). A printable key is a
  * one-character `key`; Ctrl + Alt with a printable key is AltGr on Windows and Option + key on macOS types a
- * character, so both start editing with that character rather than acting as shortcuts.
+ * character, so both start editing with that character rather than acting as shortcuts. Plain Alt + letter on Windows
+ * and Linux types nothing (it is a menu accelerator), so it is ignored.
  */
 export function resolveMindMapShortcut(input: MindMapKeyInput): MindMapAction | null {
   if (input.editing) return resolveWhileEditing(input);
@@ -94,6 +95,7 @@ export function resolveMindMapShortcut(input: MindMapKeyInput): MindMapAction | 
     return { type: arrow === 'right' ? 'indent' : 'outdent' };
   }
   if (input.key === ' ' || input.key === 'F2') return { type: 'startEdit', text: undefined };
+  if (input.altKey && !input.isMac && !altGr) return null;
   if (printable) return { type: 'startEdit', text: input.key };
   if (input.altKey) return null;
 
@@ -104,7 +106,7 @@ export function resolveMindMapShortcut(input: MindMapKeyInput): MindMapAction | 
       return { type: 'addSibling', where: input.shiftKey ? 'before' : 'after' };
     case 'Delete':
     case 'Backspace':
-      return input.shiftKey ? null : { type: 'delete' };
+      return { type: input.shiftKey ? 'deleteKeepChildren' : 'delete' };
     case 'Home':
       return { type: 'selectRoot' };
     default:
@@ -113,8 +115,9 @@ export function resolveMindMapShortcut(input: MindMapKeyInput): MindMapAction | 
 }
 
 /**
- * Keyboard shortcuts for the help dialog (`?` button), in the canvas dialog's format. `Mod` is ⌘ on macOS and Ctrl
- * elsewhere. `?` itself types a character here (printable keys start editing), so the dialog opens from its button.
+ * Keyboard shortcuts for the help dialog, in the canvas dialog's format. `Mod` is ⌘ on macOS and Ctrl elsewhere. `?`
+ * types a character when a topic is selected (printable keys start editing), so the dialog opens from its toolbar
+ * button, or with `?` when nothing is selected.
  */
 export const MINDMAP_SHORTCUT_SECTIONS: {
   title: string;
@@ -128,7 +131,7 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Shift + Enter', 'Add a sibling above'],
       ['Mod + Enter', 'Insert a parent topic'],
       ['Delete / Backspace', 'Delete the topic and its subtopics'],
-      ['Mod + Shift + Backspace', 'Delete the topic only, keeping its subtopics'],
+      ['Shift + Delete / Backspace', 'Delete the topic only, keeping its subtopics'],
     ],
   },
   {
@@ -160,6 +163,34 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Mod + Shift + O', 'Switch between map and outline'],
       ['Mod + Z', 'Undo'],
       ['Mod + Shift + Z', 'Redo'],
+      ['?', 'Show shortcuts (when nothing is selected)'],
     ],
   },
 ];
+
+/** Whether `Mod` is ⌘ (Apple platforms) rather than Ctrl. False during SSR. */
+export function isMacPlatform(): boolean {
+  return typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+}
+
+/** The resolver input of a keyboard event. */
+export function keyInputOf(
+  event: Pick<
+    KeyboardEvent,
+    'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey' | 'isComposing'
+  >,
+  editing: boolean,
+): MindMapKeyInput {
+  return {
+    key: event.key,
+    code: event.code,
+    ctrlKey: event.ctrlKey,
+    metaKey: event.metaKey,
+    shiftKey: event.shiftKey,
+    altKey: event.altKey,
+    // jsdom and some synthetic events leave it undefined.
+    isComposing: event.isComposing === true,
+    editing,
+    isMac: isMacPlatform(),
+  };
+}

@@ -1,0 +1,127 @@
+import type { NavigationDirection } from '@board/mindmap-engine';
+import { useEffect, useLayoutEffect, useRef } from 'react';
+
+import { isMenuTarget, isTypingTarget } from '~/features/canvas/hooks/shortcuts';
+
+import { redoMindMap, undoMindMap } from '../history/connect-mindmap-history';
+import {
+  addChildTopic,
+  addSiblingTopic,
+  deleteTopicKeepChildren,
+  deleteTopics,
+  indentTopic,
+  insertParentTopic,
+  moveTopicAmongSiblings,
+  outdentTopic,
+  startEditingTopic,
+  toggleTopicCollapsed,
+} from '../model/mindmap-commands';
+import { useMindMapStore } from '../stores/mindmap-store';
+import { keyInputOf, type MindMapAction, resolveMindMapShortcut } from './mindmap-shortcuts';
+
+export interface MindMapKeyboardOptions {
+  /** The topic in `direction` of `from` in the current view (spatial on the map, row order in the outline). */
+  navigate: (from: string, direction: NavigationDirection) => string;
+  /** Home: the root was selected; the view brings it into the middle. */
+  onSelectRoot: (rootId: string) => void;
+  /** `?` with nothing selected. */
+  onHelp: () => void;
+}
+
+/** Runs an action on the primary topic; returns whether the key was used. */
+function run(action: MindMapAction, options: MindMapKeyboardOptions): boolean {
+  const store = useMindMapStore.getState();
+  const primary = store.primary;
+  const rootId = store.session?.boardId ?? null;
+  const onPrimary = (fn: (id: string) => unknown): boolean => {
+    if (primary === null) return false;
+    fn(primary);
+    return true;
+  };
+  // Editing keys do nothing on a read-only map (and keep their browser meaning).
+  const edit = (fn: (id: string) => unknown): boolean =>
+    store.session?.canEdit === true && onPrimary(fn);
+  switch (action.type) {
+    case 'undo':
+      undoMindMap();
+      return true;
+    case 'redo':
+      redoMindMap();
+      return true;
+    case 'expandAll':
+      store.expandAll();
+      return true;
+    case 'toggleView':
+      store.setView(store.view === 'map' ? 'outline' : 'map');
+      return true;
+    case 'selectRoot':
+      if (!rootId) return false;
+      store.select([rootId], rootId);
+      options.onSelectRoot(rootId);
+      return true;
+    case 'commitEdit':
+    case 'cancelEdit':
+    case 'commitAndAddChild':
+      return false; // handled by the title textarea
+    case 'navigate':
+      return onPrimary((id) => {
+        const next = options.navigate(id, action.direction);
+        store.select([next], next);
+      });
+    case 'toggleCollapse':
+      return onPrimary(toggleTopicCollapsed);
+    case 'startEdit':
+      return edit((id) => startEditingTopic(id, action.text));
+    case 'addChild':
+      return edit(addChildTopic);
+    case 'addSibling':
+      return edit((id) => addSiblingTopic(id, action.where));
+    case 'insertParent':
+      return edit(insertParentTopic);
+    case 'delete':
+      return edit(() => deleteTopics(store.selection));
+    case 'deleteKeepChildren':
+      return edit(deleteTopicKeepChildren);
+    case 'moveAmongSiblings':
+      return edit((id) => moveTopicAmongSiblings(id, action.dir));
+    case 'indent':
+      return edit(indentTopic);
+    case 'outdent':
+      return edit(outdentTopic);
+  }
+}
+
+/**
+ * Window-level keyboard of the mind map editor while it is mounted (spec "Keyboard"). Keys typed into fields, menus
+ * and dialogs are left alone; the title textarea handles its own keys. Read-only maps ignore editing keys (the
+ * commands refuse them) but keep navigation and folding.
+ */
+export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
+  const latest = useRef(options);
+  useLayoutEffect(() => {
+    latest.current = options;
+  });
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isTypingTarget(event.target) || isMenuTarget(event.target)) {
+        return;
+      }
+      if (event.target instanceof HTMLElement && event.target.closest('[role="dialog"]')) return;
+      const store = useMindMapStore.getState();
+      if (!store.session || store.editing) return;
+      if (event.key === '?' && store.selection.length === 0) {
+        event.preventDefault();
+        latest.current.onHelp();
+        return;
+      }
+      const action = resolveMindMapShortcut(keyInputOf(event, false));
+      if (!action || !run(action, latest.current)) return;
+      // Dead keys and IME input reach the title through composition: their keydown is left alone.
+      const composing = event.isComposing || event.key === 'Dead' || event.key === 'Process';
+      if (!(action.type === 'startEdit' && composing)) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+}

@@ -1,0 +1,120 @@
+import type { MindMapTopic } from '@board/contracts';
+import {
+  addChild,
+  addSibling,
+  buildTree,
+  childrenOf,
+  indent,
+  insertParent,
+  type MindMapLayoutKind,
+  type MindMapTree,
+  type MoveTarget,
+  moveAmongSiblings,
+  moveTo,
+  outdent,
+  parentOf,
+  removeTopicKeepChildren,
+  removeTopics,
+  type TreeEdit,
+} from '@board/mindmap-engine';
+
+import { useMindMapStore } from '../stores/mindmap-store';
+
+/*
+ * Editor commands shared by the keyboard, the mouse, the context menu and the toolbar: they read the store, run a
+ * structure edit of `@board/mindmap-engine` and apply it. Edits are refused on read-only maps.
+ */
+
+const store = () => useMindMapStore.getState();
+const newId = () => crypto.randomUUID();
+
+let cached: { topics: Readonly<Record<string, MindMapTopic>>; tree: MindMapTree } | null = null;
+
+/** The attached tree of the store's topics (sizes do not matter for structure edits), cached per topics state. */
+export function structureTree(): MindMapTree | null {
+  const { topics, session } = store();
+  if (!session || !topics[session.boardId]) return null;
+  if (cached?.topics !== topics) {
+    const nodes = Object.values(topics).map((t) => ({ ...t, width: 0, height: 0 }));
+    cached = { topics, tree: buildTree(nodes, session.boardId) };
+  }
+  return cached.tree;
+}
+
+export const canEditMap = (): boolean => store().session?.canEdit ?? false;
+const layoutKind = (): MindMapLayoutKind => store().settings?.layout ?? 'MAP';
+
+/** Unfolds the folded ancestors of `id`, so a topic just created or moved is on screen. */
+function reveal(tree: MindMapTree, id: string): void {
+  const { collapsed, toggleCollapsed } = store();
+  for (let current = parentOf(tree, id); current !== null; current = parentOf(tree, current)) {
+    if (collapsed.has(current)) toggleCollapsed(current);
+  }
+}
+
+function edit(make: (tree: MindMapTree) => TreeEdit | null): boolean {
+  const tree = canEditMap() ? structureTree() : null;
+  if (!tree) return false;
+  const result = make(tree);
+  if (!result) return false;
+  store().applyEdit(result);
+  const after = structureTree();
+  if (after) reveal(after, result.select);
+  return true;
+}
+
+export const addChildTopic = (id: string) => edit((tree) => addChild(tree, id, newId));
+export const addSiblingTopic = (id: string, where: 'after' | 'before') =>
+  edit((tree) => addSibling(tree, id, newId, where));
+export const insertParentTopic = (id: string) => edit((tree) => insertParent(tree, id, newId));
+export const deleteTopics = (ids: readonly string[]) =>
+  edit((tree) => removeTopics(tree, ids, layoutKind()));
+export const deleteTopicKeepChildren = (id: string) =>
+  edit((tree) => removeTopicKeepChildren(tree, id, layoutKind()));
+export const moveTopicAmongSiblings = (id: string, dir: -1 | 1) =>
+  edit((tree) => moveAmongSiblings(tree, id, dir, layoutKind()));
+export const indentTopic = (id: string) => edit((tree) => indent(tree, id, layoutKind()));
+export const outdentTopic = (id: string) => edit((tree) => outdent(tree, id));
+/** Drag and drop: false when the drop is invalid (the topic snaps back). */
+export const moveTopicTo = (id: string, target: MoveTarget) =>
+  edit((tree) => moveTo(tree, id, target));
+
+/** Starts editing a title (`text` replaces it). */
+export function startEditingTopic(id: string, text?: string): void {
+  if (canEditMap()) store().startEditing(id, text);
+}
+
+/**
+ * Ends an edit session: the title is renamed once, on commit (one operation and one undo step per edit), then the
+ * editor optionally adds a child of the topic.
+ */
+export function commitTopicTitle(id: string, title: string, then: 'stop' | 'addChild'): void {
+  const { editing, rename, stopEditing } = store();
+  if (editing?.id === id) stopEditing();
+  if (!canEditMap() || !store().topics[id]) return;
+  rename(id, title);
+  if (then === 'addChild') addChildTopic(id);
+}
+
+export function cancelEditingTopic(): void {
+  store().stopEditing();
+}
+
+/** Folds or unfolds a topic with children (the central topic is never folded). */
+export function toggleTopicCollapsed(id: string): void {
+  const tree = structureTree();
+  if (!tree || id === tree.rootId) return;
+  if (!store().collapsed.has(id) && childrenOf(tree, id).length === 0) return;
+  store().toggleCollapsed(id);
+}
+
+/** Number of topics below `id` (its whole subtree, the topic itself not counted). */
+export function descendantCount(tree: MindMapTree, id: string): number {
+  let count = 0;
+  const stack = [...childrenOf(tree, id)];
+  while (stack.length > 0) {
+    count++;
+    stack.push(...childrenOf(tree, stack.pop()!));
+  }
+  return count;
+}

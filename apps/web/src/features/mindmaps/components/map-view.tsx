@@ -1,0 +1,259 @@
+import {
+  expandRect,
+  type Rect,
+  rectsIntersect,
+  visibleWorldRect,
+  worldToScreen,
+} from '@board/canvas-engine';
+import type Konva from 'konva';
+import type { KonvaEventObject } from 'konva/lib/Node';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { Layer, Line, Rect as KonvaRect, Stage } from 'react-konva';
+
+import { resolveWheel } from '~/features/canvas/utils/wheel';
+
+import { type MapGesture, useMapPointer } from '../hooks/use-map-pointer';
+import {
+  addChildTopic,
+  cancelEditingTopic,
+  commitTopicTitle,
+  toggleTopicCollapsed,
+} from '../model/mindmap-commands';
+import { MAP_COLORS, TOPIC_STYLES } from '../model/topic-theme';
+import type { MapLayout } from '../model/use-layout';
+import { useMapViewportStore } from '../stores/map-viewport-store';
+import { useMindMapStore } from '../stores/mindmap-store';
+import { TopicContextMenu } from './topic-context-menu';
+import { TopicEditorOverlay } from './topic-editor-overlay';
+import { TopicNode } from './topic-node';
+
+/** Extra world margin (screen px) drawn around the visible area, so panning does not show popping boxes. */
+const CULL_MARGIN = 200;
+
+function connectorBounds(points: readonly number[]): Rect {
+  const xs = points.filter((_, i) => i % 2 === 0);
+  const ys = points.filter((_, i) => i % 2 === 1);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+/**
+ * The map on a Konva stage (spec "Editor (web)"): branches and topic boxes of the visible tree (boxes outside the
+ * viewport are culled), the drag and selection previews and the title editor. Wheel pans, Mod + wheel zooms around
+ * the pointer; the map is fitted and centred on load, and the selected topic is kept on screen.
+ */
+export function MapView({ map }: { map: MapLayout }) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<Konva.Stage>(null);
+  const mapRef = useRef(map);
+  useLayoutEffect(() => {
+    mapRef.current = map;
+  });
+  const viewport = useMapViewportStore((s) => s.viewport);
+  const screen = useMapViewportStore((s) => s.screen);
+  const ready = screen.width > 0 && screen.height > 0;
+
+  const focusMap = useCallback(() => containerRef.current?.focus({ preventScroll: true }), []);
+  const { gesture, onPointerDown, onDblClick } = useMapPointer(stageRef, mapRef, focusMap);
+
+  useEffect(() => {
+    const element = containerRef.current;
+    if (!element) return;
+    const update = () =>
+      useMapViewportStore
+        .getState()
+        .setScreen({ width: element.clientWidth, height: element.clientHeight });
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  // Fit and centre once the screen size is known.
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (!ready || fitted.current) return;
+    fitted.current = true;
+    useMapViewportStore.getState().fit(map.layout.bounds);
+  }, [ready, map.layout.bounds]);
+
+  // Keyboard navigation and new topics stay on screen.
+  const primary = useMindMapStore((s) => s.primary);
+  const primaryBox = primary ? map.layout.boxes.get(primary) : undefined;
+  useEffect(() => {
+    if (ready && fitted.current && primaryBox) useMapViewportStore.getState().reveal(primaryBox);
+  }, [ready, primaryBox]);
+
+  const onWheel = (event: KonvaEventObject<WheelEvent>) => {
+    event.evt.preventDefault();
+    const anchor = stageRef.current?.getPointerPosition();
+    if (!anchor) return;
+    const store = useMapViewportStore.getState();
+    const action = resolveWheel(event.evt);
+    if (action.type === 'zoom') store.zoomAtPoint(anchor, action.factor);
+    else store.pan({ x: action.dx, y: action.dy });
+  };
+
+  return (
+    <>
+      <TopicContextMenu>
+        <div
+          ref={containerRef}
+          tabIndex={-1}
+          data-testid="mindmap-canvas"
+          aria-label="Mind map"
+          className="absolute inset-0 touch-none bg-slate-50 outline-none select-none dark:bg-slate-900"
+          style={{ cursor: gesture.panning ? 'grabbing' : 'default' }}
+        >
+          {ready ? (
+            <Stage
+              ref={stageRef}
+              width={screen.width}
+              height={screen.height}
+              x={viewport.x}
+              y={viewport.y}
+              scaleX={viewport.zoom}
+              scaleY={viewport.zoom}
+              onPointerDown={onPointerDown}
+              onDblClick={onDblClick}
+              onWheel={onWheel}
+            >
+              <MapLayers
+                map={map}
+                view={expandRect(visibleWorldRect(viewport, screen), CULL_MARGIN / viewport.zoom)}
+                gesture={gesture}
+              />
+            </Stage>
+          ) : null}
+        </div>
+      </TopicContextMenu>
+      {/* Outside the menu trigger: right clicks in the field get the browser's text menu. */}
+      <TitleEditor map={map} onDone={focusMap} />
+    </>
+  );
+}
+
+function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture: MapGesture }) {
+  const selection = useMindMapStore((s) => s.selection);
+  const topics = useMindMapStore((s) => s.topics);
+  const canEdit = useMindMapStore((s) => s.session?.canEdit ?? false);
+  const selected = new Set(selection);
+  const drag = gesture.drag;
+  const dragBox = drag ? map.layout.boxes.get(drag.id) : undefined;
+  const indicator = drag?.drop?.indicator;
+
+  return (
+    <>
+      <Layer listening={false}>
+        {map.layout.connectors
+          .filter((connector) => rectsIntersect(connectorBounds(connector.points), view))
+          .map((connector) => (
+            <Line
+              key={connector.to}
+              points={connector.points}
+              bezier
+              stroke={MAP_COLORS.connector}
+              strokeWidth={map.levels.get(connector.from) === 0 ? 2.5 : 1.5}
+            />
+          ))}
+      </Layer>
+      <Layer>
+        {[...map.layout.boxes].map(([id, box]) =>
+          rectsIntersect(box, view) ? (
+            <TopicNode
+              key={id}
+              id={id}
+              box={box}
+              title={topics[id]?.title ?? ''}
+              level={map.levels.get(id) ?? 2}
+              selected={selected.has(id)}
+              dimmed={drag?.id === id}
+              hiddenCount={map.hidden.get(id) ?? 0}
+              canEdit={canEdit}
+              onExpand={toggleTopicCollapsed}
+              onAddChild={addChildTopic}
+            />
+          ) : null,
+        )}
+      </Layer>
+      <Layer listening={false}>
+        {indicator?.kind === 'child' ? (
+          <KonvaRect
+            x={indicator.rect.x - 5}
+            y={indicator.rect.y - 5}
+            width={indicator.rect.width + 10}
+            height={indicator.rect.height + 10}
+            stroke={MAP_COLORS.dropTarget}
+            strokeWidth={2}
+            dash={[6, 4]}
+            cornerRadius={10}
+          />
+        ) : null}
+        {indicator?.kind === 'line' ? (
+          <Line
+            points={[...indicator.points]}
+            stroke={MAP_COLORS.dropTarget}
+            strokeWidth={3}
+            lineCap="round"
+          />
+        ) : null}
+        {drag && dragBox ? (
+          <KonvaRect
+            x={drag.origin.x}
+            y={drag.origin.y}
+            width={dragBox.width}
+            height={dragBox.height}
+            fill={TOPIC_STYLES[map.levels.get(drag.id) ?? 2].fill}
+            stroke={MAP_COLORS.selection}
+            strokeWidth={1.5}
+            cornerRadius={TOPIC_STYLES[map.levels.get(drag.id) ?? 2].cornerRadius}
+            opacity={0.7}
+          />
+        ) : null}
+        {gesture.selectionBox ? (
+          <KonvaRect
+            {...gesture.selectionBox}
+            fill="rgba(37, 99, 235, 0.08)"
+            stroke={MAP_COLORS.selection}
+            strokeWidth={1}
+            dash={[4, 3]}
+          />
+        ) : null}
+      </Layer>
+    </>
+  );
+}
+
+/** The title textarea over the topic being edited; focus returns to the map when editing ends. */
+function TitleEditor({ map, onDone }: { map: MapLayout; onDone: () => void }) {
+  const editing = useMindMapStore((s) => s.editing);
+  const topic = useMindMapStore((s) => (editing ? s.topics[editing.id] : undefined));
+  const viewport = useMapViewportStore((s) => s.viewport);
+  const box = editing ? map.layout.boxes.get(editing.id) : undefined;
+  if (!editing || !topic || !box) return null;
+  const origin = worldToScreen(box, viewport);
+  return (
+    <TopicEditorOverlay
+      key={`${editing.id}:${editing.initialText ?? ''}`}
+      title={topic.title}
+      {...(editing.initialText === undefined ? {} : { initialText: editing.initialText })}
+      level={map.levels.get(editing.id) ?? 2}
+      rect={{
+        x: origin.x,
+        y: origin.y,
+        width: box.width * viewport.zoom,
+        height: box.height * viewport.zoom,
+      }}
+      zoom={viewport.zoom}
+      onCommit={(title, then) => {
+        commitTopicTitle(editing.id, title, then);
+        onDone();
+      }}
+      onCancel={() => {
+        cancelEditingTopic();
+        onDone();
+      }}
+    />
+  );
+}
