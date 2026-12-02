@@ -1,0 +1,486 @@
+import type { MindMapOperation, MindMapOperationResult } from '@board/contracts';
+import type { EventBus } from '@nestjs/cqrs';
+
+import type {
+  BoardAccessSummary,
+  BoardDirectory,
+  TransactionManager,
+} from '../../../shared/application';
+import { UserId } from '../../../shared/domain';
+import {
+  type AncestorChain,
+  MindMap,
+  type MindMapJournal,
+  type MindMapJournalEntry,
+  type MindMapProps,
+  type MindMapRepository,
+  MindMapEditDeniedException,
+  RootTopicImmutableException,
+  Topic,
+  TopicLimitExceededException,
+  type TopicProps,
+  type TopicRepository,
+} from '../domain';
+import {
+  ApplyMindMapOperationsCommand,
+  ApplyMindMapOperationsHandler,
+} from './apply-mindmap-operations';
+import { MindMapOperationsAppliedEvent } from './events';
+import { MindMapAccess } from './mindmap-access';
+import {
+  GetMindMapViewStateHandler,
+  GetMindMapViewStateQuery,
+  SaveMindMapViewStateCommand,
+  SaveMindMapViewStateHandler,
+} from './view-state';
+import { MindMapConflictException } from './views';
+import type { MindMapViewStateStore } from './ports';
+
+const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const WHITEBOARD = '2b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const OTHER_BOARD = '1b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
+const alice = UserId.generate();
+const bob = UserId.generate();
+const NOW = new Date('2026-12-02T10:00:00Z');
+
+const id = (): string => crypto.randomUUID();
+
+class InMemoryTopics implements TopicRepository {
+  readonly rows = new Map<string, TopicProps>();
+
+  seed(props: Partial<TopicProps> & { id: string; parentId: string | null }): TopicProps {
+    const row: TopicProps = {
+      boardId: BOARD,
+      orderKey: 'a0',
+      side: null,
+      title: 'Topic',
+      version: 1,
+      createdBy: alice,
+      updatedBy: alice,
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+      ...props,
+    };
+    this.rows.set(row.id, row);
+    return row;
+  }
+  findByIds(
+    boardId: string,
+    ids: readonly string[],
+    opts: { includeDeleted: boolean },
+  ): Promise<Topic[]> {
+    return Promise.resolve(
+      ids
+        .map((i) => this.rows.get(i))
+        .filter((r): r is TopicProps => r?.boardId === boardId)
+        .filter((r) => opts.includeDeleted || r.deletedAt === null)
+        .map((r) => Topic.restore(r)),
+    );
+  }
+  ancestorChain(boardId: string, topicId: string): Promise<AncestorChain> {
+    const chain: { id: string; deletedAt: Date | null }[] = [];
+    let row = this.rows.get(topicId);
+    while (row && row.boardId === boardId) {
+      chain.push({ id: row.id, deletedAt: row.deletedAt });
+      row = row.parentId ? this.rows.get(row.parentId) : undefined;
+    }
+    return Promise.resolve(chain);
+  }
+  liveDescendantIds(boardId: string, topicId: string): Promise<string[]> {
+    const out: string[] = [];
+    let frontier = [topicId];
+    while (frontier.length > 0) {
+      const set = new Set(frontier);
+      frontier = [...this.rows.values()]
+        .filter((r) => r.boardId === boardId && r.deletedAt === null && set.has(r.parentId ?? ''))
+        .map((r) => r.id);
+      out.push(...frontier);
+    }
+    return Promise.resolve(out);
+  }
+  countLive(boardId: string): Promise<number> {
+    let count = 0;
+    for (const r of this.rows.values()) if (r.boardId === boardId && r.deletedAt === null) count++;
+    return Promise.resolve(count);
+  }
+  existsElsewhere(topicId: string, boardId: string): Promise<boolean> {
+    const row = this.rows.get(topicId);
+    return Promise.resolve(row !== undefined && row.boardId !== boardId);
+  }
+  saveAll(topics: readonly Topic[]): Promise<void> {
+    for (const t of topics) this.rows.set(t.id, t.toSnapshot());
+    return Promise.resolve();
+  }
+}
+
+class InMemoryMaps implements MindMapRepository {
+  props: MindMapProps = MindMap.initial(BOARD, NOW).toSnapshot();
+  lock(): Promise<MindMap> {
+    return Promise.resolve(MindMap.restore(this.props));
+  }
+  save(map: MindMap): Promise<void> {
+    this.props = map.toSnapshot();
+    return Promise.resolve();
+  }
+}
+
+class InMemoryJournal implements MindMapJournal {
+  readonly entries: MindMapJournalEntry[] = [];
+  find(boardId: string, operationId: string): Promise<MindMapJournalEntry | null> {
+    return Promise.resolve(
+      this.entries.find((e) => e.boardId === boardId && e.operationId === operationId) ?? null,
+    );
+  }
+  append(entry: MindMapJournalEntry): Promise<void> {
+    this.entries.push(entry);
+    return Promise.resolve();
+  }
+}
+
+class InMemoryViewStates implements MindMapViewStateStore {
+  readonly rows = new Map<string, string[]>();
+  get(boardId: string, userId: string): Promise<string[]> {
+    return Promise.resolve(this.rows.get(`${boardId}:${userId}`) ?? []);
+  }
+  put(boardId: string, userId: string, collapsed: string[]): Promise<void> {
+    this.rows.set(`${boardId}:${userId}`, collapsed);
+    return Promise.resolve();
+  }
+}
+
+function setup(canEdit = true) {
+  const topics = new InMemoryTopics();
+  topics.seed({ id: BOARD, parentId: null, title: 'Central Topic' });
+  const maps = new InMemoryMaps();
+  const journal = new InMemoryJournal();
+  const directory: BoardDirectory = {
+    access: (boardId): Promise<BoardAccessSummary | null> => {
+      if (boardId !== BOARD && boardId !== WHITEBOARD) return Promise.resolve(null);
+      return Promise.resolve({
+        boardId,
+        workspaceId: 'ws',
+        kind: boardId === BOARD ? 'MIND_MAP' : 'WHITEBOARD',
+        canView: true,
+        canEdit,
+        canComment: canEdit,
+      });
+    },
+    describe: () => Promise.resolve(null),
+  };
+  const tx: TransactionManager = {
+    run: (work) => work(),
+    afterCommit: (callback) => void callback(),
+  };
+  const published: unknown[] = [];
+  const access = new MindMapAccess(directory);
+  const clock = { now: () => NOW };
+  const handler = new ApplyMindMapOperationsHandler(access, tx, maps, topics, journal, clock, {
+    publish: (event: unknown) => published.push(event),
+  } as unknown as EventBus);
+  const apply = (
+    actor: UserId,
+    operations: MindMapOperation[],
+    operationId = id(),
+    boardId = BOARD,
+    batchBoardId = boardId,
+  ): Promise<MindMapOperationResult> =>
+    handler.execute(
+      new ApplyMindMapOperationsCommand(actor, boardId, {
+        operationId,
+        boardId: batchBoardId,
+        clientId: 'client-1',
+        baseRevision: '0',
+        operations,
+      }),
+    );
+  const viewStates = new InMemoryViewStates();
+  const saveView = new SaveMindMapViewStateHandler(access, topics, viewStates, clock);
+  const getView = new GetMindMapViewStateHandler(access, viewStates);
+  return { topics, maps, journal, published, apply, saveView, getView };
+}
+
+const add = (
+  topicId: string,
+  parentId: string | null,
+  title = 'New',
+  side: 'LEFT' | 'RIGHT' | null = null,
+): MindMapOperation => ({
+  type: 'ADD_TOPIC',
+  topicId,
+  payload: { parentId, orderKey: 'a1', side, title },
+});
+const rename = (topicId: string, expectedVersion: number, title: string): MindMapOperation => ({
+  type: 'UPDATE_TOPIC',
+  topicId,
+  expectedVersion,
+  payload: { changes: { title } },
+});
+const move = (topicId: string, expectedVersion: number, parentId: string): MindMapOperation => ({
+  type: 'MOVE_TOPIC',
+  topicId,
+  expectedVersion,
+  payload: { parentId, orderKey: 'b0', side: null },
+});
+const del = (topicId: string, expectedVersion: number): MindMapOperation => ({
+  type: 'DELETE_TOPIC',
+  topicId,
+  expectedVersion,
+  payload: {},
+});
+const restore = (topicId: string, expectedVersion: number): MindMapOperation => ({
+  type: 'RESTORE_TOPIC',
+  topicId,
+  expectedVersion,
+  payload: {},
+});
+
+describe('ApplyMindMapOperationsHandler', () => {
+  it('adds child and sibling in one batch (second ADD parent is the first ADD)', async () => {
+    const { apply, topics, maps, journal, published } = setup();
+    const a = id();
+    const b = id();
+    const result = await apply(alice, [add(a, BOARD, 'A', 'LEFT'), add(b, a, 'B', 'LEFT')]);
+
+    expect(result).toMatchObject({ revision: '1', duplicate: false, resolutions: [] });
+    expect(result.topics.map((t) => t.id)).toEqual([a, b]);
+    expect(topics.rows.get(a)).toMatchObject({ parentId: BOARD, side: 'LEFT', version: 1 });
+    // Only children of the root carry a side.
+    expect(topics.rows.get(b)).toMatchObject({ parentId: a, side: null });
+    expect(maps.props.revision).toBe(1n);
+    expect(journal.entries[0]).toMatchObject({ revision: 1n, type: 'ADD_TOPIC', actorId: alice });
+    expect(journal.entries[0]!.result.topics[0]).toMatchObject({
+      id: a,
+      createdAt: NOW.toISOString(),
+    });
+    expect(published).toHaveLength(1);
+    expect(published[0]).toBeInstanceOf(MindMapOperationsAppliedEvent);
+  });
+
+  it('re-attaches ADD under nearest live ancestor when parent was deleted', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD, deletedAt: NOW, version: 2 });
+    const c = id();
+    const result = await apply(alice, [add(c, a)]);
+    expect(result.resolutions[0]).toEqual({ topicId: c, kind: 'REATTACHED', parentId: BOARD });
+    expect(topics.rows.get(c)).toMatchObject({ parentId: BOARD, orderKey: 'a1', side: 'RIGHT' });
+  });
+
+  it('rejects ADD whose parent is not on this map', async () => {
+    const { apply, topics } = setup();
+    const foreign = id();
+    topics.seed({ id: foreign, parentId: null, boardId: OTHER_BOARD });
+    await expect(apply(alice, [add(id(), foreign)])).rejects.toMatchObject({
+      reason: 'TOPIC_NOT_FOUND',
+    });
+    await expect(apply(alice, [add(id(), id())])).rejects.toMatchObject({
+      reason: 'TOPIC_NOT_FOUND',
+    });
+  });
+
+  it('rejects topic ids that already exist here or elsewhere', async () => {
+    const { apply, topics } = setup();
+    const foreign = id();
+    topics.seed({ id: foreign, parentId: null, boardId: OTHER_BOARD });
+    await expect(apply(alice, [add(foreign, BOARD)])).rejects.toMatchObject({
+      reason: 'TOPIC_EXISTS',
+    });
+    await expect(apply(alice, [add(BOARD, BOARD)])).rejects.toMatchObject({
+      reason: 'TOPIC_EXISTS',
+    });
+  });
+
+  it('rejects only the cycling MOVE', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    const c = id();
+    topics.seed({ id: a, parentId: BOARD });
+    topics.seed({ id: c, parentId: a });
+    const result = await apply(alice, [move(a, 1, c), rename(c, 1, 'Renamed')]);
+
+    expect(result.resolutions).toEqual([{ topicId: a, kind: 'MOVE_REJECTED', parentId: BOARD }]);
+    expect(topics.rows.get(a)).toMatchObject({ parentId: BOARD, version: 1 });
+    expect(topics.rows.get(c)).toMatchObject({ title: 'Renamed', version: 2 });
+    expect(result.topics.map((t) => t.id)).toEqual([c]);
+  });
+
+  it('moves a topic and assigns a side under the root', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    const b = id();
+    topics.seed({ id: a, parentId: BOARD, side: 'LEFT' });
+    topics.seed({ id: b, parentId: a });
+    await apply(alice, [move(b, 1, BOARD)]);
+    expect(topics.rows.get(b)).toMatchObject({ parentId: BOARD, side: 'RIGHT', version: 2 });
+  });
+
+  it('two batches adding children under the same parent both succeed', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD });
+    await apply(alice, [add(id(), a)]);
+    const second = await apply(bob, [add(id(), a)]);
+    expect(second.revision).toBe('2');
+    expect(topics.rows.get(a)?.version).toBe(1);
+  });
+
+  it('stale UPDATE_TOPIC rejects the batch with conflict carrying current topic', async () => {
+    const { apply, topics, maps, journal } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD, title: 'Server', version: 3 });
+    const fresh = id();
+    const error = await apply(alice, [add(fresh, BOARD), rename(a, 2, 'Mine')]).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(MindMapConflictException);
+    const { conflicts } = error as MindMapConflictException;
+    expect(conflicts).toMatchObject([
+      { target: 'TOPIC', id: a, current: { title: 'Server', version: 3 } },
+    ]);
+    expect(topics.rows.has(fresh)).toBe(false);
+    expect(maps.props.revision).toBe(0n);
+    expect(journal.entries).toHaveLength(0);
+  });
+
+  it('reports a missing topic as a conflict with null state', async () => {
+    const { apply } = setup();
+    const missing = id();
+    const error = await apply(alice, [rename(missing, 1, 'x')]).catch((e: unknown) => e);
+    expect((error as MindMapConflictException).conflicts).toEqual([
+      { target: 'TOPIC', id: missing, current: null },
+    ]);
+  });
+
+  it('treats editing a deleted topic as a conflict carrying its deleted state', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD, deletedAt: NOW, version: 2 });
+    const error = await apply(alice, [rename(a, 2, 'x')]).catch((e: unknown) => e);
+    expect((error as MindMapConflictException).conflicts).toMatchObject([
+      { target: 'TOPIC', id: a, current: { deletedAt: NOW.toISOString() } },
+    ]);
+  });
+
+  it('stale UPDATE_MAP is a MAP conflict; a current one changes the layout', async () => {
+    const { apply, maps } = setup();
+    const change = (expectedVersion: number): MindMapOperation => ({
+      type: 'UPDATE_MAP',
+      expectedVersion,
+      payload: { changes: { layout: 'ORG_DOWN' } },
+    });
+    const error = await apply(alice, [change(5)]).catch((e: unknown) => e);
+    expect((error as MindMapConflictException).conflicts).toEqual([
+      { target: 'MAP', id: BOARD, current: { layout: 'MAP', version: 1 } },
+    ]);
+    const result = await apply(alice, [change(1)]);
+    expect(result.settings).toEqual({ layout: 'ORG_DOWN', version: 2 });
+    expect(maps.props).toMatchObject({ layout: 'ORG_DOWN', version: 2, revision: 1n });
+  });
+
+  it('DELETE_TOPIC soft-deletes the subtree; RESTORE_TOPIC of a child whose parent is deleted re-attaches it', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    const b = id();
+    const c = id();
+    topics.seed({ id: a, parentId: BOARD });
+    topics.seed({ id: b, parentId: a });
+    topics.seed({ id: c, parentId: b });
+    const deleted = await apply(alice, [del(a, 1)]);
+
+    expect(deleted.topics.map((t) => t.id).sort()).toEqual([a, b, c].sort());
+    for (const t of [a, b, c]) expect(topics.rows.get(t)?.deletedAt).toEqual(NOW);
+
+    const restored = await apply(alice, [restore(b, 2)]);
+    expect(restored.resolutions).toEqual([{ topicId: b, kind: 'REATTACHED', parentId: BOARD }]);
+    expect(topics.rows.get(b)).toMatchObject({ deletedAt: null, parentId: BOARD, side: 'RIGHT' });
+    expect(topics.rows.get(a)?.deletedAt).toEqual(NOW);
+  });
+
+  it('DELETE_TOPIC also deletes topics added or moved under it earlier in the batch', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    const x = id();
+    const xChild = id();
+    topics.seed({ id: a, parentId: BOARD });
+    topics.seed({ id: x, parentId: BOARD });
+    topics.seed({ id: xChild, parentId: x });
+    const fresh = id();
+    await apply(alice, [add(fresh, a), move(x, 1, a), del(a, 1)]);
+    for (const t of [a, fresh, x, xChild]) expect(topics.rows.get(t)?.deletedAt).toEqual(NOW);
+  });
+
+  it('restoring a live topic is a rule violation', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD });
+    await expect(apply(alice, [restore(a, 1)])).rejects.toMatchObject({
+      reason: 'TOPIC_NOT_DELETED',
+    });
+  });
+
+  it('root cannot be deleted or moved', async () => {
+    const { apply, topics } = setup();
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD });
+    await expect(apply(alice, [del(BOARD, 1)])).rejects.toThrow(RootTopicImmutableException);
+    await expect(apply(alice, [move(BOARD, 1, a)])).rejects.toThrow(RootTopicImmutableException);
+  });
+
+  it('duplicate operationId returns stored result with duplicate: true', async () => {
+    const { apply, journal, published } = setup();
+    const operationId = id();
+    const a = id();
+    const first = await apply(alice, [add(a, BOARD)], operationId);
+    const second = await apply(alice, [add(a, BOARD)], operationId);
+    expect(second).toEqual({ ...first, duplicate: true });
+    expect(journal.entries).toHaveLength(1);
+    expect(published).toHaveLength(1);
+    await expect(apply(bob, [add(id(), BOARD)], operationId)).rejects.toMatchObject({
+      reason: 'OPERATION_ID_REUSED',
+    });
+  });
+
+  it('rejects a batch for another board', async () => {
+    const { apply } = setup();
+    await expect(apply(alice, [add(id(), BOARD)], id(), BOARD, OTHER_BOARD)).rejects.toMatchObject({
+      reason: 'BOARD_MISMATCH',
+    });
+  });
+
+  it('viewer gets MindMapEditDeniedException; whiteboard board gets WRONG_BOARD_KIND', async () => {
+    await expect(setup(false).apply(alice, [add(id(), BOARD)])).rejects.toThrow(
+      MindMapEditDeniedException,
+    );
+    await expect(
+      setup().apply(alice, [add(id(), WHITEBOARD)], id(), WHITEBOARD),
+    ).rejects.toMatchObject({ reason: 'WRONG_BOARD_KIND', category: 'CONFLICT' });
+    await expect(setup().apply(alice, [add(id(), BOARD)], id(), OTHER_BOARD)).rejects.toMatchObject(
+      { reason: 'BOARD_NOT_FOUND', category: 'NOT_FOUND' },
+    );
+  });
+
+  it('10 001st live topic is rejected', async () => {
+    const { apply, topics } = setup();
+    for (let i = 1; i < 10_000; i++) topics.seed({ id: id(), parentId: BOARD });
+    await expect(apply(alice, [add(id(), BOARD)])).rejects.toThrow(TopicLimitExceededException);
+  });
+});
+
+describe('mind map view state', () => {
+  it('any viewer saves their own collapsed ids; foreign ids are filtered out', async () => {
+    const { topics, saveView, getView } = setup(false);
+    const a = id();
+    topics.seed({ id: a, parentId: BOARD });
+    const foreign = id();
+    topics.seed({ id: foreign, parentId: null, boardId: OTHER_BOARD });
+    await saveView.execute(new SaveMindMapViewStateCommand(bob, BOARD, [a, foreign, id(), a]));
+    expect(await getView.execute(new GetMindMapViewStateQuery(bob, BOARD))).toEqual({
+      collapsed: [a],
+    });
+    expect(await getView.execute(new GetMindMapViewStateQuery(alice, BOARD))).toEqual({
+      collapsed: [],
+    });
+  });
+});

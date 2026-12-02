@@ -51,3 +51,65 @@ export class TopicAlreadyExistsException extends DomainException {
     super('A topic with this id already exists');
   }
 }
+
+/** Also returned when the caller cannot see the board, so boards are not revealed. */
+export class MindMapNotFoundException extends DomainException {
+  readonly reason = 'BOARD_NOT_FOUND';
+  readonly category = 'NOT_FOUND' as const;
+  constructor() {
+    super('Board not found');
+  }
+}
+
+/** The board is not a mind map (e.g. a whiteboard). */
+export class MindMapWrongBoardKindException extends DomainException {
+  readonly reason = 'WRONG_BOARD_KIND';
+  readonly category = 'CONFLICT' as const;
+  constructor() {
+    super('This board is not a mind map');
+  }
+}
+
+export class MindMapEditDeniedException extends DomainException {
+  readonly reason = 'BOARD_PERMISSION_DENIED';
+  readonly category = 'FORBIDDEN' as const;
+  constructor() {
+    super('You are not allowed to edit this board');
+  }
+}
+
+/** The operation batch names another board than the request path (ruling R2: own copy, same reason as canvas). */
+export class BatchBoardMismatchException extends DomainException {
+  readonly reason = 'BOARD_MISMATCH';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super('The operation batch belongs to another board');
+  }
+}
+
+/** The operation id was already used by another user on this map. */
+export class MindMapOperationIdReusedException extends DomainException {
+  readonly reason = 'OPERATION_ID_REUSED';
+  readonly category = 'CONFLICT' as const;
+  constructor() {
+    super('This operation id has already been used');
+  }
+}
+
+/** Only deleted topics can be restored (mirrors canvas `ELEMENT_NOT_DELETED`). */
+export class TopicNotDeletedException extends DomainException {
+  readonly reason = 'TOPIC_NOT_DELETED';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor(readonly topicId: string) {
+    super('Only deleted topics can be restored');
+  }
+}
+
+/** Every topic except the root needs a parent (floating topics come in a later step). */
+export class TopicParentRequiredException extends DomainException {
+  readonly reason = 'TOPIC_PARENT_REQUIRED';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor(readonly topicId: string) {
+    super('A topic needs a parent topic');
+  }
+}
