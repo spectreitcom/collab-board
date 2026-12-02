@@ -1,4 +1,6 @@
 import {
+  type BoardKind,
+  BoardKindSchema,
   BoardNameSchema,
   type BoardVisibility,
   SelectableBoardVisibilitySchema,
@@ -32,7 +34,13 @@ import { VISIBILITY_OPTIONS } from '../visibility';
 const CreateBoardFormSchema = z.object({
   name: BoardNameSchema,
   visibility: SelectableBoardVisibilitySchema,
+  kind: BoardKindSchema,
 });
+
+const KIND_OPTIONS: readonly { value: BoardKind; label: string }[] = [
+  { value: 'WHITEBOARD', label: 'Whiteboard' },
+  { value: 'MIND_MAP', label: 'Mind map' },
+];
 
 export function CreateBoardDialog({ workspaceId }: { workspaceId: string }) {
   const [open, setOpen] = useState(false);
@@ -41,7 +49,11 @@ export function CreateBoardDialog({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
 
   const form = useForm({
-    defaultValues: { name: '', visibility: 'WORKSPACE' as BoardVisibility },
+    defaultValues: {
+      name: '',
+      visibility: 'WORKSPACE' as BoardVisibility,
+      kind: 'WHITEBOARD' as BoardKind,
+    },
     validators: { onSubmit: CreateBoardFormSchema },
     onSubmit: async ({ value }) => {
       setError(null);
@@ -77,7 +89,7 @@ export function CreateBoardDialog({ workspaceId }: { workspaceId: string }) {
         <DialogHeader>
           <DialogTitle>New board</DialogTitle>
           <DialogDescription>
-            Start with a blank canvas. You can rename it anytime.
+            Start with a blank whiteboard or mind map. You can rename it anytime.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -101,6 +113,24 @@ export function CreateBoardDialog({ workspaceId }: { workspaceId: string }) {
                 onBlur={field.handleBlur}
                 errors={field.state.meta.errors}
               />
+            )}
+          </form.Field>
+          <form.Field name="kind">
+            {(field) => (
+              <div className="grid gap-2">
+                <Label htmlFor="board-kind">Type</Label>
+                <Select
+                  id="board-kind"
+                  value={field.state.value}
+                  onChange={(event) => field.handleChange(event.target.value as BoardKind)}
+                >
+                  {KIND_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </Select>
+              </div>
             )}
           </form.Field>
           <form.Field name="visibility">

@@ -1,11 +1,18 @@
-import type { Board, UserProfile } from '@board/contracts';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
-import { BOARD, snapshot, topic, USER } from '../test-fixtures';
+import {
+  BOARD,
+  fakeCanvasContext,
+  mindMapBoard as board,
+  profile as user,
+  snapshot,
+  topic,
+  USER,
+} from '../test-fixtures';
 import { MindMapEditor } from './mindmap-editor';
 
 const sync = vi.hoisted(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
@@ -22,51 +29,6 @@ vi.mock('@tanstack/react-router', () => ({
     </a>
   ),
 }));
-
-/** jsdom has no canvas: a 2D context whose methods do nothing and whose glyphs are 8 px wide. */
-function fakeContext(): CanvasRenderingContext2D {
-  const target: Record<string | symbol, unknown> = {
-    measureText: (text: string) => ({ width: text.length * 8 }),
-    getImageData: () => ({ data: new Uint8ClampedArray(4) }),
-    createLinearGradient: () => ({ addColorStop: () => undefined }),
-    createRadialGradient: () => ({ addColorStop: () => undefined }),
-    createPattern: () => ({}),
-    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
-  };
-  return new Proxy(target, {
-    get: (object, key) => (key in object ? object[key] : () => undefined),
-    set: (object, key, value) => {
-      object[key] = value;
-      return true;
-    },
-  }) as unknown as CanvasRenderingContext2D;
-}
-
-const board = {
-  id: BOARD,
-  workspaceId: USER,
-  workspaceName: 'Team',
-  ownerId: USER,
-  name: 'Roadmap',
-  description: '',
-  kind: 'MIND_MAP',
-  thumbnailUrl: null,
-  visibility: 'WORKSPACE',
-  status: 'ACTIVE',
-  version: 1,
-  role: 'OWNER',
-  permissions: { canEdit: true, canComment: true, canManage: true, canDelete: true },
-  isFavorite: false,
-  createdAt: '2026-12-02T10:00:00.000Z',
-  updatedAt: '2026-12-02T10:00:00.000Z',
-  archivedAt: null,
-} as Board;
-const user: UserProfile = {
-  id: USER,
-  email: 'ada@example.com',
-  displayName: 'Ada',
-  createdAt: '2026-12-02T10:00:00.000Z',
-};
 
 function renderEditor(options: { canEdit?: boolean } = {}) {
   const permissions = { ...board.permissions, canEdit: options.canEdit ?? true };
@@ -87,7 +49,7 @@ const press = (key: string, init: KeyboardEventInit = {}) =>
 
 describe('MindMapEditor', () => {
   beforeAll(() => {
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeContext);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeCanvasContext);
     vi.stubGlobal(
       'ResizeObserver',
       class {

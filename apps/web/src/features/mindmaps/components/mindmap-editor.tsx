@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { connectMindMapHistory } from '../history/connect-mindmap-history';
 import { useMindMapKeyboard } from '../hooks/use-mindmap-keyboard';
 import { useViewState } from '../hooks/use-view-state';
+import { navigateOutline } from '../model/outline-navigation';
 import { useMapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
@@ -13,6 +14,7 @@ import { MapView } from './map-view';
 import { type MindMapConflict, MindMapNotices } from './mindmap-notices';
 import { MindMapShortcutsDialog } from './mindmap-shortcuts-dialog';
 import { MindMapToolbar } from './mindmap-toolbar';
+import { OutlineView } from './outline-view';
 
 export interface MindMapEditorProps {
   board: Board;
@@ -58,9 +60,15 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
   }, [board.id, user.id]);
 
   useMindMapKeyboard({
-    navigate: (from, direction) =>
-      map ? navigate(map.visible, map.layout, from, direction) : from,
+    // Spatial on the map; by rows in the outline.
+    navigate: (from, direction) => {
+      if (!map) return from;
+      return view === 'outline'
+        ? navigateOutline(map.visible, from, direction)
+        : navigate(map.visible, map.layout, from, direction);
+    },
     onSelectRoot: (rootId) => {
+      if (view !== 'map') return;
       const box = map?.layout.boxes.get(rootId);
       if (box) useMapViewportStore.getState().centre(box);
     },
@@ -71,15 +79,7 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
     <div className="flex h-dvh flex-col">
       <MindMapToolbar board={board} onShowShortcuts={() => setShortcutsOpen(true)} />
       <div className="relative flex-1 overflow-hidden">
-        {ready && map ? (
-          view === 'map' ? (
-            <MapView map={map} />
-          ) : (
-            <p className="absolute inset-x-0 top-1/2 text-center text-sm text-muted-foreground">
-              Placeholder: the outline view is not available yet.
-            </p>
-          )
-        ) : null}
+        {ready && map ? view === 'map' ? <MapView map={map} /> : <OutlineView map={map} /> : null}
         <MindMapNotices conflict={conflict} onDismissConflict={() => setConflict(null)} />
       </div>
       <MindMapShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
