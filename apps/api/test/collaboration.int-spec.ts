@@ -202,6 +202,21 @@ describe('Real-time collaboration (Socket.IO + PostgreSQL + Redis)', () => {
     expect(await left).toMatchObject({ boardId: board.id, userId: member.id });
   });
 
+  it('rejects joining the room of a mind map board', async () => {
+    const { owner, board } = await setup();
+    const workspaceId = board.workspaceId;
+    const mindMap = bodyOf<Board>(
+      await owner
+        .post(`/workspaces/${workspaceId}/boards`, { name: 'Map', kind: 'MIND_MAP' })
+        .expect(201),
+    );
+    const joined = await request(await connected(owner), ClientEvent.join, { boardId: mindMap.id });
+    expect(joined).toMatchObject({
+      ok: false,
+      error: { code: 'CONFLICT', reason: 'WRONG_BOARD_KIND' },
+    });
+  });
+
   it('commits operations over WebSocket and broadcasts every commit (REST too) after the transaction', async () => {
     const { owner, member, board } = await setup();
     const a = await connected(owner);

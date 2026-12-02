@@ -8,6 +8,7 @@ import { AppConfigModule } from './config/config.module';
 import { AssetsModule } from './modules/assets/assets.module';
 import { BoardsModule } from './modules/boards/boards.module';
 import { CanvasModule } from './modules/canvas/canvas.module';
+import { MindMapsModule } from './modules/mindmaps/mindmaps.module';
 import { CollaborationModule } from './modules/collaboration/collaboration.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
@@ -60,6 +61,7 @@ import { SharedModule } from './shared/shared.module';
     BoardsModule,
     AssetsModule,
     CanvasModule,
+    MindMapsModule,
     CollaborationModule,
   ],
   providers: [

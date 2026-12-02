@@ -9,6 +9,15 @@ export class BoardRoomNotFoundException extends DomainException {
   }
 }
 
+/** Boards of other kinds (e.g. mind maps) have no real-time room yet; only whiteboards do. */
+export class BoardRoomWrongKindException extends DomainException {
+  readonly reason = 'WRONG_BOARD_KIND';
+  readonly category = 'CONFLICT' as const;
+  constructor() {
+    super('This board has no real-time room');
+  }
+}
+
 /** The connection's session was revoked or expired; the client must reconnect after signing in again. */
 export class ConnectionSessionEndedException extends DomainException {
   readonly reason = 'SESSION_ENDED';

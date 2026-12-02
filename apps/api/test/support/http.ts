@@ -16,6 +16,7 @@ export interface TestUser {
   get(path: string): request.Test;
   post(path: string, body?: object): request.Test;
   patch(path: string, body?: object): request.Test;
+  put(path: string, body?: object): request.Test;
   delete(path: string): request.Test;
 }
 
@@ -54,6 +55,11 @@ export async function signUp(app: INestApplication<App>, name = 'user'): Promise
     patch: (p, body) =>
       agent
         .patch(api(p))
+        .set('x-csrf-token', csrfToken)
+        .send(body ?? {}),
+    put: (p, body) =>
+      agent
+        .put(api(p))
         .set('x-csrf-token', csrfToken)
         .send(body ?? {}),
     delete: (p) => agent.delete(api(p)).set('x-csrf-token', csrfToken),

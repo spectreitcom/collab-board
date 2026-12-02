@@ -21,6 +21,7 @@ import {
 } from '../../../shared/application';
 import {
   BoardRoomNotFoundException,
+  BoardRoomWrongKindException,
   ConnectionSessionEndedException,
   type PresenceRecord,
   presenceColor,
@@ -66,6 +67,7 @@ export class CollaborationService {
     await this.requireActiveSession(identity);
     const access = await this.boards.access(boardId, identity.userId);
     if (!access?.canView) throw new BoardRoomNotFoundException();
+    if (access.kind !== 'WHITEBOARD') throw new BoardRoomWrongKindException();
     return access;
   }
 
