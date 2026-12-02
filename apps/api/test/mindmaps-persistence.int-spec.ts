@@ -106,6 +106,50 @@ describe('Mind map persistence (PostgreSQL)', () => {
     ).toEqual([`${board.id}\tt\tCentral Topic\ta0\t${ownerId}`]);
   });
 
+  it('lock refuses a map whose root topic is missing', async () => {
+    const { board } = await newBoard();
+    await tx.run(() => maps.lock(board.id, new Date()));
+    // A row with the root's id that is not a root (the insert of the root then does nothing).
+    await t.sql(
+      `UPDATE mind_map_topics SET parent_id = gen_random_uuid() WHERE id = '${board.id}'`,
+    );
+    await expect(tx.run(() => maps.lock(board.id, new Date()))).rejects.toThrow(/root/);
+  });
+
+  it('the same topic id may exist on two boards; each board sees its own row', async () => {
+    const first = await newBoard();
+    const second = await newBoard();
+    const shared = topic(first.board.id, first.board.id, first.ownerId);
+    const twin = Topic.create({
+      id: shared.id,
+      boardId: second.board.id,
+      parentId: second.board.id,
+      orderKey: 'a0',
+      side: null,
+      title: 'Twin',
+      actorId: second.ownerId,
+      now: new Date(),
+    });
+    await tx.run(async () => {
+      await maps.lock(first.board.id, new Date());
+      await topics.saveAll([shared]);
+    });
+    await tx.run(async () => {
+      await maps.lock(second.board.id, new Date());
+      await topics.saveAll([twin]);
+      twin.rename('Twin 2', second.ownerId, new Date());
+      await topics.saveAll([twin]);
+    });
+    const [mine] = await topics.findByIds(first.board.id, [shared.id], { includeDeleted: true });
+    const [theirs] = await topics.findByIds(second.board.id, [shared.id], { includeDeleted: true });
+    expect(mine?.toSnapshot()).toMatchObject({ boardId: first.board.id, title: 'T', version: 1 });
+    expect(theirs?.toSnapshot()).toMatchObject({ boardId: second.board.id, title: 'Twin 2' });
+    expect(await topics.ancestorChain(second.board.id, shared.id)).toEqual([
+      { id: shared.id, deletedAt: null },
+      { id: second.board.id, deletedAt: null },
+    ]);
+  });
+
   it('saves revisions and reads the live snapshot', async () => {
     const { board, ownerId } = await newBoard();
     await tx.run(async () => {
@@ -135,8 +179,6 @@ describe('Mind map persistence (PostgreSQL)', () => {
     expect(chain.map((entry) => entry.deletedAt !== null)).toEqual([false, true, false, false]);
     expect(await topics.liveDescendantIds(board.id, board.id)).toEqual([a.id]);
     expect(await topics.countLive(board.id)).toBe(3);
-    expect(await topics.existsElsewhere(a.id, board.id)).toBe(false);
-    expect(await topics.existsElsewhere(a.id, randomUUID())).toBe(true);
   });
 
   it('changes round-trips the journal result', async () => {

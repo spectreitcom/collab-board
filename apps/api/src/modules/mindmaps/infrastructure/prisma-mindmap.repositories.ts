@@ -51,13 +51,18 @@ export class PrismaMindMapRepository implements MindMapRepository {
         (id, board_id, parent_id, order_key, side, title, version, created_by, updated_by, created_at, updated_at)
       SELECT b.id, b.id, NULL, 'a0', NULL, 'Central Topic', 1, b.owner_id, b.owner_id, b.created_at, b.created_at
       FROM boards b WHERE b.id = ${boardId}::uuid
-      ON CONFLICT (id) DO NOTHING`;
+      ON CONFLICT (board_id, id) DO NOTHING`;
     const rows = await db.$queryRaw<
       { revision: bigint; layout: string; version: number; updated_at: Date }[]
     >`
       SELECT revision, layout, version, updated_at FROM mind_maps WHERE board_id = ${boardId}::uuid FOR UPDATE`;
     const row = rows[0];
     if (!row) throw new Error(`Mind map of board ${boardId} could not be locked`);
+    // Every later operation relies on the root; a map without one must never be committed to.
+    const roots = await db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM mind_map_topics
+      WHERE board_id = ${boardId}::uuid AND id = ${boardId}::uuid AND parent_id IS NULL`;
+    if (roots.length === 0) throw new Error(`Mind map of board ${boardId} has no root topic`);
     return MindMap.restore({
       boardId,
       revision: row.revision,
@@ -125,19 +130,12 @@ export class PrismaTopicRepository implements TopicRepository {
     return this.tx.executor.mindMapTopic.count({ where: { boardId, deletedAt: null } });
   }
 
-  async existsElsewhere(id: string, boardId: string): Promise<boolean> {
-    const count = await this.tx.executor.mindMapTopic.count({
-      where: { id, boardId: { not: boardId } },
-    });
-    return count > 0;
-  }
-
   async saveAll(topics: readonly Topic[]): Promise<void> {
     for (const topic of topics) {
       const row = topic.toSnapshot();
       const { id: _id, boardId: _boardId, ...changeable } = row;
       await this.tx.executor.mindMapTopic.upsert({
-        where: { id: row.id },
+        where: { boardId_id: { boardId: row.boardId, id: row.id } },
         create: row,
         update: changeable,
       });

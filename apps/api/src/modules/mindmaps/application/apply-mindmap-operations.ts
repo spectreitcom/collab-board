@@ -274,8 +274,9 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
     op: Extract<MindMapOperation, { type: 'ADD_TOPIC' }>,
   ): Promise<void> {
     const { topicId, payload } = op;
-    if (state.working.has(topicId) || (await this.topics.existsElsewhere(topicId, state.boardId)))
-      throw new TopicAlreadyExistsException();
+    // The working set holds every stored topic of this map with a target id, deleted ones included. Ids are unique
+    // per board only, so an id used on another map is fine.
+    if (state.working.has(topicId)) throw new TopicAlreadyExistsException();
     this.reserveLiveTopic(state);
     if (payload.parentId === null) throw new TopicParentRequiredException(topicId);
     const parent = await this.resolveParent(state, topicId, payload.parentId);

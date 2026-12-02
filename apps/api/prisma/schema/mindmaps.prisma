@@ -17,9 +17,10 @@ model MindMap {
   @@map("mind_maps")
 }
 
-/// A mind map node. The root topic has id = board id.
+/// A mind map node. The root topic has id = board id. Topic ids are client-generated and unique per board only
+/// (composite key), so an id used on one map can never collide with, or take the place of, another map's root.
 model MindMapTopic {
-  id        String    @id @db.Uuid
+  id        String    @db.Uuid
   boardId   String    @map("board_id") @db.Uuid
   parentId  String?   @map("parent_id") @db.Uuid
   /// Fractional index among siblings; ties are broken by id.
@@ -38,6 +39,7 @@ model MindMapTopic {
 
   board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
 
+  @@id([boardId, id])
   @@index([boardId, deletedAt])
   @@index([boardId, parentId])
   @@map("mind_map_topics")

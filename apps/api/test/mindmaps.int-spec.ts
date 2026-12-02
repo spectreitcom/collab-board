@@ -198,4 +198,52 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
       'two',
     ]);
   });
+
+  it("a topic id equal to another user's board id does not take that board's root", async () => {
+    const a = await setup();
+    const b = await setup();
+    // B uses A's board id as a topic id on B's own map before A's first edit.
+    const squat = { ...addTopic(b.map.id, 'a0', 'Squat'), topicId: a.map.id };
+    await submit(b.owner, batch(b.map.id, [squat])).expect(200);
+    // One map still cannot hold the same id twice.
+    const again = await submit(b.owner, {
+      ...batch(b.map.id, [{ ...squat, payload: { ...squat.payload, orderKey: 'a1' } }]),
+      baseRevision: '1',
+    }).expect(409);
+    expect(errorOf(again)).toMatchObject({ reason: 'TOPIC_EXISTS' });
+
+    const added = addTopic(a.map.id, 'a0', 'Mine');
+    await submit(a.owner, batch(a.map.id, [added])).expect(200);
+    const snapshot = bodyOf<MindMapSnapshot>(
+      await a.owner.get(`/boards/${a.map.id}/mindmap`).expect(200),
+    );
+    expect(snapshot.revision).toBe('1');
+    expect(snapshot.topics).toHaveLength(2);
+    expect(snapshot.topics.map((topic) => [topic.id, topic.parentId, topic.title])).toEqual(
+      expect.arrayContaining([
+        [a.map.id, null, 'Central Topic'],
+        [added.topicId, a.map.id, 'Mine'],
+      ]),
+    );
+    const rename = await submit(a.owner, {
+      ...batch(a.map.id, [
+        {
+          type: 'UPDATE_TOPIC',
+          topicId: a.map.id,
+          expectedVersion: 1,
+          payload: { changes: { title: 'Root' } },
+        },
+      ]),
+      baseRevision: '1',
+    }).expect(200);
+    expect(bodyOf<MindMapOperationResult>(rename).revision).toBe('2');
+    const bSnapshot = bodyOf<MindMapSnapshot>(
+      await b.owner.get(`/boards/${b.map.id}/mindmap`).expect(200),
+    );
+    expect(bSnapshot.topics.find((topic) => topic.id === a.map.id)).toMatchObject({
+      boardId: b.map.id,
+      parentId: b.map.id,
+      title: 'Squat',
+    });
+  });
 });

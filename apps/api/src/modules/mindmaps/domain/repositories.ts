@@ -28,8 +28,6 @@ export interface TopicRepository {
   /** Live topics below the topic (the topic itself excluded). */
   liveDescendantIds(boardId: string, topicId: string): Promise<string[]>;
   countLive(boardId: string): Promise<number>;
-  /** Whether the id is used by a topic on another board. */
-  existsElsewhere(id: string, boardId: string): Promise<boolean>;
   saveAll(topics: readonly Topic[]): Promise<void>;
 }
 

@@ -109,10 +109,6 @@ class InMemoryTopics implements TopicRepository {
     for (const r of this.rows.values()) if (r.boardId === boardId && r.deletedAt === null) count++;
     return Promise.resolve(count);
   }
-  existsElsewhere(topicId: string, boardId: string): Promise<boolean> {
-    const row = this.rows.get(topicId);
-    return Promise.resolve(row !== undefined && row.boardId !== boardId);
-  }
   saveAll(topics: readonly Topic[]): Promise<void> {
     for (const t of topics) this.rows.set(t.id, t.toSnapshot());
     return Promise.resolve();
@@ -284,16 +280,24 @@ describe('ApplyMindMapOperationsHandler', () => {
     });
   });
 
-  it('rejects topic ids that already exist here or elsewhere', async () => {
+  it('rejects topic ids that already exist on this map, deleted ones included', async () => {
     const { apply, topics } = setup();
-    const foreign = id();
-    topics.seed({ id: foreign, parentId: null, boardId: OTHER_BOARD });
-    await expect(apply(alice, [add(foreign, BOARD)])).rejects.toMatchObject({
+    const deleted = id();
+    topics.seed({ id: deleted, parentId: BOARD, deletedAt: NOW });
+    await expect(apply(alice, [add(deleted, BOARD)])).rejects.toMatchObject({
       reason: 'TOPIC_EXISTS',
     });
     await expect(apply(alice, [add(BOARD, BOARD)])).rejects.toMatchObject({
       reason: 'TOPIC_EXISTS',
     });
+  });
+
+  it('accepts a topic id that is used on another board (ids are unique per board)', async () => {
+    const { apply, topics } = setup();
+    const foreign = id();
+    topics.seed({ id: foreign, parentId: null, boardId: OTHER_BOARD });
+    const result = await apply(alice, [add(foreign, BOARD)]);
+    expect(result.topics).toEqual([expect.objectContaining({ id: foreign, boardId: BOARD })]);
   });
 
   it('rejects only the cycling MOVE', async () => {
