@@ -10,6 +10,7 @@ import type { ConnectorElement } from '@board/contracts';
 import { pointsToFlat, resolveConnector } from '@board/canvas-engine';
 import { memo, useEffect, useRef } from 'react';
 import { Arrow, Circle, Layer, Line, Rect, Transformer } from 'react-konva';
+import { useShallow } from 'zustand/react/shallow';
 
 import { connectorGeometry } from '../../model/connectors';
 import {
@@ -23,6 +24,7 @@ import {
   type ElementPatch,
   IDLE,
   useCanvasStore,
+  useToolStyleStore,
   useSelectionStore,
   useSnapStore,
   useToolStore,
@@ -264,14 +266,15 @@ function ConnectingPreview({
 function InteractionOverlay() {
   const interaction = useToolStore((s) => s.interaction);
   const zoom = useViewportStore((s) => s.viewport.zoom);
+  const styles = useToolStyleStore(useShallow((s) => ({ pen: s.pen, highlighter: s.highlighter })));
   if (interaction.mode === 'DRAWING_PATH') {
-    const style = PEN_STYLE[interaction.tool];
+    const style = styles[interaction.tool];
     return (
       <Line
         points={pointsToFlat(interaction.points)}
         stroke={style.color}
         strokeWidth={style.width}
-        opacity={style.opacity}
+        opacity={PEN_STYLE[interaction.tool].opacity}
         tension={interaction.tool === 'pen' ? 0.4 : 0.2}
         lineCap="round"
         lineJoin="round"

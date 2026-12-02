@@ -8,6 +8,8 @@ import {
   ELEMENT_MIN_SIZE,
   type EditableElementType,
   type FontFamily,
+  type FontStyle,
+  type FontWeight,
   type FrameElement,
   type GroupElement,
   type FreehandTool,
@@ -16,6 +18,7 @@ import {
   type ShapeProperties,
   type StickyNoteProperties,
   type TextProperties,
+  type TextStyle,
   VIDEO_PROVIDER_NAME,
 } from '@board/contracts';
 import {
@@ -89,6 +92,23 @@ export const PEN_STYLE: Record<FreehandTool, { color: string; width: number; opa
   highlighter: { color: HIGHLIGHTER_COLORS[0], width: 20, opacity: 0.45 },
 };
 
+/** Stroke widths offered for pen and highlighter strokes. */
+export const STROKE_WIDTHS: Record<
+  FreehandTool,
+  ReadonlyArray<{ value: number; label: string }>
+> = {
+  pen: [
+    { value: 2, label: 'Thin' },
+    { value: 3, label: 'Medium' },
+    { value: 6, label: 'Thick' },
+  ],
+  highlighter: [
+    { value: 12, label: 'Thin' },
+    { value: 20, label: 'Medium' },
+    { value: 32, label: 'Thick' },
+  ],
+};
+
 export const FONT_STACKS: Record<FontFamily, string> = {
   SANS: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
   SERIF: 'ui-serif, Georgia, "Times New Roman", serif',
@@ -134,13 +154,66 @@ const STICKY_DEFAULTS: StickyNoteProperties = {
   verticalAlign: 'middle',
 };
 
+/** Text styles in menu order, with the size and weight each one applies. */
+export const TEXT_STYLE_PRESETS: Record<
+  TextStyle,
+  { label: string; fontSize: number; fontWeight: FontWeight }
+> = {
+  heading1: { label: 'Heading 1', fontSize: 48, fontWeight: 'bold' },
+  heading2: { label: 'Heading 2', fontSize: 36, fontWeight: 'bold' },
+  heading3: { label: 'Heading 3', fontSize: 28, fontWeight: 'bold' },
+  body: { label: 'Paragraph', fontSize: 24, fontWeight: 'normal' },
+  small: { label: 'Small text', fontSize: 16, fontWeight: 'normal' },
+};
+export const TEXT_STYLES = Object.keys(TEXT_STYLE_PRESETS) as TextStyle[];
+/** Font sizes offered for text boxes (any 8–256 value is valid). */
+export const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 64, 72, 96] as const;
+
+/** Styling of a text box as chosen in the text tool or the properties panel. */
+export interface TextAppearance {
+  textStyle: TextStyle;
+  fontSize: number;
+  fontWeight: FontWeight;
+  fontStyle: FontStyle;
+  color: string;
+}
+
+export const DEFAULT_TEXT_APPEARANCE: TextAppearance = {
+  textStyle: 'body',
+  fontSize: TEXT_STYLE_PRESETS.body.fontSize,
+  fontWeight: 'normal',
+  fontStyle: 'normal',
+  color: TEXT_COLORS[0],
+};
+
 const TEXT_DEFAULTS: TextProperties = {
   text: '',
-  color: '#111827',
+  color: DEFAULT_TEXT_APPEARANCE.color,
   fontFamily: 'SANS',
-  fontSize: 24,
+  fontSize: DEFAULT_TEXT_APPEARANCE.fontSize,
   textAlign: 'left',
+  fontWeight: 'normal',
+  fontStyle: 'normal',
+  textStyle: 'body',
 };
+
+/** Appearance of a text box; boxes saved before styling existed read as regular paragraph text. */
+export function textAppearance(properties: TextProperties): TextAppearance {
+  return {
+    textStyle: properties.textStyle ?? 'body',
+    fontSize: properties.fontSize,
+    fontWeight: properties.fontWeight ?? 'normal',
+    fontStyle: properties.fontStyle ?? 'normal',
+    color: properties.color,
+  };
+}
+
+/** Konva `fontStyle` value (`normal`, `bold`, `italic` or `italic bold`). */
+export function konvaFontStyle(weight: FontWeight, style: FontStyle): string {
+  if (weight === 'bold' && style === 'italic') return 'italic bold';
+  if (weight === 'bold') return 'bold';
+  return style;
+}
 
 const SHAPE_DEFAULTS: ShapeProperties = {
   fillColor: '#bfdbfe',
@@ -194,13 +267,14 @@ export function createElement(
   type: BoxElementType,
   rect: Rect,
   context: ElementContext,
+  text: TextAppearance = DEFAULT_TEXT_APPEARANCE,
 ): CanvasElement {
   const base = baseFields(type, rect, context);
   switch (type) {
     case 'STICKY_NOTE':
       return { ...base, type, properties: { ...STICKY_DEFAULTS } };
     case 'TEXT':
-      return { ...base, type, properties: { ...TEXT_DEFAULTS } };
+      return { ...base, type, properties: { ...TEXT_DEFAULTS, ...text } };
     case 'RECTANGLE':
       return { ...base, type, properties: { ...SHAPE_DEFAULTS, borderRadius: 8 } };
     case 'ELLIPSE':
@@ -329,10 +403,18 @@ export function createConnectorElement(
 }
 
 /**
- * Fills properties added after an element was saved (connector labels), so every element in the editor has all its
- * keys: an undo that restores an old state then sends the empty value instead of silently omitting the key.
+ * Fills properties added after an element was saved (connector labels, text styling), so every element in the
+ * editor has all its keys: an undo that restores an old state then sends the default value instead of silently
+ * omitting the key.
  */
 export function withPropertyDefaults(element: CanvasElement): CanvasElement {
+  if (element.type === 'TEXT') {
+    const p = element.properties;
+    if (p.fontWeight !== undefined && p.fontStyle !== undefined && p.textStyle !== undefined) {
+      return element;
+    }
+    return { ...element, properties: { ...p, ...textAppearance(p) } };
+  }
   if (element.type !== 'CONNECTOR') return element;
   const p = element.properties;
   if (p.startLabel !== undefined && p.middleLabel !== undefined && p.endLabel !== undefined) {

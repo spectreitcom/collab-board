@@ -6,14 +6,13 @@ import { Stage } from 'react-konva';
 
 import { CollaboratorsLayer } from '~/features/collaboration/components/collaborators-layer';
 
+import { selectForContextMenu } from '../../model/editor-commands';
 import { useToolStore, useViewportStore } from '../../stores';
 import { type CanvasTool, TOOLS, type ToolContext } from '../../tools';
+import { resolveWheel } from '../../utils/wheel';
 import { ElementsLayer } from '../layers/elements-layer';
 import { GridLayer } from '../layers/grid-layer';
 import { SelectionLayer } from '../layers/selection-layer';
-
-const WHEEL_ZOOM_SPEED = 0.0015;
-const PINCH_ZOOM_SPEED = 0.01;
 
 function targetElementId(target: Konva.Node): string | null {
   // Frame titles stand for their frame.
@@ -48,7 +47,13 @@ export function BoardStage() {
 
   const onPointerDown = (event: KonvaEventObject<PointerEvent>) => {
     const evt = event.evt;
-    if (evt.button === 2) return;
+    if (evt.button === 2) {
+      // The context menu opens next (contextmenu event); it acts on the clicked item.
+      if (useToolStore.getState().interaction.mode === 'IDLE') {
+        selectForContextMenu(targetElementId(event.target));
+      }
+      return;
+    }
     // Transformer handles drive their own gesture.
     if (event.target.findAncestor('.transformer', true)) return;
     // Clicking the canvas ends text editing (the textarea commits on blur).
@@ -78,24 +83,13 @@ export function BoardStage() {
   };
 
   const onWheel = (event: KonvaEventObject<WheelEvent>) => {
-    const evt = event.evt;
-    evt.preventDefault();
+    event.evt.preventDefault();
     const anchor = stageRef.current?.getPointerPosition();
     if (!anchor) return;
     const store = useViewportStore.getState();
-    if (evt.ctrlKey || evt.metaKey) {
-      // Trackpad pinch (and Ctrl + wheel).
-      store.zoomAtPoint(anchor, Math.exp(-evt.deltaY * PINCH_ZOOM_SPEED));
-    } else if (evt.deltaX !== 0 || evt.shiftKey) {
-      // Two-finger trackpad scroll or Shift + wheel pans.
-      store.pan({
-        x: -(evt.shiftKey ? evt.deltaY : evt.deltaX),
-        y: evt.shiftKey ? 0 : -evt.deltaY,
-      });
-    } else {
-      // Mouse wheel zooms relative to the cursor (spec section 23).
-      store.zoomAtPoint(anchor, Math.exp(-evt.deltaY * WHEEL_ZOOM_SPEED));
-    }
+    const action = resolveWheel(event.evt);
+    if (action.type === 'zoom') store.zoomAtPoint(anchor, action.factor);
+    else store.pan({ x: action.dx, y: action.dy });
   };
 
   return (

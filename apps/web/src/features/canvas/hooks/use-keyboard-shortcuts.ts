@@ -14,7 +14,13 @@ import { redo, undo } from '../history/history-store';
 import { groupSelection, ungroupSelection } from '../model/arrange-commands';
 import { useShortcutHelpStore } from '../stores/shortcut-help-store';
 import { useToolStore, useViewportStore } from '../stores';
-import { isControlTarget, isTypingTarget, resolveShortcut, type ShortcutAction } from './shortcuts';
+import {
+  isControlTarget,
+  isMenuTarget,
+  isTypingTarget,
+  resolveShortcut,
+  type ShortcutAction,
+} from './shortcuts';
 
 function run(action: ShortcutAction): void {
   const viewport = useViewportStore.getState();
@@ -62,7 +68,13 @@ export function useKeyboardShortcuts(): void {
   useEffect(() => {
     const tools = useToolStore.getState;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (isTypingTarget(event.target) || tools().interaction.mode === 'EDITING_TEXT') return;
+      if (
+        isTypingTarget(event.target) ||
+        isMenuTarget(event.target) ||
+        tools().interaction.mode === 'EDITING_TEXT'
+      ) {
+        return;
+      }
       if (event.code === 'Space') {
         if (isControlTarget(event.target)) return;
         event.preventDefault();

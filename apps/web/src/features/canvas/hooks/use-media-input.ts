@@ -1,22 +1,17 @@
-import { normalizeUserUrl } from '@board/contracts';
 import { screenToWorld } from '@board/canvas-engine';
 import { type DragEvent, useEffect } from 'react';
 
-import { copySelection, cutSelection, parseClipboard, pasteElements } from '../model/clipboard';
+import { copySelection, cutSelection, parseClipboard } from '../model/clipboard';
 import { canEdit } from '../model/editor-commands';
-import {
-  insertImages,
-  insertionPoint,
-  insertLink,
-  isSupportedImage,
-  pointerWorld,
-} from '../services/media';
+import { insertImages, insertLink, isSupportedImage } from '../services/media';
+import { pasteFiles, pasteText } from '../services/paste';
 import { useViewportStore } from '../stores';
 import { isTypingTarget } from './shortcuts';
 
 /**
  * Clipboard (spec 25): Ctrl/⌘ + C / X copy or cut the selection; Ctrl/⌘ + V pastes copied elements at the pointer,
- * uploads pasted images, and turns a pasted URL into a link card (or a video). Text fields keep their own clipboard.
+ * uploads pasted images, turns a pasted URL into a link card (or a video) and other text into a text box. Text fields
+ * keep their own clipboard.
  */
 export function useClipboard(): void {
   useEffect(() => {
@@ -30,23 +25,14 @@ export function useClipboard(): void {
     };
     const onPaste = (event: ClipboardEvent) => {
       if (isTypingTarget(event.target) || !canEdit() || !event.clipboardData) return;
-      const copied = parseClipboard(event.clipboardData.getData('text/plain'));
-      if (copied) {
-        event.preventDefault();
-        pasteElements(copied, pointerWorld(), insertionPoint());
-        return;
-      }
-      const files = [...event.clipboardData.files].filter(isSupportedImage);
-      if (files.length > 0) {
-        event.preventDefault();
-        void insertImages(files);
-        return;
-      }
-      const text = event.clipboardData.getData('text/plain');
-      if (normalizeUserUrl(text)) {
-        event.preventDefault();
-        void insertLink(text);
-      }
+      const data = event.clipboardData;
+      const text = data.getData('text/plain');
+      // Copied elements first, then images, then the text itself (link card or text box).
+      const pasted =
+        parseClipboard(text) !== null
+          ? pasteText(text)
+          : pasteFiles([...data.files]) || pasteText(text);
+      if (pasted) event.preventDefault();
     };
     window.addEventListener('copy', onCopy);
     window.addEventListener('cut', onCut);

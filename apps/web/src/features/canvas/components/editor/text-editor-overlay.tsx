@@ -157,6 +157,8 @@ function textStyle(element: TextElement): {
   background: string;
   fontSize: number;
   fontFamily: string;
+  fontWeight: CSSProperties['fontWeight'];
+  fontStyle: CSSProperties['fontStyle'];
   textAlign: CSSProperties['textAlign'];
 } {
   switch (element.type) {
@@ -167,6 +169,8 @@ function textStyle(element: TextElement): {
         background: p.backgroundColor,
         fontSize: p.fontSize,
         fontFamily: FONT_STACKS[p.fontFamily],
+        fontWeight: 'normal',
+        fontStyle: 'normal',
         textAlign: p.textAlign,
       };
     }
@@ -177,6 +181,8 @@ function textStyle(element: TextElement): {
         background: 'transparent',
         fontSize: p.fontSize,
         fontFamily: FONT_STACKS[p.fontFamily],
+        fontWeight: p.fontWeight ?? 'normal',
+        fontStyle: p.fontStyle ?? 'normal',
         textAlign: p.textAlign,
       };
     }
@@ -190,6 +196,8 @@ function textStyle(element: TextElement): {
         background: 'transparent',
         fontSize: p.fontSize,
         fontFamily: FONT_STACKS.SANS,
+        fontWeight: 'normal',
+        fontStyle: 'normal',
         textAlign: p.textAlign,
       };
     }
@@ -270,6 +278,8 @@ function TextEditor({ element, viewport }: { element: TextElement; viewport: Vie
         padding,
         fontSize: style.fontSize * zoom,
         fontFamily: style.fontFamily,
+        fontWeight: style.fontWeight,
+        fontStyle: style.fontStyle,
         lineHeight: 1,
         color: style.color,
         background: style.background,

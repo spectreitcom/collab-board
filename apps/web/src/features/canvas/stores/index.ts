@@ -24,6 +24,7 @@ export {
   type ToolId,
   useToolStore,
 } from './tool-store';
+export { type StrokeStyle, useToolStyleStore } from './tool-style-store';
 export { useViewportStore, ZOOM_LIMITS } from './viewport-store';
 
 /** Stores are module singletons; reset them when an editor mounts or unmounts. */

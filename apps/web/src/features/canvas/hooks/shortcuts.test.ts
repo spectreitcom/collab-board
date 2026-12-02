@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { isControlTarget, isTypingTarget, type KeyInput, resolveShortcut } from './shortcuts';
+import {
+  isControlTarget,
+  isMenuTarget,
+  isTypingTarget,
+  type KeyInput,
+  resolveShortcut,
+} from './shortcuts';
 
 const key = (k: string, extra: Partial<KeyInput> = {}): KeyInput => ({
   key: k,
@@ -118,5 +124,18 @@ describe('isControlTarget', () => {
     expect(key('Z', { metaKey: true, shiftKey: true })).toEqual({ type: 'redo' });
     expect(key('y', { ctrlKey: true })).toEqual({ type: 'redo' });
     expect(key('z')).toBeNull();
+  });
+});
+
+describe('isMenuTarget', () => {
+  it('recognises keys pressed inside an open menu', () => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const item = document.createElement('div');
+    item.setAttribute('role', 'menuitem');
+    menu.append(item);
+    expect(isMenuTarget(item)).toBe(true);
+    expect(isMenuTarget(menu)).toBe(true);
+    expect(isMenuTarget(document.body)).toBe(false);
   });
 });

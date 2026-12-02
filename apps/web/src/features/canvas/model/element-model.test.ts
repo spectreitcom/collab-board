@@ -10,8 +10,10 @@ import {
   createLinkElement,
   describeElement,
   imageInsertSize,
+  konvaFontStyle,
   normalizeBox,
   PEN_STYLE,
+  withPropertyDefaults,
 } from './element-model';
 
 const context = {
@@ -151,5 +153,52 @@ describe('media, drawing and connector factories', () => {
       context,
     );
     expect(CanvasElementSchema.safeParse(connector).success).toBe(true);
+  });
+});
+
+describe('text styling', () => {
+  const rect = { x: 0, y: 0, width: 240, height: 48 };
+
+  it('new text boxes are valid paragraph text, and take a given appearance', () => {
+    const plain = createElement('TEXT', rect, context);
+    expect(CanvasElementSchema.safeParse(plain).success).toBe(true);
+    expect(plain.type === 'TEXT' && plain.properties).toMatchObject({
+      textStyle: 'body',
+      fontWeight: 'normal',
+      fontStyle: 'normal',
+    });
+    const heading = createElement('TEXT', rect, context, {
+      textStyle: 'heading2',
+      fontSize: 36,
+      fontWeight: 'bold',
+      fontStyle: 'italic',
+      color: '#dc2626',
+    });
+    expect(CanvasElementSchema.safeParse(heading).success).toBe(true);
+    expect(heading.type === 'TEXT' && heading.properties).toMatchObject({
+      textStyle: 'heading2',
+      fontSize: 36,
+      color: '#dc2626',
+    });
+  });
+
+  it('fills styling of text boxes saved before it existed', () => {
+    const text = createElement('TEXT', rect, context);
+    if (text.type !== 'TEXT') throw new Error('expected text');
+    const { fontWeight: _w, fontStyle: _s, textStyle: _t, ...legacy } = text.properties;
+    const filled = withPropertyDefaults({ ...text, properties: legacy });
+    expect(filled.properties).toMatchObject({
+      fontWeight: 'normal',
+      fontStyle: 'normal',
+      textStyle: 'body',
+    });
+    expect(withPropertyDefaults(text)).toBe(text);
+  });
+
+  it('maps weight and slant to Konva font styles', () => {
+    expect(konvaFontStyle('normal', 'normal')).toBe('normal');
+    expect(konvaFontStyle('bold', 'normal')).toBe('bold');
+    expect(konvaFontStyle('normal', 'italic')).toBe('italic');
+    expect(konvaFontStyle('bold', 'italic')).toBe('italic bold');
   });
 });

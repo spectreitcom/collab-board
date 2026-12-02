@@ -24,9 +24,11 @@ import {
 import { connectHistory } from '../../history/history-store';
 import { TOOLS } from '../../tools';
 import { PropertiesPanel } from '../properties-panel/properties-panel';
+import { ToolOptions } from '../properties-panel/tool-options';
 import { ToolBar } from '../toolbar/tool-bar';
 import { ViewControls } from '../toolbar/zoom-controls';
 import { BoardStage } from './board-stage';
+import { CanvasContextMenu } from './canvas-context-menu';
 import { ElementList } from './element-list';
 import { EmbedOverlay } from './embed-overlay';
 import { ExportDialog } from './export-dialog';
@@ -180,26 +182,28 @@ function CanvasViewport() {
   }, []);
 
   return (
-    <div
-      ref={ref}
-      onPointerMove={(event) => {
-        const bounds = event.currentTarget.getBoundingClientRect();
-        const point = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
-        rememberPointer(point);
-        trackCursor(point);
-      }}
-      onPointerLeave={() => {
-        rememberPointer(null);
-        trackCursor(null);
-      }}
-      onDragOver={onMediaDragOver}
-      onDrop={onMediaDrop}
-      data-testid="board-canvas"
-      className="absolute inset-0 touch-none bg-slate-50 select-none dark:bg-slate-900"
-      style={{ cursor }}
-    >
-      {ready ? <BoardStage /> : null}
-    </div>
+    <CanvasContextMenu>
+      <div
+        ref={ref}
+        onPointerMove={(event) => {
+          const bounds = event.currentTarget.getBoundingClientRect();
+          const point = { x: event.clientX - bounds.left, y: event.clientY - bounds.top };
+          rememberPointer(point);
+          trackCursor(point);
+        }}
+        onPointerLeave={() => {
+          rememberPointer(null);
+          trackCursor(null);
+        }}
+        onDragOver={onMediaDragOver}
+        onDrop={onMediaDrop}
+        data-testid="board-canvas"
+        className="absolute inset-0 touch-none bg-slate-50 select-none dark:bg-slate-900"
+        style={{ cursor }}
+      >
+        {ready ? <BoardStage /> : null}
+      </div>
+    </CanvasContextMenu>
   );
 }
 
@@ -213,7 +217,8 @@ function PropertiesArea() {
         minimap ? 'bottom-56' : 'bottom-16',
       )}
     >
-      <div className="pointer-events-auto min-h-0 overflow-y-auto rounded-xl">
+      <div className="pointer-events-auto grid min-h-0 gap-2 overflow-y-auto rounded-xl">
+        <ToolOptions />
         <PropertiesPanel />
       </div>
     </div>

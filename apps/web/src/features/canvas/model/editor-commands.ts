@@ -6,6 +6,7 @@ import {
   type FreehandTool,
   type LinkPreview,
   CONNECTOR_LABEL_FIELD,
+  ELEMENT_TEXT_MAX_LENGTH,
   CONNECTOR_LABEL_MAX_LENGTH,
   type ConnectorLabelSlot,
   connectorLabel,
@@ -33,6 +34,7 @@ import {
   useMediaStore,
   useSelectionStore,
   useToolStore,
+  useToolStyleStore,
   useViewportStore,
 } from '../stores';
 import { canAttach } from './connectors';
@@ -49,6 +51,7 @@ import {
   isTextElementType,
   linkCardHeight,
   PEN_STYLE,
+  type TextAppearance,
   textOf,
   toBox,
 } from './element-model';
@@ -56,11 +59,13 @@ import {
   ancestorsOf,
   frameMembership,
   isEffectivelyLocked,
+  isWithinSelection,
   outermostGroup,
   removalSet,
   selectionTarget,
   withDescendants,
 } from './hierarchy';
+import { measureText } from '../utils/text-measure';
 
 /*
  * Editor commands: the only place that changes the canvas model in response to user intent. Shortcuts, the
@@ -176,9 +181,59 @@ export function refreshFrameMembership(): void {
   if (Object.keys(patches).length > 0) updateElements(patches);
 }
 
+/** New text boxes take the text tool's style; other types their defaults. */
 export function addElement(type: BoxElementType, rect: Rect): CanvasElement | null {
   const context = newElementContext();
-  return context ? insert(createElement(type, rect, context)) : null;
+  return context
+    ? insert(createElement(type, rect, context, useToolStyleStore.getState().text))
+    : null;
+}
+
+/** Widest a pasted text box gets before its lines wrap (world units). */
+export const PASTED_TEXT_MAX_WIDTH = 480;
+
+/**
+ * Pasted plain text becomes a text box centred on `centre`, styled like the text tool and sized to its content (long
+ * lines wrap at `PASTED_TEXT_MAX_WIDTH`).
+ */
+export function addTextAt(text: string, centre: Point): CanvasElement | null {
+  const content = text.replace(/\r\n?/g, '\n').slice(0, ELEMENT_TEXT_MAX_LENGTH);
+  const context = newElementContext();
+  if (!context || content.trim() === '') return null;
+  const appearance = useToolStyleStore.getState().text;
+  const layout = { text: content, fontFamily: 'SANS' as const, ...appearance };
+  let size = measureText(layout);
+  if (size.width > PASTED_TEXT_MAX_WIDTH) size = measureText(layout, PASTED_TEXT_MAX_WIDTH);
+  const width = Math.ceil(size.width) + 1;
+  const height = Math.ceil(size.height);
+  const element = createElement(
+    'TEXT',
+    { x: centre.x - width / 2, y: centre.y - height / 2, width, height },
+    context,
+    appearance,
+  );
+  if (element.type !== 'TEXT') return null;
+  return insert({ ...element, properties: { ...element.properties, text: content } });
+}
+
+/**
+ * Changes the style of text boxes (one undo step). Their height follows the new size so no line is clipped. Picking a
+ * text style applies its preset size and weight.
+ */
+export function updateTextAppearance(ids: readonly string[], patch: Partial<TextAppearance>): void {
+  const { elements } = canvas();
+  const patches: Record<string, ElementPatch> = {};
+  for (const id of ids) {
+    const element = elements[id];
+    if (element?.type !== 'TEXT' || isEffectivelyLocked(elements, id)) continue;
+    const properties = { ...element.properties, ...patch };
+    const height = measureText(properties, element.width).height;
+    patches[id] =
+      Math.abs(height - element.height) > 0.5
+        ? { properties: patch, height }
+        : { properties: patch };
+  }
+  if (Object.keys(patches).length > 0) updateElements(patches);
 }
 
 export function addImage(
@@ -219,7 +274,11 @@ export function applyLinkPreview(id: string, preview: LinkPreview): void {
 export function addFreehand(points: readonly Point[], tool: FreehandTool): CanvasElement | null {
   const context = newElementContext();
   if (!context || points.length === 0) return null;
-  return insert(createFreehandElement(points, tool, PEN_STYLE[tool], context), false);
+  const style = useToolStyleStore.getState()[tool];
+  return insert(
+    createFreehandElement(points, tool, { ...PEN_STYLE[tool], ...style }, context),
+    false,
+  );
 }
 
 /** Top-most element a connector end may attach to at `point` (never a connector). */
@@ -463,6 +522,22 @@ export function selectAll(): void {
       .filter((e) => e.visible && e.parentId === null)
       .map((e) => e.id),
   );
+}
+
+/**
+ * Right click: the context menu acts on the clicked item — it is selected unless it already belongs to the selection
+ * (then the whole selection stays). A right click on empty canvas clears the selection.
+ */
+export function selectForContextMenu(targetId: string | null): void {
+  if (!targetId) {
+    selection().clear();
+    return;
+  }
+  const { elements } = canvas();
+  if (!elements[targetId]) return;
+  if (!isWithinSelection(elements, targetId, selection().selectedIds)) {
+    selection().select([outermostGroup(elements, targetId)]);
+  }
 }
 
 export function setTool(tool: ToolId): void {

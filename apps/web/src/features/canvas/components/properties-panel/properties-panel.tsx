@@ -8,6 +8,7 @@ import type {
   GroupElement,
   ImageElement,
   LinkElement,
+  TextElement,
 } from '@board/contracts';
 import {
   ArrowheadSchema,
@@ -19,7 +20,6 @@ import {
 } from '@board/contracts';
 import { resizeKeepingRatio, rotateAroundCenter } from '@board/canvas-engine';
 import { Button } from '@board/ui/components/button';
-import { cn } from '@board/ui/lib/utils';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -65,15 +65,24 @@ import {
   translateElements,
   updateElements,
   updateSelection,
+  updateTextAppearance,
 } from '../../model/editor-commands';
 import {
   colorPropertyOf,
   currentColor,
   ELEMENT_LABEL,
   paletteFor,
+  textAppearance,
   toBox,
 } from '../../model/element-model';
 import { useCanvasStore, useMediaStore, useSelectionStore } from '../../stores';
+import {
+  ChoiceGroup,
+  ColorSwatches,
+  Section,
+  StrokeWidthChoice,
+  TextStyleControls,
+} from './style-controls';
 
 /** Contextual properties for the selection (spec section 26). Hidden on read-only boards. */
 export function PropertiesPanel() {
@@ -154,15 +163,6 @@ export function PropertiesPanel() {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="grid min-w-0 gap-2">
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
 function IconButton({
   label,
   onClick,
@@ -205,63 +205,18 @@ function ColorSection({ elements }: { elements: CanvasElement[] }) {
 
   return (
     <Section title={title}>
-      <div role="radiogroup" aria-label={title} className="flex flex-wrap gap-1.5">
-        {palette.map((color) => (
-          <button
-            key={color}
-            type="button"
-            role="radio"
-            aria-checked={current === color}
-            aria-label={color === 'transparent' ? 'No fill' : color}
-            onClick={() =>
-              updateSelection((element) => {
-                const key = colorPropertyOf(element);
-                return key ? { properties: { [key]: color } } : {};
-              })
-            }
-            className={cn(
-              'size-6 rounded-full border outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
-              current === color && 'ring-2 ring-primary ring-offset-1',
-              color === 'transparent' &&
-                'bg-[linear-gradient(135deg,transparent_45%,#ef4444_45%,#ef4444_55%,transparent_55%)]',
-            )}
-            style={color === 'transparent' ? undefined : { background: color }}
-          />
-        ))}
-      </div>
+      <ColorSwatches
+        label={title}
+        palette={palette}
+        value={current}
+        onChange={(color) =>
+          updateSelection((element) => {
+            const key = colorPropertyOf(element);
+            return key ? { properties: { [key]: color } } : {};
+          })
+        }
+      />
     </Section>
-  );
-}
-
-function ChoiceGroup<T extends string | number>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: ReadonlyArray<{ value: T; label: string }>;
-  value: T;
-  onChange: (value: T) => void;
-}) {
-  return (
-    <div role="radiogroup" aria-label={label} className="flex gap-1">
-      {options.map((option) => (
-        <button
-          key={option.value}
-          type="button"
-          role="radio"
-          aria-checked={value === option.value}
-          onClick={() => onChange(option.value)}
-          className={cn(
-            'h-8 flex-1 rounded-md border px-2 text-xs outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50',
-            value === option.value && 'border-primary bg-primary/10 text-primary',
-          )}
-        >
-          {option.label}
-        </button>
-      ))}
-    </div>
   );
 }
 
@@ -426,27 +381,25 @@ function ConnectorLabelInput({
 }
 
 function StrokeSection({ element }: { element: FreehandElement }) {
-  const options =
-    element.properties.tool === 'highlighter'
-      ? [
-          { value: 12, label: 'Thin' },
-          { value: 20, label: 'Medium' },
-          { value: 32, label: 'Thick' },
-        ]
-      : [
-          { value: 2, label: 'Thin' },
-          { value: 3, label: 'Medium' },
-          { value: 6, label: 'Thick' },
-        ];
   return (
     <Section title="Stroke">
-      <ChoiceGroup
-        label="Stroke width"
+      <StrokeWidthChoice
+        tool={element.properties.tool}
         value={element.properties.strokeWidth}
-        options={options}
         onChange={(strokeWidth) =>
           updateElements({ [element.id]: { properties: { strokeWidth } } })
         }
+      />
+    </Section>
+  );
+}
+
+function TextSection({ element }: { element: TextElement }) {
+  return (
+    <Section title="Text">
+      <TextStyleControls
+        value={textAppearance(element.properties)}
+        onChange={(patch) => updateTextAppearance([element.id], patch)}
       />
     </Section>
   );
@@ -524,8 +477,9 @@ function TypeSection({ element }: { element: CanvasElement }) {
       return <FrameSection key={element.id} element={element} />;
     case 'GROUP':
       return <GroupSection element={element} />;
-    case 'STICKY_NOTE':
     case 'TEXT':
+      return <TextSection element={element} />;
+    case 'STICKY_NOTE':
     case 'RECTANGLE':
     case 'ELLIPSE':
     case 'DIAMOND':

@@ -101,6 +101,11 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** Keys pressed in an open menu (e.g. the context menu) navigate or close it; they are not editor shortcuts. */
+export function isMenuTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.closest('[role="menu"]') !== null;
+}
+
 /** Space activates focused buttons, links and other controls, so it only pans when no control has focus. */
 export function isControlTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;

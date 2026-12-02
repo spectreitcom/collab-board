@@ -10,7 +10,12 @@ import { memo, useContext } from 'react';
 import { Circle, Ellipse, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 
 import { useAssetImage } from '../../hooks/use-asset-image';
-import { FONT_STACKS, FRAME_TITLE_FONT_SIZE, TEXT_PADDING } from '../../model/element-model';
+import {
+  FONT_STACKS,
+  FRAME_TITLE_FONT_SIZE,
+  konvaFontStyle,
+  TEXT_PADDING,
+} from '../../model/element-model';
 import { startTextEditing } from '../../model/editor-commands';
 import { useCanvasStore, useToolStore, useViewportStore } from '../../stores';
 import { FRAME_TITLE_OFFSET, RenderZoomContext } from './render-zoom';
@@ -93,6 +98,7 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
               fill={p.color}
               fontSize={p.fontSize}
               fontFamily={FONT_STACKS[p.fontFamily]}
+              fontStyle={konvaFontStyle(p.fontWeight ?? 'normal', p.fontStyle ?? 'normal')}
               align={p.textAlign}
               wrap="word"
               listening={false}

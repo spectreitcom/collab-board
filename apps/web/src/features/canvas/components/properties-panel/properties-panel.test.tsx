@@ -37,3 +37,37 @@ describe('connector section', () => {
     expect(middleLabel(second.id)).toBe('');
   });
 });
+
+describe('text section', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+  afterEach(cleanup);
+
+  const textProps = (id: string) => {
+    const element = useCanvasStore.getState().elements[id];
+    if (element?.type !== 'TEXT') throw new Error('expected text');
+    return element.properties;
+  };
+
+  it('applies a heading style, font size, bold and italic to the selected text box', () => {
+    const text = addElement('TEXT', { x: 0, y: 0, width: 240, height: 48 })!;
+    act(() => useSelectionStore.getState().select([text.id]));
+    render(<PropertiesPanel />);
+
+    fireEvent.change(screen.getByLabelText('Text style'), { target: { value: 'heading1' } });
+    expect(textProps(text.id)).toMatchObject({
+      textStyle: 'heading1',
+      fontSize: 48,
+      fontWeight: 'bold',
+    });
+    fireEvent.change(screen.getByLabelText('Font size'), { target: { value: '64' } });
+    expect(textProps(text.id).fontSize).toBe(64);
+    fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
+    expect(textProps(text.id).fontWeight).toBe('normal');
+    fireEvent.click(screen.getByRole('button', { name: 'Italic' }));
+    expect(textProps(text.id).fontStyle).toBe('italic');
+    expect(screen.getByRole('button', { name: 'Italic' })).toHaveProperty('ariaPressed', 'true');
+  });
+});

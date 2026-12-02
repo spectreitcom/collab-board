@@ -7,6 +7,7 @@ import {
   useCanvasStore,
   useSelectionStore,
   useToolStore,
+  useToolStyleStore,
   useViewportStore,
 } from '../stores';
 import { TOOLS, type ToolContext } from '../tools';
@@ -14,6 +15,7 @@ import {
   addConnector,
   addElement,
   addFreehand,
+  addTextAt,
   attachableElementAt,
   cancel,
   commitConnectorLabel,
@@ -24,13 +26,16 @@ import {
   moveConnectorEnd,
   nudgeSelection,
   orderedElements,
+  PASTED_TEXT_MAX_WIDTH,
   reorderSelection,
   selectAll,
+  selectForContextMenu,
   setSelectionLocked,
   setTool,
   startConnectorLabelEditing,
   startTextEditing,
   updateSelection,
+  updateTextAppearance,
 } from './editor-commands';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
@@ -466,5 +471,137 @@ describe('connector labels', () => {
     useCanvasStore.getState().setCanEdit(false);
     startConnectorLabelEditing(other.id, 'middle');
     expect(useToolStore.getState().interaction.mode).toBe('IDLE');
+  });
+});
+
+describe('tool styles', () => {
+  beforeEach(() => {
+    start();
+    useToolStyleStore.getState().reset();
+  });
+
+  it('pen and highlighter strokes take the colour and width chosen for the tool', () => {
+    useToolStyleStore.getState().setStroke('pen', { color: '#dc2626', width: 6 });
+    useToolStyleStore.getState().setStroke('highlighter', { color: '#4ade80' });
+    const pen = addFreehand(
+      [
+        { x: 0, y: 0 },
+        { x: 10, y: 10 },
+      ],
+      'pen',
+    )!;
+    const highlight = addFreehand(
+      [
+        { x: 0, y: 0 },
+        { x: 10, y: 10 },
+      ],
+      'highlighter',
+    )!;
+    expect(pen.type === 'FREEHAND' && pen.properties).toMatchObject({
+      strokeColor: '#dc2626',
+      strokeWidth: 6,
+    });
+    expect(highlight.type === 'FREEHAND' && highlight.properties).toMatchObject({
+      strokeColor: '#4ade80',
+      strokeWidth: 20,
+    });
+    expect(highlight.opacity).toBeLessThan(1);
+  });
+
+  it('new text boxes take the text tool style', () => {
+    useToolStyleStore
+      .getState()
+      .setText({ textStyle: 'heading1', fontSize: 48, fontWeight: 'bold', fontStyle: 'italic' });
+    const text = addElement('TEXT', { x: 0, y: 0, width: 240, height: 48 })!;
+    expect(text.type === 'TEXT' && text.properties).toMatchObject({
+      textStyle: 'heading1',
+      fontSize: 48,
+      fontWeight: 'bold',
+      fontStyle: 'italic',
+    });
+    const note = addElement('STICKY_NOTE', { x: 0, y: 0, width: 200, height: 200 })!;
+    expect(note.type === 'STICKY_NOTE' && note.properties.fontSize).toBe(20);
+  });
+
+  it('updateTextAppearance changes the style in one change and fits the height to the new size', () => {
+    const text = addElement('TEXT', { x: 0, y: 0, width: 240, height: 32 })!;
+    commitText(text.id, 'Hello');
+    const changes: unknown[] = [];
+    const unsubscribe = subscribeCanvasChanges((change) => changes.push(change));
+    updateTextAppearance([text.id], { textStyle: 'heading1', fontSize: 48, fontWeight: 'bold' });
+    unsubscribe();
+    expect(changes).toHaveLength(1);
+    const styled = useCanvasStore.getState().elements[text.id]!;
+    expect(styled.type === 'TEXT' && styled.properties).toMatchObject({
+      textStyle: 'heading1',
+      fontSize: 48,
+      fontWeight: 'bold',
+    });
+    expect(styled.height).toBeGreaterThanOrEqual(48);
+  });
+
+  it('updateTextAppearance skips locked text boxes and other types', () => {
+    const text = addElement('TEXT', { x: 0, y: 0, width: 240, height: 48 })!;
+    const note = addElement('STICKY_NOTE', { x: 0, y: 0, width: 200, height: 200 })!;
+    useCanvasStore.getState().update({ [text.id]: { locked: true } });
+    updateTextAppearance([text.id, note.id], { fontWeight: 'bold' });
+    const elements = useCanvasStore.getState().elements;
+    expect(elements[text.id]!.type === 'TEXT' && elements[text.id]!.properties).toMatchObject({
+      fontWeight: 'normal',
+    });
+    expect(elements[note.id]!.properties).not.toHaveProperty('fontWeight');
+  });
+});
+
+describe('pasted text', () => {
+  beforeEach(() => {
+    start();
+    useToolStyleStore.getState().reset();
+  });
+
+  it('becomes a selected text box centred on the point', () => {
+    const text = addTextAt('Shopping list\r\nMilk', { x: 100, y: 100 })!;
+    expect(text.type).toBe('TEXT');
+    expect(text.type === 'TEXT' && text.properties.text).toBe('Shopping list\nMilk');
+    expect(text.x + text.width / 2).toBeCloseTo(100, 0);
+    expect(text.y + text.height / 2).toBeCloseTo(100, 0);
+    expect(text.height).toBeGreaterThanOrEqual(48);
+    expect(selected()).toEqual([text.id]);
+  });
+
+  it('wraps long text at the maximum width', () => {
+    const text = addTextAt('word '.repeat(200), { x: 0, y: 0 })!;
+    expect(text.width).toBeLessThanOrEqual(PASTED_TEXT_MAX_WIDTH + 1);
+    expect(text.height).toBeGreaterThan(100);
+  });
+
+  it('ignores blank text and read-only boards', () => {
+    expect(addTextAt('   \n ', { x: 0, y: 0 })).toBeNull();
+    start(false);
+    expect(addTextAt('Hello', { x: 0, y: 0 })).toBeNull();
+    expect(ids()).toEqual([]);
+  });
+});
+
+describe('context menu selection', () => {
+  beforeEach(() => start());
+
+  it('selects the right-clicked element unless it is already selected', () => {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 50, height: 50 })!;
+    const b = addElement('RECTANGLE', { x: 100, y: 0, width: 50, height: 50 })!;
+    useSelectionStore.getState().select([a.id, b.id]);
+    selectForContextMenu(b.id);
+    expect(selected()).toEqual([a.id, b.id]);
+    const c = addElement('ELLIPSE', { x: 200, y: 0, width: 50, height: 50 })!;
+    useSelectionStore.getState().select([a.id]);
+    selectForContextMenu(c.id);
+    expect(selected()).toEqual([c.id]);
+  });
+
+  it('clears the selection on empty canvas', () => {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 50, height: 50 })!;
+    useSelectionStore.getState().select([a.id]);
+    selectForContextMenu(null);
+    expect(selected()).toEqual([]);
   });
 });
