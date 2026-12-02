@@ -50,6 +50,9 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
           topics: rows.map((row) =>
             MindMapTopicSchema.parse({
               ...row,
+              // Rows inserted without the MM2 columns (or before them) may hold NULL arrays (as in `topicFromRow`).
+              markers: row.markers ?? [],
+              labels: row.labels ?? [],
               createdAt: row.createdAt.toISOString(),
               updatedAt: row.updatedAt.toISOString(),
               deletedAt: row.deletedAt?.toISOString() ?? null,

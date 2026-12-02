@@ -100,3 +100,12 @@ Decisions made while implementing topic content, recorded here rather than in a 
   edited inside such a branch — then it becomes a normal unfold (saved).
 - **Layouts and themes are computed on the client** (`@board/mindmap-engine`: `LOGIC_LEFT`, `TREE`, line styles,
   five built-in themes, branch colouring); the server only validates and stores the setting values.
+- **The mindmaps domain imports types from `@board/contracts`** (type-only: `MarkerId`, `TopicStyle`, `TopicImage`,
+  `TopicChanges`, `MapChanges`, `ThemeId`, `BranchColoring`, `LineStyle`). These are closed value vocabularies (enums,
+  marker ids, the shape of a style override) that the domain stores as-is and the API validates with the same Zod
+  schemas; redeclaring them in the domain would duplicate the lists and let them drift. `import type` is erased at
+  compile time, so the domain still has no runtime dependency (no Zod, no framework) and remains testable in isolation.
+  Behaviour (invariants, no-op detection, versioning) stays in the domain; only vocabulary is shared.
+- **Offline queues saved by MM1 editors** lack the content fields and map appearance; adopting them fills in the
+  defaults (`normaliseQueueEntry`), so they draw and send only their real changes. The IndexedDB schema version is
+  unchanged (no migration of stored entries is needed).

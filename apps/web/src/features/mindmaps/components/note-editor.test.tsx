@@ -37,4 +37,29 @@ describe('NoteEditor', () => {
     expect(onCommit).toHaveBeenCalledTimes(1);
     expect(onCommit).toHaveBeenCalledWith('# hi');
   });
+
+  it('shows a remote change when the field holds no unsaved draft', () => {
+    const { rerender } = render(<NoteEditor value="a" onCommit={vi.fn()} />);
+    rerender(<NoteEditor value="remote" onCommit={vi.fn()} />);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Note').value).toBe('remote');
+    expect(screen.queryByText('This note was changed elsewhere.')).toBeNull();
+  });
+
+  it('keeps an unsaved draft when the note changes elsewhere, with a hint', () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(<NoteEditor value="a" onCommit={onCommit} />);
+    const field = screen.getByLabelText<HTMLTextAreaElement>('Note');
+    fireEvent.change(field, { target: { value: 'my draft' } });
+    rerender(<NoteEditor value="remote" onCommit={onCommit} />);
+    expect(field.value).toBe('my draft');
+    expect(screen.getByText('This note was changed elsewhere.')).toBeTruthy();
+
+    fireEvent.blur(field);
+    expect(onCommit).toHaveBeenCalledWith('my draft');
+    rerender(<NoteEditor value="my draft" onCommit={onCommit} />);
+    expect(screen.queryByText('This note was changed elsewhere.')).toBeNull();
+    // Later remote changes show again.
+    rerender(<NoteEditor value="newer" onCommit={onCommit} />);
+    expect(field.value).toBe('newer');
+  });
 });

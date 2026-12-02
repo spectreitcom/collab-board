@@ -88,6 +88,24 @@ describe('OfflineQueue', () => {
     expect(locks.isHeld(queueLockName('old'))).toBe(false);
   });
 
+  it('fills in content fields and map appearance missing from queues saved by older editors', async () => {
+    const { note, markers, labels, hyperlink, image, style, ...legacy } = topic(uuid(1), BOARD);
+    void [note, markers, labels, hyperlink, image, style];
+    await queue().save(
+      entry('old-tab', {
+        dirty: { [uuid(1)]: legacy as QueueEntry['dirty'][string], [uuid(2)]: null },
+        settings: { layout: 'ORG_DOWN', version: 2 } as QueueEntry['settings'],
+      }),
+    );
+
+    expect(await queue().adoptable(BOARD, USER)).toEqual([
+      entry('old-tab', {
+        dirty: { [uuid(1)]: topic(uuid(1), BOARD), [uuid(2)]: null },
+        settings: { layout: 'ORG_DOWN', ...DEFAULT_MAP_APPEARANCE, version: 2 },
+      }),
+    ]);
+  });
+
   it('adopts nothing without the Web Locks API', async () => {
     await queue().save(entry('old'));
     expect(

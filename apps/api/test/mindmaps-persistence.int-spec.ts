@@ -164,6 +164,28 @@ describe('Mind map persistence (PostgreSQL)', () => {
     expect(snapshot.topics).toHaveLength(2);
   });
 
+  it('snapshot reads NULL markers and labels (rows written without the MM2 columns) as empty', async () => {
+    const { board, ownerId } = await newBoard();
+    const added = topic(board.id, board.id, ownerId);
+    await tx.run(async () => {
+      await maps.lock(board.id, new Date());
+      await topics.saveAll([added]);
+    });
+    await t.sql(
+      `UPDATE mind_map_topics SET markers = NULL, labels = NULL WHERE board_id = '${board.id}'`,
+    );
+    expect(
+      await t.sql(
+        `SELECT markers IS NULL, labels IS NULL FROM mind_map_topics WHERE id = '${added.id}'`,
+      ),
+    ).toEqual(['t\tt']);
+    const snapshot = await readModel.snapshot(board.id);
+    expect(snapshot.topics.find((x) => x.id === added.id)).toMatchObject({
+      markers: [],
+      labels: [],
+    });
+  });
+
   it('ancestorChain walks up to the root, deleted topics included', async () => {
     const { board, ownerId } = await newBoard();
     const a = topic(board.id, board.id, ownerId);

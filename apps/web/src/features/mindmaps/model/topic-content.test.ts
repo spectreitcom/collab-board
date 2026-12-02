@@ -1,6 +1,8 @@
+import type { MindMapTopic } from '@board/contracts';
 import { describe, expect, it } from 'vitest';
 
-import { setPriorityMarker, toggleMarker } from './topic-content';
+import { BOARD, topic, uuid } from '../test-fixtures';
+import { contentChanges, setPriorityMarker, toggleMarker } from './topic-content';
 
 describe('toggleMarker', () => {
   it('adds a marker and removes it when toggled again', () => {
@@ -25,5 +27,14 @@ describe('setPriorityMarker', () => {
     expect(setPriorityMarker(['flag-red'], 2)).toEqual(['flag-red', 'priority-2']);
     expect(setPriorityMarker(['priority-2', 'flag-red'], 5)).toEqual(['flag-red', 'priority-5']);
     expect(setPriorityMarker(['priority-2', 'flag-red'], 0)).toEqual(['flag-red']);
+  });
+});
+
+describe('contentChanges', () => {
+  it('ignores content fields missing from the current state (saved by an older editor)', () => {
+    const base = topic(uuid(1), BOARD, 'a0', { note: 'Kept' });
+    const { note, markers, ...legacy } = { ...base, title: 'New' };
+    void [note, markers];
+    expect(Object.keys(contentChanges(base, legacy as MindMapTopic))).toEqual(['title']);
   });
 });

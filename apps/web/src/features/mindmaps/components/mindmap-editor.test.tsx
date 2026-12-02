@@ -244,6 +244,64 @@ describe('MindMapEditor', () => {
     expect(screen.queryByRole('dialog', { name: 'Hyperlink' })).toBeNull();
   });
 
+  it('a half-typed label lands on its own topic when another topic is selected', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    press('l', { code: 'KeyL', ctrlKey: true });
+    fireEvent.change(screen.getByRole('textbox', { name: 'New label' }), {
+      target: { value: ' Half ' },
+    });
+    act(() => useMindMapStore.getState().select([BOARD], BOARD));
+    expect(useMindMapStore.getState().topics.a?.labels).toEqual(['Half']);
+    expect(useMindMapStore.getState().topics[BOARD]?.labels).toEqual([]);
+    expect(screen.getByRole<HTMLInputElement>('textbox', { name: 'New label' }).value).toBe('');
+
+    // Escape discards the draft; an invalid one (a duplicate) is dropped.
+    fireEvent.change(screen.getByRole('textbox', { name: 'New label' }), {
+      target: { value: 'x'.repeat(10) },
+    });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'New label' }), { key: 'Escape' });
+    expect(useMindMapStore.getState().topics[BOARD]?.labels).toEqual([]);
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    press('l', { code: 'KeyL', ctrlKey: true });
+    fireEvent.change(screen.getByRole('textbox', { name: 'New label' }), {
+      target: { value: 'half' },
+    });
+    act(() => useMindMapStore.getState().select([BOARD], BOARD));
+    expect(useMindMapStore.getState().topics.a?.labels).toEqual(['Half']);
+  });
+
+  it('a half-typed valid link lands on its own topic when another topic is selected', () => {
+    renderEditor();
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    press('k', { code: 'KeyK', ctrlKey: true });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link address' }), {
+      target: { value: 'example.com/half' },
+    });
+    act(() => useMindMapStore.getState().select([BOARD], BOARD));
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBe('https://example.com/half');
+    expect(useMindMapStore.getState().topics[BOARD]?.hyperlink).toBeNull();
+
+    // Invalid drafts are dropped; Escape discards the draft.
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link address' }), {
+      target: { value: 'ftp://example.com/file' },
+    });
+    act(() => useMindMapStore.getState().select(['a'], 'a'));
+    expect(useMindMapStore.getState().topics[BOARD]?.hyperlink).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Link address' }), {
+      target: { value: 'example.com/other' },
+    });
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Link address' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Hyperlink' })).toBeNull();
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBe('https://example.com/half');
+
+    // "Remove link" is not undone by the address still in the field.
+    press('k', { code: 'KeyK', ctrlKey: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove link' }));
+    expect(screen.queryByRole('dialog', { name: 'Hyperlink' })).toBeNull();
+    expect(useMindMapStore.getState().topics.a?.hyperlink).toBeNull();
+  });
+
   it('toggles the side panel from the toolbar and remembers it', () => {
     renderEditor();
     expect(screen.queryByRole('complementary', { name: 'Topic panel' })).toBeNull();

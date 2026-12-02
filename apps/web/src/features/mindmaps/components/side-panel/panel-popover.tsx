@@ -3,15 +3,17 @@ import { type ReactNode, useEffect, useRef } from 'react';
 
 /**
  * A small editor card over the side panel (labels, hyperlink). Escape or a press outside closes it; focus moves into
- * it when it opens.
+ * it when it opens. `onCancel` (default `onClose`) is called for Escape, which discards drafts.
  */
 export function PanelPopover({
   title,
   onClose,
+  onCancel = onClose,
   children,
 }: {
   title: string;
   onClose: () => void;
+  onCancel?: () => void;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -38,7 +40,7 @@ export function PanelPopover({
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.stopPropagation();
-          onClose();
+          onCancel();
         }
       }}
     >

@@ -1,4 +1,10 @@
-import type { MindMapOperationRequest, MindMapSettings, MindMapTopic } from '@board/contracts';
+import {
+  DEFAULT_MAP_APPEARANCE,
+  emptyTopicContent,
+  type MindMapOperationRequest,
+  type MindMapSettings,
+  type MindMapTopic,
+} from '@board/contracts';
 
 /*
  * Unsaved mind map edits survive offline and tab close (spec "Saving model in the editor", ADR-020): each editor tab
@@ -65,6 +71,27 @@ function committed(transaction: IDBTransaction): Promise<void> {
   });
 }
 
+/**
+ * Queues saved by editors before topic content and map appearance existed (MM1) lack those fields; they get the
+ * defaults (what the server stores for such topics), so the editor draws them and the diff sends only real changes.
+ */
+export function normaliseQueueEntry(entry: QueueEntry): QueueEntry {
+  const dirty: Record<string, MindMapTopic | null> = {};
+  for (const [id, topic] of Object.entries(entry.dirty))
+    dirty[id] = topic ? { ...emptyTopicContent(), ...withoutUndefined(topic) } : null;
+  return {
+    ...entry,
+    dirty,
+    ...(entry.settings
+      ? { settings: { ...DEFAULT_MAP_APPEARANCE, ...withoutUndefined(entry.settings) } }
+      : {}),
+  };
+}
+
+function withoutUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+}
+
 const keyOf = (key: QueueKey): IDBValidKey => [key.boardId, key.userId, key.clientId];
 
 export interface QueueEnvironment {
@@ -128,7 +155,7 @@ export class OfflineQueue implements MindMapQueue {
           QueueEntry | undefined
         >,
       );
-      if (entry) adopted.push(entry);
+      if (entry) adopted.push(normaliseQueueEntry(entry));
       else this.release(candidate.clientId);
     }
     return adopted;

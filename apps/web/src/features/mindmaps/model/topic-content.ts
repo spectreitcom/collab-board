@@ -53,7 +53,9 @@ export function sameValue(a: unknown, b: unknown): boolean {
 export function contentChanges(base: MindMapTopic, current: MindMapTopic): Partial<TopicChanges> {
   const changes: Partial<Record<keyof TopicChanges, unknown>> = {};
   for (const field of TOPIC_CONTENT_FIELDS) {
-    if (!sameValue(base[field], current[field])) changes[field] = current[field];
+    // A field missing from a state (saved by an older editor) is not a change: sending it would send nothing.
+    const value: unknown = current[field];
+    if (value !== undefined && !sameValue(base[field], value)) changes[field] = value;
   }
   return changes as Partial<TopicChanges>;
 }

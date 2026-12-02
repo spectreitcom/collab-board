@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 
-import { DEFAULT_MAP_APPEARANCE, type MindMapTopic } from '@board/contracts';
+import { DEFAULT_MAP_APPEARANCE, type MindMapSettings, type MindMapTopic } from '@board/contracts';
 import { ApiError } from '@board/api-client';
 import { addChild, removeTopics } from '@board/mindmap-engine';
 import { IDBFactory } from 'fake-indexeddb';
@@ -750,6 +750,47 @@ describe('offline queue', () => {
     expect(sync.unsaved).toBe(false);
     expect(server.apply).toHaveBeenCalledTimes(1);
     await eventually(async () => expect(await stored()).toEqual([]));
+  });
+
+  it('adopts a queue saved before topic content existed: only the real changes are sent', async () => {
+    // Saved by an editor without notes, markers, labels, links, images, styles or map appearance.
+    const { note, markers, labels, hyperlink, image, style, ...legacy } = topic(A, BOARD, 'a0', {
+      side: 'RIGHT',
+      title: 'Renamed long ago',
+    });
+    void [note, markers, labels, hyperlink, image, style];
+    await queue().save({
+      boardId: BOARD,
+      userId: USER,
+      clientId: 'old-tab',
+      inFlight: null,
+      dirty: { [A]: legacy as MindMapTopic },
+      settings: { layout: 'ORG_DOWN', version: 1 } as MindMapSettings,
+      updatedAt: '2026-12-02T10:00:00.000Z',
+    });
+
+    connect(queue());
+    await eventually(() => expect(server.topics.get(A)?.title).toBe('Renamed long ago'));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+    const operations = server.sent.flatMap((b) => b.operations);
+    expect(operations).toContainEqual(
+      expect.objectContaining({
+        type: 'UPDATE_TOPIC',
+        topicId: A,
+        payload: { changes: { title: 'Renamed long ago' } },
+      }),
+    );
+    expect(operations).toContainEqual(
+      expect.objectContaining({ type: 'UPDATE_MAP', payload: { changes: { layout: 'ORG_DOWN' } } }),
+    );
+    expect(operations).toHaveLength(2);
+    // Strict: no content field absent in the old state is sent as `undefined` (dropped by JSON, then `{}`).
+    expect(
+      operations.map((op) => (op.type === 'UPDATE_TOPIC' ? Object.keys(op.payload.changes) : [])),
+    ).toContainEqual(['title']);
+    expect(store().topics[A]).toMatchObject({ note: '', markers: [], labels: [], style: {} });
+    expect(store().settings).toMatchObject({ layout: 'ORG_DOWN', ...DEFAULT_MAP_APPEARANCE });
+    expect(conflicts).toEqual([]);
   });
 
   it('TOPIC_EXISTS after adoption recovers the topic', async () => {

@@ -25,10 +25,17 @@ export function NoteEditor({
   const [tab, setTab] = useState<'edit' | 'preview'>('edit');
   const [draft, setDraft] = useState(value);
   const [synced, setSynced] = useState(value);
+  /** The note changed elsewhere while the field held an unsaved draft (kept; committing it overwrites the change). */
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
   if (value !== synced) {
-    // The note changed from outside (remote edit, undo): show it.
     setSynced(value);
-    setDraft(value);
+    if (draft === synced || draft === value) {
+      // The note changed from outside (remote edit, undo) or our commit landed: show it.
+      setDraft(value);
+      setChangedElsewhere(false);
+    } else {
+      setChangedElsewhere(true);
+    }
   }
 
   const commit = () => {
@@ -97,6 +104,11 @@ export function NoteEditor({
       ) : (
         <NoteView markdown={draft} />
       )}
+      {changedElsewhere ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          This note was changed elsewhere.
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { type MindMapTopic, normalizeUserUrl } from '@board/contracts';
 import { Input } from '@board/ui/components/input';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useMindMapStore } from '../../stores/mindmap-store';
 import { PanelPopover } from './panel-popover';
@@ -9,14 +9,47 @@ import { PanelPopover } from './panel-popover';
 const HYPERLINK_MAX_LENGTH = 2048;
 
 /**
+ * Saves an address typed but not saved yet to its own topic when the popover goes away. Invalid drafts are dropped,
+ * and so is an emptied field (removing a link takes Save or "Remove link").
+ */
+function saveLeftDraft(topicId: string, draft: string): void {
+  const state = useMindMapStore.getState();
+  const topic = state.topics[topicId];
+  const url = normalizeUserUrl(draft);
+  if (!state.session?.canEdit || !topic || !url || url.length > HYPERLINK_MAX_LENGTH) return;
+  if (url !== topic.hyperlink) state.updateTopics([topicId], { hyperlink: url });
+}
+
+/**
  * The primary topic's hyperlink (http/https only; `example.com` becomes `https://example.com/`). Saving or removing
- * is one undo step; the link icon on the topic opens it in a new tab.
+ * is one undo step; the link icon on the topic opens it in a new tab. A valid address left in the field is saved
+ * when the popover goes away (another topic selected, a press outside); Escape discards it.
  */
 export function HyperlinkEditor({ topic, onClose }: { topic: MindMapTopic; onClose: () => void }) {
   const [draft, setDraft] = useState(topic.hyperlink ?? '');
   const [error, setError] = useState<string | null>(null);
-  const setHyperlink = (hyperlink: string | null) =>
+  /** `done`: the draft was saved, removed or discarded (nothing is left to save when the popover goes away). */
+  const left = useRef({ draft, done: false });
+  const setHyperlink = (hyperlink: string | null) => {
+    left.current.done = true;
     useMindMapStore.getState().updateTopics([topic.id], { hyperlink });
+  };
+
+  useEffect(() => {
+    left.current.draft = draft;
+  });
+  const topicId = topic.id;
+  useEffect(
+    () => () => {
+      if (!left.current.done && left.current.draft.trim() !== '')
+        saveLeftDraft(topicId, left.current.draft);
+    },
+    [topicId],
+  );
+  const cancel = () => {
+    left.current.done = true;
+    onClose();
+  };
 
   const save = () => {
     if (draft.trim() === '') {
@@ -39,7 +72,7 @@ export function HyperlinkEditor({ topic, onClose }: { topic: MindMapTopic; onClo
   };
 
   return (
-    <PanelPopover title="Hyperlink" onClose={onClose}>
+    <PanelPopover title="Hyperlink" onClose={onClose} onCancel={cancel}>
       <form
         className="flex flex-col gap-2"
         onSubmit={(event) => {

@@ -1217,4 +1217,37 @@ pozostałe układy i motywy.
   `pnpm typecheck` OK; `pnpm --filter @board/web test` 41 plików / 335 testów; `pnpm test --force` ×3 — wszystko
   zielone (web 335, api 243, mindmap-engine 230, canvas-engine 97, contracts 72, api-client 15, ui 7, utils 6).
 
+## MM2 – poprawki po końcowym review gałęzi (2026-12-02)
+
+- Kolejka offline zapisana przez edytor MM1 (tematy bez `note`/`markers`/`labels`/`hyperlink`/`image`/`style`,
+  ustawienia bez `theme`/`branchColoring`/`lineStyle`) wywracała edytor MM2 po przejęciu. `OfflineQueue.adoptable`
+  normalizuje wpisy (`normaliseQueueEntry`: domyślna treść tematu i `DEFAULT_MAP_APPEARANCE`); dodatkowo
+  `contentChanges` pomija pola brakujące w bieżącym stanie (nie powstaje `UPDATE_TOPIC {changes:{}}`). `DB_VERSION`
+  bez zmian. Testy: `offline-queue.test.ts` (normalizacja), `mindmap-sync.test.ts` (przejęcie wpisu w kształcie MM1
+  wysyła tylko zmianę tytułu i układu), `topic-content.test.ts`.
+- Read model snapshotu: `markers ?? []`, `labels ?? []` jak w `topicFromRow`. Test integracyjny ustawia `NULL` w obu
+  kolumnach i czyta snapshot — przechodzi także bez poprawki (Prisma 7 zwraca `[]` dla listy `NULL`), więc poprawka
+  jest defensywna; test zostaje jako zabezpieczenie.
+- `NoteEditor`: zmiana notatki z zewnątrz (zdalna, undo) zastępuje szkic tylko, gdy szkic równa się ostatniej
+  zsynchronizowanej wartości; w przeciwnym razie szkic zostaje i pojawia się podpowiedź „This note was changed
+  elsewhere.” (znika po zatwierdzeniu szkicu).
+- Popovery etykiet i hiperłącza: poprawny niedokończony szkic trafia do swojego tematu, gdy popover znika (zmiana
+  zaznaczenia, kliknięcie poza, przycisk zamknięcia) — spójnie z poprawką z Task 5. Niepoprawne szkice (duplikat
+  etykiety, adres nie-http(s), za długi) są cicho odrzucane; puste pole hiperłącza nie usuwa linku (to wymaga Save lub
+  „Remove link”). Escape odrzuca szkic (`PanelPopover.onCancel`).
+- Benchmark `computeMapLayout` (web; `buildTree`, `branchIndexOf`, klucze pomiarów, układ) na 2 000 tematach: średnio
+  ≈ 5,4 ms na edycję (rozgrzewka 5, średnia z 20, pomijany przy `CI_SLOW`), limit 16 ms — optymalizacja niepotrzebna.
+- Addendum ADR-020: domena mindmaps importuje typy (`import type`) z `@board/contracts` i dlaczego; normalizacja
+  kolejek MM1.
+- Odłożone (świadomie, do osobnych zadań):
+  - `422 ASSET_NOT_USABLE` odrzuca razem z obrazem edycje treści wysłane w tej samej paczce (cofają się).
+  - Nieudane wczytanie obrazu jest zapamiętywane na czas sesji (bez ponawiania do przeładowania strony).
+  - Osierocone assety `READY` (obraz usunięty z tematu) zostają do czasu zadania GC assetów.
+  - Ręczne sprawdzenie w prawdziwych przeglądarkach skrótów Mod+1..9 / Mod+L / Mod+K — ⌘1..9 może w części
+    przeglądarek przełączać karty, zanim zdarzenie trafi do strony.
+- Zweryfikowano: `pnpm format:check`, `pnpm lint` (14/14), `pnpm typecheck` (13/13) OK; `pnpm test --force` — web 344,
+  api 243, mindmap-engine 230, canvas-engine 97, contracts 72, api-client 15, ui 7, utils 6; `pnpm build` 7/7;
+  `pnpm --filter @board/api test:integration` 12 zestawów / 98 testów; stack E2E (`mm-e2e`, port 8088) 8/8, potem
+  `down -v`.
+
 **Następny krok:** MM3 — struktura: relacje, granice, podsumowania, tematy swobodne.
