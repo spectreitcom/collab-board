@@ -3,6 +3,7 @@ import {
   BoardDescriptionSchema,
   BoardNameSchema,
   SelectableBoardVisibilitySchema,
+  type BoardVisibility,
 } from '@board/contracts';
 import { ApiError } from '@board/api-client';
 import { Button } from '@board/ui/components/button';
@@ -20,6 +21,7 @@ import { apiErrorMessage } from '~/lib/api-errors';
 import { boardsApi } from '~/services/api-client';
 
 import { boardKeys } from '../queries';
+import { VISIBILITY_OPTIONS, VISIBILITY_SUMMARY } from '../visibility';
 import { BoardSharing } from './board-sharing';
 import { FavoriteButton } from './favorite-button';
 
@@ -54,8 +56,7 @@ export function BoardDetails({ board }: { board: Board }) {
           </p>
           <h1 className="truncate text-2xl font-semibold tracking-tight">{board.name}</h1>
           <p className="text-sm text-muted-foreground">
-            {ROLE_LABEL[board.role]} ·{' '}
-            {board.visibility === 'PRIVATE' ? 'Private' : 'Visible to the workspace'}
+            {ROLE_LABEL[board.role]} · {VISIBILITY_SUMMARY[board.visibility]}
             {board.status === 'ARCHIVED' ? ' · Archived (read-only)' : null}
           </p>
         </div>
@@ -178,7 +179,7 @@ function formValues(board: Board) {
   return {
     name: board.name,
     description: board.description,
-    visibility: board.visibility === 'PRIVATE' ? ('PRIVATE' as const) : ('WORKSPACE' as const),
+    visibility: board.visibility,
     expectedVersion: board.version,
   };
 }
@@ -275,12 +276,13 @@ function BoardSettingsForm({ board }: { board: Board }) {
               <Select
                 id="board-visibility"
                 value={field.state.value}
-                onChange={(event) =>
-                  field.handleChange(event.target.value as 'WORKSPACE' | 'PRIVATE')
-                }
+                onChange={(event) => field.handleChange(event.target.value as BoardVisibility)}
               >
-                <option value="WORKSPACE">Everyone in the workspace</option>
-                <option value="PRIVATE">Only me</option>
+                {VISIBILITY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
               </Select>
             </div>
           )}

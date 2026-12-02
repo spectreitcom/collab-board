@@ -1,6 +1,20 @@
 import {
   type BoardAccessList,
   BoardAccessListSchema,
+  type BoardInvitationList,
+  BoardInvitationListSchema,
+  type CreateBoardInvitationRequest,
+  type CreatedBoardInvitation,
+  CreatedBoardInvitationSchema,
+  type CreatedShareLink,
+  CreatedShareLinkSchema,
+  type CreateShareLinkRequest,
+  type JoinedBoard,
+  JoinedBoardSchema,
+  type ShareLinkList,
+  ShareLinkListSchema,
+  type ShareLinkPreview,
+  ShareLinkPreviewSchema,
   type GrantBoardPermissionRequest,
   type UpdateBoardPermissionRequest,
   type BoardOperationRequest,
@@ -172,6 +186,35 @@ export function createBoardsApi(http: HttpClient) {
       }),
     revokePermission: (id: string, userId: string): Promise<void> =>
       http.request('DELETE', `${base(id)}/permissions/${enc(userId)}`),
+    /** Pending board invitations (managers). */
+    invitations: (id: string): Promise<BoardInvitationList> =>
+      http.request('GET', `${base(id)}/invitations`, { schema: BoardInvitationListSchema }),
+    invite: (id: string, body: CreateBoardInvitationRequest): Promise<CreatedBoardInvitation> =>
+      http.request('POST', `${base(id)}/invitations`, {
+        body,
+        schema: CreatedBoardInvitationSchema,
+      }),
+    revokeInvitation: (id: string, invitationId: string): Promise<void> =>
+      http.request('DELETE', `${base(id)}/invitations/${enc(invitationId)}`),
+    acceptInvitation: (token: string): Promise<JoinedBoard> =>
+      http.request('POST', `v1/board-invitations/${enc(token)}/accept`, {
+        schema: JoinedBoardSchema,
+      }),
+    acceptInvitationById: (invitationId: string): Promise<JoinedBoard> =>
+      http.request('POST', `v1/board-invitations/by-id/${enc(invitationId)}/accept`, {
+        schema: JoinedBoardSchema,
+      }),
+    /** Active share links (managers). */
+    shareLinks: (id: string): Promise<ShareLinkList> =>
+      http.request('GET', `${base(id)}/share-links`, { schema: ShareLinkListSchema }),
+    createShareLink: (id: string, body: CreateShareLinkRequest): Promise<CreatedShareLink> =>
+      http.request('POST', `${base(id)}/share-links`, { body, schema: CreatedShareLinkSchema }),
+    revokeShareLink: (id: string, linkId: string): Promise<void> =>
+      http.request('DELETE', `${base(id)}/share-links/${enc(linkId)}`),
+    shareLinkPreview: (token: string): Promise<ShareLinkPreview> =>
+      http.request('GET', `v1/share-links/${enc(token)}`, { schema: ShareLinkPreviewSchema }),
+    joinViaShareLink: (token: string): Promise<JoinedBoard> =>
+      http.request('POST', `v1/share-links/${enc(token)}/join`, { schema: JoinedBoardSchema }),
     create: (workspaceId: string, body: CreateBoardRequest): Promise<Board> =>
       http.request('POST', `v1/workspaces/${enc(workspaceId)}/boards`, {
         body,

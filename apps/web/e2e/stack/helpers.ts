@@ -42,7 +42,7 @@ export async function createWorkspace(page: Page, name: string) {
 export async function createBoard(
   page: Page,
   name: string,
-  visibility: 'Everyone in the workspace' | 'Only me' = 'Everyone in the workspace',
+  visibility: 'Everyone in the workspace' | 'Only people with access' = 'Everyone in the workspace',
 ) {
   await page.getByRole('button', { name: 'New board' }).click();
   const dialog = page.getByRole('dialog', { name: 'New board' });

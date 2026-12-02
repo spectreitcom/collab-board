@@ -56,6 +56,9 @@ export class BoardDeleted extends BoardEvent {
   readonly eventName = 'boards.board-deleted';
 }
 
+/** How a permission was given: by a manager, by accepting an invitation, or through a share link (ADR-018). */
+export type PermissionSource = 'DIRECT' | 'INVITATION' | 'SHARE_LINK';
+
 abstract class BoardPermissionEvent extends BoardEvent {
   constructor(
     boardId: BoardId,
@@ -64,6 +67,7 @@ abstract class BoardPermissionEvent extends BoardEvent {
     occurredAt: Date,
     readonly userId: string,
     readonly role: string | null,
+    readonly source: PermissionSource = 'DIRECT',
   ) {
     super(boardId, workspaceId, actorId, occurredAt);
   }

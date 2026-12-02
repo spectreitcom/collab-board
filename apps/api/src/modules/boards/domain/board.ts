@@ -10,6 +10,7 @@ import {
   BoardRenamed,
   BoardRestored,
   BoardVisibilityChanged,
+  type PermissionSource,
 } from './board.events';
 import {
   BoardArchivedException,
@@ -17,13 +18,21 @@ import {
   BoardPermissionNotFoundException,
   BoardVersionConflictException,
   InvalidBoardRoleException,
+  LinkSharingDisabledException,
   OwnerPermissionImmutableException,
-  UnsupportedBoardVisibilityException,
 } from './board.exceptions';
-import { GRANTABLE_BOARD_ROLES, type GrantableBoardRole } from './board-access.policy';
+import {
+  GRANTABLE_BOARD_ROLES,
+  type GrantableBoardRole,
+  strongerRole,
+} from './board-access.policy';
 import { BoardId } from './board-ids';
 import { BoardDescription, type BoardName } from './board-name';
 
+/**
+ * PRIVATE: owner and explicit permissions only. WORKSPACE: workspace members view by default. SHARED_LINK: like
+ * WORKSPACE, and active share links can be redeemed (ADR-018).
+ */
 export type BoardVisibility = 'PRIVATE' | 'WORKSPACE' | 'SHARED_LINK';
 export type BoardStatus = 'ACTIVE' | 'ARCHIVED' | 'DELETED';
 
@@ -83,7 +92,6 @@ export class Board extends AggregateRoot<BoardId> {
     visibility: BoardVisibility;
     now: Date;
   }): Board {
-    assertSupportedVisibility(input.visibility);
     const board = new Board({
       id: input.id,
       workspaceId: input.workspaceId,
@@ -143,7 +151,13 @@ export class Board extends AggregateRoot<BoardId> {
    * Gives a user a role on the board, or changes it (spec 12 Grant/ChangeBoardPermission). The caller checks that the
    * actor may manage the board and that the user belongs to its workspace. Idempotent for an unchanged role.
    */
-  grantPermission(userId: string, role: string, actorId: UserId, now: Date): void {
+  grantPermission(
+    userId: string,
+    role: string,
+    actorId: UserId,
+    now: Date,
+    source: PermissionSource = 'DIRECT',
+  ): void {
     this.assertEditable();
     if (!(GRANTABLE_BOARD_ROLES as readonly string[]).includes(role))
       throw new InvalidBoardRoleException();
@@ -160,7 +174,37 @@ export class Board extends AggregateRoot<BoardId> {
     });
     this.permissionsChanged = true;
     const Event = existing ? BoardPermissionChanged : BoardPermissionGranted;
-    this.raise(new Event(this.id, this.workspaceId, actorId, now, userId, grantable));
+    this.raise(new Event(this.id, this.workspaceId, actorId, now, userId, grantable, source));
+  }
+
+  /**
+   * Grants a role through an accepted invitation or a share link: never lowers an existing explicit role and is a
+   * no-op for the owner (spec 12: links never grant ownership). Returns whether access changed.
+   */
+  grantAtLeast(
+    userId: string,
+    role: GrantableBoardRole,
+    grantedBy: UserId,
+    now: Date,
+    source: Exclude<PermissionSource, 'DIRECT'>,
+  ): boolean {
+    this.assertEditable();
+    if (userId === this.props.ownerId) return false;
+    const current = this.explicitRole(userId);
+    if (strongerRole(current, role) === current) return false;
+    this.grantPermission(userId, role, grantedBy, now, source);
+    return true;
+  }
+
+  /** Invitations and new share links need an active board. */
+  assertShareable(): void {
+    this.assertEditable();
+  }
+
+  /** Share links work only while the board is shared by link (ADR-018). */
+  assertLinkSharingEnabled(): void {
+    this.assertEditable();
+    if (this.props.visibility !== 'SHARED_LINK') throw new LinkSharingDisabledException();
   }
 
   /** Removes a user's explicit role; workspace-derived access (if any) remains (spec 12 RevokeBoardPermission). */
@@ -181,7 +225,6 @@ export class Board extends AggregateRoot<BoardId> {
     this.assertEditable();
     if (expectedVersion !== this.props.version)
       throw new BoardVersionConflictException(this.props.version);
-    if (changes.visibility) assertSupportedVisibility(changes.visibility);
 
     const renamed = changes.name !== undefined && !changes.name.equals(this.props.name);
     const visibilityChanged =
@@ -279,10 +322,6 @@ export class Board extends AggregateRoot<BoardId> {
     this.assertNotDeleted();
     if (this.props.status === 'ARCHIVED') throw new BoardArchivedException();
   }
-}
-
-function assertSupportedVisibility(visibility: BoardVisibility): void {
-  if (visibility === 'SHARED_LINK') throw new UnsupportedBoardVisibilityException();
 }
 
 export { BoardId };

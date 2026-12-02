@@ -62,3 +62,84 @@ test('a member given the Editor role edits the board; demoted, the open editor b
   await expect(people.getByRole('listitem')).toHaveCount(1);
   await memberContext.close();
 });
+
+/* Board invitations and share links (spec 12, ADR-018): people outside the workspace join as guests. */
+
+test('an outsider invited by email accepts and edits the board as a workspace guest', async ({
+  page,
+  browser,
+}) => {
+  await register(page, uniqueEmail('inviter'), 'Inviter');
+  await createWorkspace(page, 'Invite team');
+  await createBoard(page, 'Invited plan');
+  const boardUrl = page.url();
+
+  const guestContext = await browser.newContext();
+  const guest = await guestContext.newPage();
+  const guestEmail = await register(guest, uniqueEmail('gus'), 'Gus');
+
+  await open(page, `${boardUrl}/settings`);
+  const invite = page.getByRole('region', { name: 'Invite by email' });
+  await invite.getByLabel('Email').fill(guestEmail);
+  await invite.getByLabel('Invitation role').selectOption('EDITOR');
+  await invite.getByRole('button', { name: 'Invite' }).click();
+  const link = await invite.getByRole('textbox', { name: 'Board invitation link' }).inputValue();
+  await expect(
+    invite.getByRole('list', { name: 'Pending board invitations' }).getByText(guestEmail),
+  ).toBeVisible();
+
+  await open(guest, new URL(link).pathname);
+  await guest.getByRole('button', { name: 'Accept invitation' }).click();
+  await guest.waitForURL(boardUrl);
+  await expect(guest.getByRole('button', { name: 'Sticky note' })).toBeVisible();
+
+  await page.reload();
+  await expect(
+    page.getByRole('list', { name: 'People with access' }).getByLabel('Board role of Gus'),
+  ).toHaveValue('EDITOR');
+  await expect(page.getByRole('list', { name: 'Pending board invitations' })).toHaveCount(0);
+  await guestContext.close();
+});
+
+test('a share link lets signed-in people join with its role until it is revoked', async ({
+  page,
+  browser,
+}) => {
+  await register(page, uniqueEmail('linker'), 'Linker');
+  await createWorkspace(page, 'Link team');
+  await createBoard(page, 'Linked plan');
+  const boardUrl = page.url();
+
+  await open(page, `${boardUrl}/settings`);
+  const links = page.getByRole('region', { name: 'Share links' });
+  await links.getByRole('button', { name: 'Turn on link sharing' }).click();
+  await expect(links.getByRole('button', { name: 'Turn on link sharing' })).toHaveCount(0);
+  await links.getByLabel('Link role').selectOption('COMMENTER');
+  await links.getByLabel('Expires').selectOption('7');
+  await links.getByRole('button', { name: 'Create link' }).click();
+  const shareUrl = await links.getByRole('textbox', { name: 'Share link' }).inputValue();
+  await expect(links.getByRole('list', { name: 'Active share links' })).toContainText(
+    'Commenter link',
+  );
+
+  const visitorContext = await browser.newContext();
+  const visitor = await visitorContext.newPage();
+  await register(visitor, uniqueEmail('vera'), 'Vera');
+  await open(visitor, new URL(shareUrl).pathname);
+  await expect(visitor.getByRole('heading', { level: 1, name: 'Linked plan' })).toBeVisible();
+  await visitor.getByRole('button', { name: 'Join board' }).click();
+  await visitor.waitForURL(boardUrl);
+  // Commenters cannot edit elements.
+  await expect(visitor.getByText('View only')).toBeVisible();
+
+  await links.getByRole('button', { name: 'Revoke Commenter link' }).click();
+  await expect(links.getByRole('list', { name: 'Active share links' })).toHaveCount(0);
+
+  const lateContext = await browser.newContext();
+  const late = await lateContext.newPage();
+  await register(late, uniqueEmail('lou'), 'Lou');
+  await open(late, new URL(shareUrl).pathname);
+  await expect(late.getByRole('alert')).toHaveText('This link is invalid or has expired.');
+  await visitorContext.close();
+  await lateContext.close();
+});

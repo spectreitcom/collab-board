@@ -17,7 +17,9 @@ import { Route as AuthenticatedDashboardRouteImport } from './routes/_authentica
 import { Route as AuthenticatedFavoritesRouteImport } from './routes/_authenticated/favorites'
 import { Route as AuthenticatedRecentRouteImport } from './routes/_authenticated/recent'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
+import { Route as BoardInvitationsTokenRouteImport } from './routes/board-invitations/$token'
 import { Route as InvitationsTokenRouteImport } from './routes/invitations/$token'
+import { Route as ShareTokenRouteImport } from './routes/share/$token'
 import { Route as AuthenticatedBoardsBoardIdRouteImport } from './routes/_authenticated/boards/$boardId'
 import { Route as AuthenticatedSettingsProfileRouteImport } from './routes/_authenticated/settings/profile'
 import { Route as AuthenticatedSettingsSecurityRouteImport } from './routes/_authenticated/settings/security'
@@ -67,9 +69,19 @@ const AuthenticatedSettingsRoute = AuthenticatedSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const BoardInvitationsTokenRoute = BoardInvitationsTokenRouteImport.update({
+  id: '/board-invitations/$token',
+  path: '/board-invitations/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const InvitationsTokenRoute = InvitationsTokenRouteImport.update({
   id: '/invitations/$token',
   path: '/invitations/$token',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ShareTokenRoute = ShareTokenRouteImport.update({
+  id: '/share/$token',
+  path: '/share/$token',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AuthenticatedBoardsBoardIdRoute =
@@ -135,7 +147,9 @@ export interface FileRoutesByFullPath {
   '/favorites': typeof AuthenticatedFavoritesRoute
   '/recent': typeof AuthenticatedRecentRoute
   '/settings': typeof AuthenticatedSettingsRouteWithChildren
+  '/board-invitations/$token': typeof BoardInvitationsTokenRoute
   '/invitations/$token': typeof InvitationsTokenRoute
+  '/share/$token': typeof ShareTokenRoute
   '/boards/$boardId': typeof AuthenticatedBoardsBoardIdRouteWithChildren
   '/settings/profile': typeof AuthenticatedSettingsProfileRoute
   '/settings/security': typeof AuthenticatedSettingsSecurityRoute
@@ -154,7 +168,9 @@ export interface FileRoutesByTo {
   '/favorites': typeof AuthenticatedFavoritesRoute
   '/recent': typeof AuthenticatedRecentRoute
   '/settings': typeof AuthenticatedSettingsRouteWithChildren
+  '/board-invitations/$token': typeof BoardInvitationsTokenRoute
   '/invitations/$token': typeof InvitationsTokenRoute
+  '/share/$token': typeof ShareTokenRoute
   '/settings/profile': typeof AuthenticatedSettingsProfileRoute
   '/settings/security': typeof AuthenticatedSettingsSecurityRoute
   '/boards/$boardId/settings': typeof AuthenticatedBoardsBoardIdSettingsRoute
@@ -173,7 +189,9 @@ export interface FileRoutesById {
   '/_authenticated/favorites': typeof AuthenticatedFavoritesRoute
   '/_authenticated/recent': typeof AuthenticatedRecentRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRouteWithChildren
+  '/board-invitations/$token': typeof BoardInvitationsTokenRoute
   '/invitations/$token': typeof InvitationsTokenRoute
+  '/share/$token': typeof ShareTokenRoute
   '/_authenticated/boards/$boardId': typeof AuthenticatedBoardsBoardIdRouteWithChildren
   '/_authenticated/settings/profile': typeof AuthenticatedSettingsProfileRoute
   '/_authenticated/settings/security': typeof AuthenticatedSettingsSecurityRoute
@@ -194,7 +212,9 @@ export interface FileRouteTypes {
     | '/favorites'
     | '/recent'
     | '/settings'
+    | '/board-invitations/$token'
     | '/invitations/$token'
+    | '/share/$token'
     | '/boards/$boardId'
     | '/settings/profile'
     | '/settings/security'
@@ -213,7 +233,9 @@ export interface FileRouteTypes {
     | '/favorites'
     | '/recent'
     | '/settings'
+    | '/board-invitations/$token'
     | '/invitations/$token'
+    | '/share/$token'
     | '/settings/profile'
     | '/settings/security'
     | '/boards/$boardId/settings'
@@ -231,7 +253,9 @@ export interface FileRouteTypes {
     | '/_authenticated/favorites'
     | '/_authenticated/recent'
     | '/_authenticated/settings'
+    | '/board-invitations/$token'
     | '/invitations/$token'
+    | '/share/$token'
     | '/_authenticated/boards/$boardId'
     | '/_authenticated/settings/profile'
     | '/_authenticated/settings/security'
@@ -248,7 +272,9 @@ export interface RootRouteChildren {
   AuthenticatedRoute: typeof AuthenticatedRouteWithChildren
   LoginRoute: typeof LoginRoute
   RegisterRoute: typeof RegisterRoute
+  BoardInvitationsTokenRoute: typeof BoardInvitationsTokenRoute
   InvitationsTokenRoute: typeof InvitationsTokenRoute
+  ShareTokenRoute: typeof ShareTokenRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -309,11 +335,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedSettingsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
+    '/board-invitations/$token': {
+      id: '/board-invitations/$token'
+      path: '/board-invitations/$token'
+      fullPath: '/board-invitations/$token'
+      preLoaderRoute: typeof BoardInvitationsTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/invitations/$token': {
       id: '/invitations/$token'
       path: '/invitations/$token'
       fullPath: '/invitations/$token'
       preLoaderRoute: typeof InvitationsTokenRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/share/$token': {
+      id: '/share/$token'
+      path: '/share/$token'
+      fullPath: '/share/$token'
+      preLoaderRoute: typeof ShareTokenRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_authenticated/boards/$boardId': {
@@ -463,7 +503,9 @@ const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRoute: AuthenticatedRouteWithChildren,
   LoginRoute: LoginRoute,
   RegisterRoute: RegisterRoute,
+  BoardInvitationsTokenRoute: BoardInvitationsTokenRoute,
   InvitationsTokenRoute: InvitationsTokenRoute,
+  ShareTokenRoute: ShareTokenRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

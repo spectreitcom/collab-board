@@ -22,3 +22,4 @@ Deviations from the specification are always recorded here.
 | [015](ADR-015-transactional-outbox.md)               | Transactional Outbox                        | Accepted (Phase 3)                                 |
 | [016](ADR-016-deferred-crdt-offline.md)              | Deferred CRDT and Offline-First Support     | Accepted — deferral (Phase 6)                      |
 | [017](ADR-017-groups-and-frames.md)                  | Groups and Frames as Parent Relationships   | Accepted (Phase 7)                                 |
+| [018](ADR-018-board-invitations-share-links.md)      | Board Invitations and Share Links           | Accepted (Phase 8)                                 |

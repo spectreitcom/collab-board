@@ -1,4 +1,8 @@
-import { BoardNameSchema, SelectableBoardVisibilitySchema } from '@board/contracts';
+import {
+  BoardNameSchema,
+  type BoardVisibility,
+  SelectableBoardVisibilitySchema,
+} from '@board/contracts';
 import { Button } from '@board/ui/components/button';
 import {
   Dialog,
@@ -23,6 +27,7 @@ import { apiErrorMessage } from '~/lib/api-errors';
 import { boardsApi } from '~/services/api-client';
 
 import { boardKeys } from '../queries';
+import { VISIBILITY_OPTIONS } from '../visibility';
 
 const CreateBoardFormSchema = z.object({
   name: BoardNameSchema,
@@ -36,7 +41,7 @@ export function CreateBoardDialog({ workspaceId }: { workspaceId: string }) {
   const navigate = useNavigate();
 
   const form = useForm({
-    defaultValues: { name: '', visibility: 'WORKSPACE' as 'WORKSPACE' | 'PRIVATE' },
+    defaultValues: { name: '', visibility: 'WORKSPACE' as BoardVisibility },
     validators: { onSubmit: CreateBoardFormSchema },
     onSubmit: async ({ value }) => {
       setError(null);
@@ -105,12 +110,13 @@ export function CreateBoardDialog({ workspaceId }: { workspaceId: string }) {
                 <Select
                   id="board-visibility"
                   value={field.state.value}
-                  onChange={(event) =>
-                    field.handleChange(event.target.value as 'WORKSPACE' | 'PRIVATE')
-                  }
+                  onChange={(event) => field.handleChange(event.target.value as BoardVisibility)}
                 >
-                  <option value="WORKSPACE">Everyone in the workspace</option>
-                  <option value="PRIVATE">Only me</option>
+                  {VISIBILITY_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
                 </Select>
               </div>
             )}

@@ -12,9 +12,11 @@ import { apiErrorMessage } from '~/lib/api-errors';
 import { boardsApi } from '~/services/api-client';
 
 import { boardKeys, boardPermissionsQuery } from '../queries';
+import { BoardInvitations } from './board-invitations';
+import { BoardShareLinks } from './board-share-links';
+import { GRANTABLE_ROLES, ROLE_LABEL } from './roles';
 
-const ROLE_LABEL = { OWNER: 'Owner', EDITOR: 'Editor', COMMENTER: 'Commenter', VIEWER: 'Viewer' };
-const GRANTABLE: GrantableBoardRole[] = ['EDITOR', 'COMMENTER', 'VIEWER'];
+const GRANTABLE = GRANTABLE_ROLES;
 
 /**
  * Board sharing (spec 12): who has access beyond the workspace defaults. Managers (board owner, workspace
@@ -68,7 +70,9 @@ export function BoardSharing({ board }: { board: Board }) {
         <p className="text-sm text-muted-foreground">
           {board.visibility === 'PRIVATE'
             ? 'Only the people listed here can open this board.'
-            : 'Workspace members can view this board. Give people a role to let them edit or comment.'}
+            : board.visibility === 'SHARED_LINK'
+              ? 'Workspace members and people who open a share link can view this board. Give people a role to let them edit or comment.'
+              : 'Workspace members can view this board. Give people a role to let them edit or comment.'}
         </p>
       </div>
       <FormError message={error} />
@@ -166,6 +170,12 @@ export function BoardSharing({ board }: { board: Board }) {
             Give access
           </Button>
         </form>
+      ) : null}
+      {editable ? (
+        <>
+          <BoardInvitations board={board} />
+          <BoardShareLinks board={board} />
+        </>
       ) : null}
     </section>
   );

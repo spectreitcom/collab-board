@@ -209,7 +209,7 @@ describe('Workspaces and boards (HTTP + PostgreSQL + Redis + outbox)', () => {
         reason: 'BOARD_VERSION_CONFLICT',
       });
       await owner
-        .patch(`/boards/${board.id}`, { visibility: 'SHARED_LINK', expectedVersion: 2 })
+        .patch(`/boards/${board.id}`, { visibility: 'NOBODY', expectedVersion: 2 })
         .expect(400);
     });
 

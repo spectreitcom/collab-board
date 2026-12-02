@@ -4,3 +4,7 @@ export * from './board.exceptions';
 export * from './board-access.policy';
 export * from './board-name';
 export * from './repositories';
+export * from './board-invitation';
+export * from './share-link';
+export * from './sharing-ids';
+export * from './sharing.events';

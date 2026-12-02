@@ -38,11 +38,12 @@ export class BoardVersionConflictException extends DomainException {
   }
 }
 
-export class UnsupportedBoardVisibilityException extends DomainException {
-  readonly reason = 'UNSUPPORTED_BOARD_VISIBILITY';
+/** Share links are redeemable only on boards with SHARED_LINK visibility. */
+export class LinkSharingDisabledException extends DomainException {
+  readonly reason = 'LINK_SHARING_DISABLED';
   readonly category = 'RULE_VIOLATION' as const;
   constructor() {
-    super('Share links are not available yet');
+    super('Link sharing is turned off for this board');
   }
 }
 
@@ -86,5 +87,47 @@ export class PermissionTargetNotMemberException extends DomainException {
   readonly category = 'RULE_VIOLATION' as const;
   constructor() {
     super("Only people in the board's workspace can be given access");
+  }
+}
+
+/** Also used for accepted and revoked invitations, so a used token reveals nothing. */
+export class BoardInvitationNotFoundException extends DomainException {
+  readonly reason = 'BOARD_INVITATION_NOT_FOUND';
+  readonly category = 'NOT_FOUND' as const;
+  constructor() {
+    super('Invitation not found');
+  }
+}
+
+export class BoardInvitationExpiredException extends DomainException {
+  readonly reason = 'BOARD_INVITATION_EXPIRED';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super('This invitation has expired; ask for a new one');
+  }
+}
+
+export class BoardInvitationEmailMismatchException extends DomainException {
+  readonly reason = 'BOARD_INVITATION_EMAIL_MISMATCH';
+  readonly category = 'FORBIDDEN' as const;
+  constructor() {
+    super('This invitation was sent to a different e-mail address');
+  }
+}
+
+/** Unknown, expired and revoked links look the same. */
+export class ShareLinkNotFoundException extends DomainException {
+  readonly reason = 'SHARE_LINK_NOT_FOUND';
+  readonly category = 'NOT_FOUND' as const;
+  constructor() {
+    super('This link is invalid or has expired');
+  }
+}
+
+export class InvalidShareLinkExpiryException extends DomainException {
+  readonly reason = 'INVALID_SHARE_LINK_EXPIRY';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super('A share link can expire after 1 to 365 days');
   }
 }

@@ -100,4 +100,12 @@ export class PrismaWorkspaceReadModel implements WorkspaceReadModel, WorkspaceDi
       role: m.role,
     }));
   }
+
+  async describe(workspaceId: string): Promise<{ id: string; name: string } | null> {
+    if (!isUuid(workspaceId)) return null;
+    return this.tx.executor.workspace.findFirst({
+      where: { id: workspaceId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+  }
 }
