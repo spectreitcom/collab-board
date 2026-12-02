@@ -1,4 +1,4 @@
-import { childrenOf, depthOf, parentOf } from './tree.js';
+import { childrenOf, depthOf, isAncestor, parentOf } from './tree.js';
 import type { BoxDirection, MindMapLayoutResult, MindMapTree, TopicBox } from './types.js';
 
 export type NavigationDirection = 'up' | 'down' | 'left' | 'right';
@@ -65,7 +65,10 @@ function middleMostChild(
   return best;
 }
 
-/** Nearest box of the same level and growth side beyond `box` in `dir`; ties go to the one closer across the axis. */
+/**
+ * Nearest box on the same growth side beyond `box` in `dir`, skipping the topic's own ancestors and descendants.
+ * Topics of the same level win; otherwise the closest along the key's axis, then the closest across it.
+ */
 function nearestAcross(
   tree: MindMapTree,
   layout: MindMapLayoutResult,
@@ -80,18 +83,26 @@ function nearestAcross(
   const depth = depthOf(tree, from);
 
   let best: string | null = null;
-  let bestDelta = Infinity;
-  let bestOffset = Infinity;
+  let bestKey: readonly number[] = [Infinity];
   for (const [id, candidate] of layout.boxes) {
-    if (id === from || candidate.side !== box.side || depthOf(tree, id) !== depth) continue;
+    if (id === from || candidate.side !== box.side) continue;
+    if (isAncestor(tree, id, from) || isAncestor(tree, from, id)) continue;
     const delta = (along(candidate) - along(box)) * sign;
     if (delta <= 0) continue;
-    const offset = Math.abs(across(candidate) - across(box));
-    if (delta < bestDelta || (delta === bestDelta && offset < bestOffset)) {
+    const key = [
+      depthOf(tree, id) === depth ? 0 : 1,
+      delta,
+      Math.abs(across(candidate) - across(box)),
+    ];
+    if (compareKeys(key, bestKey) < 0) {
       best = id;
-      bestDelta = delta;
-      bestOffset = offset;
+      bestKey = key;
     }
   }
   return best;
+}
+
+function compareKeys(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i]! - b[i]!;
+  return 0;
 }

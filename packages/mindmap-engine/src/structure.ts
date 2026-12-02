@@ -74,19 +74,83 @@ function orderKeyOf(tree: MindMapTree, id: string | undefined): string | null {
   return id === undefined ? null : tree.nodes.get(id)!.orderKey;
 }
 
+/** Keys longer than this make a sibling group rebalance (same limit as the canvas engine; the API allows 128). */
+export const MAX_ORDER_KEY_LENGTH = 32;
+
+interface KeyAssignment {
+  /** Keys for the requested topics (all siblings after a rebalance). */
+  readonly keys: ReadonlyMap<string, string>;
+  /** Existing siblings that had to be re-keyed because their neighbours were tied or the keys grew too long. */
+  readonly rekeyed: readonly TreeEditMove[];
+}
+
+/**
+ * Keys for `fresh` topics (a contiguous run, new or moved) inside the sibling order `finalIds`. Normally only the
+ * fresh topics get keys, between their neighbours. When the neighbours are tied (concurrent edits) or the keys would
+ * get too long, the whole group is re-keyed and the changed existing siblings are returned in `rekeyed`.
+ */
+function assignKeys(
+  tree: MindMapTree,
+  finalIds: readonly string[],
+  fresh: readonly string[],
+): KeyAssignment {
+  const isFresh = new Set(fresh);
+  const first = finalIds.findIndex((id) => isFresh.has(id));
+  const last = first + fresh.length - 1;
+  const keys = ((): string[] | null => {
+    try {
+      const between = keysBetween(
+        orderKeyOf(tree, finalIds[first - 1]),
+        orderKeyOf(tree, finalIds[last + 1]),
+        fresh.length,
+      );
+      return between.some((key) => key.length > MAX_ORDER_KEY_LENGTH) ? null : between;
+    } catch {
+      return null; // tied or inverted neighbour keys
+    }
+  })();
+  if (keys) {
+    return {
+      keys: new Map(finalIds.slice(first, last + 1).map((id, i) => [id, keys[i]!])),
+      rekeyed: [],
+    };
+  }
+  const all = keysBetween(null, null, finalIds.length);
+  const assigned = new Map(finalIds.map((id, i) => [id, all[i]!]));
+  const rekeyed: TreeEditMove[] = [];
+  for (const id of finalIds) {
+    const node = tree.nodes.get(id);
+    if (!node || isFresh.has(id)) continue;
+    rekeyed.push({ id, parentId: node.parentId!, orderKey: assigned.get(id)!, side: node.side });
+  }
+  return { keys: assigned, rekeyed };
+}
+
+/** `ids` placed in `list` right after `afterId` (`null` puts them first). */
+function insertAfter(
+  list: readonly string[],
+  afterId: string | null,
+  ids: readonly string[],
+): string[] {
+  const index = afterId === null ? 0 : list.indexOf(afterId) + 1;
+  return [...list.slice(0, index), ...ids, ...list.slice(index)];
+}
+
 export function addChild(tree: MindMapTree, id: string, newId: () => string): TreeEdit {
   const siblings = childrenOf(tree, id);
   const topicId = newId();
+  const { keys, rekeyed } = assignKeys(tree, [...siblings, topicId], [topicId]);
   return {
     add: [
       {
         id: topicId,
         parentId: id,
-        orderKey: keyBetween(orderKeyOf(tree, siblings[siblings.length - 1]), null),
+        orderKey: keys.get(topicId)!,
         side: sideFor(tree, id),
         title: '',
       },
     ],
+    ...(rekeyed.length > 0 && { move: rekeyed }),
     select: topicId,
     edit: true,
   };
@@ -94,7 +158,7 @@ export function addChild(tree: MindMapTree, id: string, newId: () => string): Tr
 
 /**
  * Adds a sibling next to `id`. On the root it adds a child instead. A new root child joins the side of the topic it
- * is placed next to, so it appears beside it.
+ * is placed next to (not the lighter side), so it appears right beside the topic Enter was pressed on.
  */
 export function addSibling(
   tree: MindMapTree,
@@ -106,14 +170,20 @@ export function addSibling(
   if (parentId === null) return addChild(tree, id, newId);
   const node = tree.nodes.get(id)!;
   const siblings = childrenOf(tree, parentId);
-  const index = siblings.indexOf(id);
-  const orderKey =
-    where === 'after'
-      ? keyBetween(node.orderKey, orderKeyOf(tree, siblings[index + 1]))
-      : keyBetween(orderKeyOf(tree, siblings[index - 1]), node.orderKey);
   const topicId = newId();
+  const afterId = where === 'after' ? id : (siblings[siblings.indexOf(id) - 1] ?? null);
+  const { keys, rekeyed } = assignKeys(tree, insertAfter(siblings, afterId, [topicId]), [topicId]);
   return {
-    add: [{ id: topicId, parentId, orderKey, side: sideFor(tree, parentId, node.side), title: '' }],
+    add: [
+      {
+        id: topicId,
+        parentId,
+        orderKey: keys.get(topicId)!,
+        side: sideFor(tree, parentId, node.side),
+        title: '',
+      },
+    ],
+    ...(rekeyed.length > 0 && { move: rekeyed }),
     select: topicId,
     edit: true,
   };
@@ -168,14 +238,11 @@ export function moveAmongSiblings(
   const group = siblingGroup(tree, id, parentId, layout);
   const target = group[group.indexOf(id) + dir];
   if (target === undefined) return noop(id);
-  const siblings = childrenOf(tree, parentId);
-  const targetIndex = siblings.indexOf(target);
-  const orderKey =
-    dir === -1
-      ? keyBetween(orderKeyOf(tree, siblings[targetIndex - 1]), orderKeyOf(tree, target))
-      : keyBetween(orderKeyOf(tree, target), orderKeyOf(tree, siblings[targetIndex + 1]));
+  const others = childrenOf(tree, parentId).filter((sibling) => sibling !== id);
+  const afterId = dir === -1 ? (others[others.indexOf(target) - 1] ?? null) : target;
+  const { keys, rekeyed } = assignKeys(tree, insertAfter(others, afterId, [id]), [id]);
   return {
-    move: [{ id, parentId, orderKey, side: tree.nodes.get(id)!.side }],
+    move: [{ id, parentId, orderKey: keys.get(id)!, side: tree.nodes.get(id)!.side }, ...rekeyed],
     select: id,
     edit: false,
   };
@@ -188,16 +255,9 @@ export function indent(tree: MindMapTree, id: string, layout?: MindMapLayoutKind
   const group = siblingGroup(tree, id, parentId, layout);
   const previous = group[group.indexOf(id) - 1];
   if (previous === undefined) return noop(id);
-  const children = childrenOf(tree, previous);
+  const { keys, rekeyed } = assignKeys(tree, [...childrenOf(tree, previous), id], [id]);
   return {
-    move: [
-      {
-        id,
-        parentId: previous,
-        orderKey: keyBetween(orderKeyOf(tree, children[children.length - 1]), null),
-        side: null,
-      },
-    ],
+    move: [{ id, parentId: previous, orderKey: keys.get(id)!, side: null }, ...rekeyed],
     select: id,
     edit: false,
   };
@@ -209,18 +269,20 @@ export function outdent(tree: MindMapTree, id: string): TreeEdit {
   if (parentId === null || parentId === tree.rootId) return noop(id);
   const parent = tree.nodes.get(parentId)!;
   const grandParentId = parent.parentId!;
-  const uncles = childrenOf(tree, grandParentId);
+  const { keys, rekeyed } = assignKeys(
+    tree,
+    insertAfter(childrenOf(tree, grandParentId), parentId, [id]),
+    [id],
+  );
   return {
     move: [
       {
         id,
         parentId: grandParentId,
-        orderKey: keyBetween(
-          parent.orderKey,
-          orderKeyOf(tree, uncles[uncles.indexOf(parentId) + 1]),
-        ),
+        orderKey: keys.get(id)!,
         side: grandParentId === tree.rootId ? parent.side : null,
       },
+      ...rekeyed,
     ],
     select: id,
     edit: false,
@@ -235,35 +297,49 @@ export function moveTo(tree: MindMapTree, id: string, target: MoveTarget): TreeE
 
   const siblings = childrenOf(tree, target.parentId).filter((sibling) => sibling !== id);
   const index = Math.max(0, Math.min(target.index, siblings.length));
-  const orderKey = keyBetween(
-    orderKeyOf(tree, siblings[index - 1]),
-    orderKeyOf(tree, siblings[index]),
+  const { keys, rekeyed } = assignKeys(
+    tree,
+    insertAfter(siblings, siblings[index - 1] ?? null, [id]),
+    [id],
   );
   const current = node.parentId === tree.rootId ? node.side : null;
   const side = sideFor(tree, target.parentId, target.side ?? current ?? lighterSide(tree, id));
-  return { move: [{ id, parentId: target.parentId, orderKey, side }], select: id, edit: false };
+  return {
+    move: [{ id, parentId: target.parentId, orderKey: keys.get(id)!, side }, ...rekeyed],
+    select: id,
+    edit: false,
+  };
 }
 
-/** Selection after removing `removed`: next surviving sibling, else previous, else the parent. */
+/**
+ * Selection after removing `removed`: next surviving sibling, else previous, else the parent. Root children prefer
+ * a neighbour on their own side (as in `MAP`).
+ */
 function selectionAfterRemoval(
   tree: MindMapTree,
   id: string,
   removed: ReadonlySet<string>,
+  layout?: MindMapLayoutKind,
 ): string {
   const parentId = parentOf(tree, id)!;
-  const siblings = childrenOf(tree, parentId);
-  const index = siblings.indexOf(id);
-  const next = siblings.slice(index + 1).find((sibling) => !removed.has(sibling));
-  if (next !== undefined) return next;
-  const previous = siblings
-    .slice(0, index)
-    .reverse()
-    .find((sibling) => !removed.has(sibling));
-  return previous ?? parentId;
+  const survives = (sibling: string) => !removed.has(sibling);
+  const pick = (list: readonly string[]) => {
+    const index = list.indexOf(id);
+    return (
+      list.slice(index + 1).find(survives) ?? list.slice(0, index).reverse().find(survives) ?? null
+    );
+  };
+  return (
+    pick(siblingGroup(tree, id, parentId, layout)) ?? pick(childrenOf(tree, parentId)) ?? parentId
+  );
 }
 
 /** Removes topics with their subtrees. Only the topmost ids are listed; the root is never removed. */
-export function removeTopics(tree: MindMapTree, ids: readonly string[]): TreeEdit {
+export function removeTopics(
+  tree: MindMapTree,
+  ids: readonly string[],
+  layout?: MindMapLayoutKind,
+): TreeEdit {
   const wanted = new Set(ids.filter((id) => id !== tree.rootId && tree.nodes.has(id)));
   const topmost = [...wanted].filter((id) => {
     for (let current = parentOf(tree, id); current !== null; current = parentOf(tree, current)) {
@@ -274,29 +350,33 @@ export function removeTopics(tree: MindMapTree, ids: readonly string[]): TreeEdi
   if (topmost.length === 0) return noop(ids[0] ?? tree.rootId);
   return {
     remove: topmost,
-    select: selectionAfterRemoval(tree, topmost[0]!, new Set(topmost)),
+    select: selectionAfterRemoval(tree, topmost[0]!, new Set(topmost), layout),
     edit: false,
   };
 }
 
 /** Removes `id` only: its children take its place at the parent, in order. No-op on the root. */
-export function removeTopicKeepChildren(tree: MindMapTree, id: string): TreeEdit {
+export function removeTopicKeepChildren(
+  tree: MindMapTree,
+  id: string,
+  layout?: MindMapLayoutKind,
+): TreeEdit {
   const node = tree.nodes.get(id);
   if (!node || id === tree.rootId || node.parentId === null) return noop(id);
   const children = childrenOf(tree, id);
-  if (children.length === 0) return removeTopics(tree, [id]);
+  if (children.length === 0) return removeTopics(tree, [id], layout);
 
-  const siblings = childrenOf(tree, node.parentId);
-  const index = siblings.indexOf(id);
-  const keys = keysBetween(
-    orderKeyOf(tree, siblings[index - 1]),
-    orderKeyOf(tree, siblings[index + 1]),
-    children.length,
-  );
-  const side = node.parentId === tree.rootId ? (node.side ?? 'RIGHT') : null;
   const parentId = node.parentId;
+  const siblings = childrenOf(tree, parentId);
+  const others = siblings.filter((sibling) => sibling !== id);
+  const afterId = siblings[siblings.indexOf(id) - 1] ?? null;
+  const { keys, rekeyed } = assignKeys(tree, insertAfter(others, afterId, children), children);
+  const side = parentId === tree.rootId ? (node.side ?? 'RIGHT') : null;
   return {
-    move: children.map((child, i) => ({ id: child, parentId, orderKey: keys[i]!, side })),
+    move: [
+      ...children.map((child) => ({ id: child, parentId, orderKey: keys.get(child)!, side })),
+      ...rekeyed,
+    ],
     remove: [id],
     select: children[0]!,
     edit: false,

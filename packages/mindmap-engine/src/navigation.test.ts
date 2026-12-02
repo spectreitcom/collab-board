@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { layoutMindMap } from './layout/index.js';
 import { navigate } from './navigation.js';
 import { buildTree } from './tree.js';
-import type { MindMapLayoutKind, TopicNode, TopicSide } from './types.js';
+import type { MindMapLayoutKind, MindMapTree, TopicNode, TopicSide } from './types.js';
 
 function node(
   id: string,
@@ -96,5 +96,44 @@ describe('navigate', () => {
 
   it('stays put for unknown topics', () => {
     expect(go('MAP', 'ghost', 'right')).toBe('ghost');
+  });
+});
+
+describe('navigate across levels', () => {
+  // root → A(A1), B, C: nothing of A1's level lies below it, so the nearest other topic wins
+  const sparse = buildTree(
+    [
+      node('root', null, 'a0'),
+      node('A', 'root', 'a0', 'RIGHT'),
+      node('B', 'root', 'a1', 'RIGHT'),
+      node('C', 'root', 'a2', 'RIGHT'),
+      node('A1', 'A', 'a0'),
+    ],
+    'root',
+  );
+  // root → A, B(B1): A is on a different level than B1
+  const deep = buildTree(
+    [
+      node('root', null, 'a0'),
+      node('A', 'root', 'a0', 'RIGHT'),
+      node('B', 'root', 'a1', 'RIGHT'),
+      node('B1', 'B', 'a0'),
+    ],
+    'root',
+  );
+  type Key = 'up' | 'down' | 'left' | 'right';
+  const rows: Array<[MindMapLayoutKind, MindMapTree, string, Key, string]> = [
+    ['LOGIC_RIGHT', sparse, 'A1', 'down', 'B'],
+    ['LOGIC_RIGHT', sparse, 'A1', 'up', 'A1'],
+    ['LOGIC_RIGHT', deep, 'B1', 'up', 'A'],
+    ['MAP', sparse, 'A1', 'down', 'B'],
+    ['MAP', deep, 'B1', 'up', 'A'],
+    ['ORG_DOWN', sparse, 'A1', 'right', 'B'],
+    ['ORG_DOWN', sparse, 'A1', 'left', 'A1'],
+    ['ORG_DOWN', deep, 'B1', 'left', 'A'],
+  ];
+
+  it.each(rows)('%s: %#: %s %s -> %s', (kind, tree, from, dir, to) => {
+    expect(navigate(tree, layoutMindMap(tree, kind), from, dir)).toBe(to);
   });
 });

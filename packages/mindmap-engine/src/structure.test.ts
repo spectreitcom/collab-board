@@ -10,6 +10,7 @@ import {
   outdent,
   removeTopicKeepChildren,
   removeTopics,
+  type TreeEdit,
 } from './structure.js';
 import { buildTree } from './tree.js';
 import type { MindMapTree, TopicNode, TopicSide } from './types.js';
@@ -282,5 +283,100 @@ describe('removeTopicKeepChildren', () => {
 
   it('does nothing on the root', () => {
     expect(removeTopicKeepChildren(fixture(), 'root')).toEqual({ select: 'root', edit: false });
+  });
+});
+
+describe('tied and long order keys', () => {
+  /** root → A(A1, A2, A3) with A1 and A2 tied on 'a0'. */
+  function tiedTree(extra: TopicNode[] = []): MindMapTree {
+    return buildTree(
+      [
+        node('root', null, 'a0'),
+        node('A', 'root', 'a0', 'RIGHT'),
+        node('A1', 'A', 'a0'),
+        node('A2', 'A', 'a0'),
+        node('A3', 'A', 'a1'),
+        ...extra,
+      ],
+      'root',
+    );
+  }
+
+  /** Applies an edit's keys to `parent`'s children and returns their order; keys must be unique. */
+  function orderAfter(tree: MindMapTree, edit: TreeEdit, parent: string): string[] {
+    const keys = new Map<string, string>();
+    for (const id of tree.children.get(parent)!) keys.set(id, tree.nodes.get(id)!.orderKey);
+    for (const m of edit.move ?? []) if (m.parentId === parent) keys.set(m.id, m.orderKey);
+    for (const a of edit.add ?? []) if (a.parentId === parent) keys.set(a.id, a.orderKey);
+    for (const id of edit.remove ?? []) keys.delete(id);
+    expect(new Set(keys.values()).size).toBe(keys.size);
+    return [...keys].sort((x, y) => (x[1] < y[1] ? -1 : 1)).map(([id]) => id);
+  }
+
+  it('addSibling between tied topics re-keys the group', () => {
+    const tree = tiedTree();
+    const edit = addSibling(tree, 'A1', ids('n'), 'after');
+    expect(orderAfter(tree, edit, 'A')).toEqual(['A1', 'n', 'A2', 'A3']);
+    expect(edit.move!.map((m) => m.id).sort()).toEqual(['A1', 'A2', 'A3']);
+    expect(edit.move!.every((m) => m.parentId === 'A')).toBe(true);
+  });
+
+  it('moveAmongSiblings next to tied topics does not throw', () => {
+    const tree = tiedTree();
+    expect(orderAfter(tree, moveAmongSiblings(tree, 'A3', -1), 'A')).toEqual(['A1', 'A3', 'A2']);
+    expect(orderAfter(tree, moveAmongSiblings(tree, 'A1', 1), 'A')).toEqual(['A2', 'A1', 'A3']);
+  });
+
+  it('moveTo between tied topics re-keys the target group', () => {
+    const tree = tiedTree([node('B', 'root', 'a1', 'LEFT')]);
+    const edit = moveTo(tree, 'B', { parentId: 'A', index: 1 })!;
+    expect(orderAfter(tree, edit, 'A')).toEqual(['A1', 'B', 'A2', 'A3']);
+  });
+
+  it('removeTopicKeepChildren between tied neighbours re-keys the group', () => {
+    const tree = buildTree(
+      [
+        node('root', null, 'a0'),
+        node('A', 'root', 'a0', 'RIGHT'),
+        node('P', 'A', 'a0'),
+        node('Q', 'A', 'a0'),
+        node('P1', 'P', 'a0'),
+        node('P2', 'P', 'a1'),
+      ],
+      'root',
+    );
+    expect(orderAfter(tree, removeTopicKeepChildren(tree, 'P'), 'A')).toEqual(['P1', 'P2', 'Q']);
+  });
+
+  it('rebalances when the new key would be too long', () => {
+    const long = 'a' + 'V'.repeat(40) + '0';
+    const tree = buildTree(
+      [
+        node('root', null, 'a0'),
+        node('A', 'root', 'a0', 'RIGHT'),
+        node('A1', 'A', long),
+        node('A2', 'A', long + 'V'),
+      ],
+      'root',
+    );
+    const edit = addSibling(tree, 'A1', ids('n'), 'after');
+    expect(orderAfter(tree, edit, 'A')).toEqual(['A1', 'n', 'A2']);
+    for (const m of edit.move ?? []) expect(m.orderKey.length).toBeLessThanOrEqual(32);
+    expect(edit.add![0]!.orderKey.length).toBeLessThanOrEqual(32);
+  });
+
+  it('removeTopics selects a neighbour on the same side of the root', () => {
+    const tree = buildTree(
+      [
+        node('root', null, 'a0'),
+        node('R1', 'root', 'a0', 'RIGHT'),
+        node('L1', 'root', 'a1', 'LEFT'),
+        node('R2', 'root', 'a2', 'RIGHT'),
+      ],
+      'root',
+    );
+    expect(removeTopics(tree, ['R1']).select).toBe('R2');
+    expect(removeTopics(tree, ['R2']).select).toBe('R1');
+    expect(removeTopics(tree, ['L1']).select).toBe('R2');
   });
 });
