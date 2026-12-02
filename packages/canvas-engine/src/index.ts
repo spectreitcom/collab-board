@@ -79,3 +79,23 @@ export {
   type Placed,
 } from './align.js';
 export { snapRectToGrid, snapToElements, type SnapGuide, type SnapResult } from './snapping.js';
+export {
+  LABEL_END_DISTANCE,
+  LABEL_SIDE_OFFSET,
+  flattenRoute,
+  labelPosition,
+  nearestLabelSlot,
+  outwardDirection,
+  pointAtDistance,
+  polylineLength,
+  trimPolyline,
+  type LabelSlot,
+} from './connector-path.js';
+export {
+  arrowheadGeometry,
+  arrowheadSize,
+  type ArrowheadGeometry,
+  type ArrowheadKind,
+  type HeadFill,
+  type HeadPrimitive,
+} from './arrowheads.js';
