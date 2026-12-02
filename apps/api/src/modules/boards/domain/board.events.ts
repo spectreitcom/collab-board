@@ -1,6 +1,6 @@
 import type { DomainEvent, UserId } from '../../../shared/domain';
 import type { BoardId } from './board-ids';
-import type { BoardVisibility } from './board';
+import type { BoardKind, BoardVisibility } from './board';
 
 abstract class BoardEvent implements DomainEvent {
   abstract readonly eventName: string;
@@ -18,6 +18,15 @@ abstract class BoardEvent implements DomainEvent {
 
 export class BoardCreated extends BoardEvent {
   readonly eventName = 'boards.board-created';
+  constructor(
+    boardId: BoardId,
+    workspaceId: string,
+    actorId: UserId,
+    occurredAt: Date,
+    readonly kind: BoardKind,
+  ) {
+    super(boardId, workspaceId, actorId, occurredAt);
+  }
 }
 export class BoardRenamed extends BoardEvent {
   readonly eventName = 'boards.board-renamed';
@@ -42,6 +51,7 @@ export class BoardDuplicated extends BoardEvent {
     actorId: UserId,
     occurredAt: Date,
     readonly sourceBoardId: BoardId,
+    readonly kind: BoardKind,
   ) {
     super(boardId, workspaceId, actorId, occurredAt);
   }

@@ -26,6 +26,7 @@ import {
   type BoardFavorites,
   type BoardInvitation,
   type BoardInvitationRepository,
+  type BoardKind,
   type BoardRepository,
   type BoardVisibility,
   SHARE_LINK_REPOSITORY,
@@ -87,6 +88,7 @@ export class CreateBoardCommand {
     readonly name: string,
     readonly description: string | undefined,
     readonly visibility: BoardVisibility,
+    readonly kind: BoardKind = 'WHITEBOARD',
   ) {}
 }
 
@@ -116,6 +118,7 @@ export class CreateBoardHandler implements ICommandHandler<CreateBoardCommand, B
           ? BoardDescription.create(command.description)
           : undefined,
       visibility: command.visibility,
+      kind: command.kind,
       now: this.clock.now(),
     });
     await this.uow.commit(board);

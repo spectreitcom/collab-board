@@ -18,6 +18,7 @@ import {
   OwnerPermissionImmutableException,
   BoardVersionConflictException,
   LinkSharingDisabledException,
+  type BoardKind,
   type BoardStatus,
   type BoardVisibility,
 } from './index';
@@ -26,13 +27,14 @@ const now = new Date('2026-12-01T10:00:00Z');
 const owner = UserId.generate();
 const other = UserId.generate();
 
-function board(visibility: BoardVisibility = 'WORKSPACE') {
+function board(visibility: BoardVisibility = 'WORKSPACE', kind: BoardKind = 'WHITEBOARD') {
   const b = Board.create({
     id: BoardId.generate(),
     workspaceId: 'ws',
     ownerId: owner,
     name: BoardName.create('Roadmap'),
     visibility,
+    kind,
     now,
   });
   b.pullDomainEvents();
@@ -269,5 +271,19 @@ describe('Board permissions (spec 12)', () => {
         explicitRole: 'EDITOR',
       }).role,
     ).toBeNull();
+  });
+
+  describe('Board kind', () => {
+    it('is set on creation and kept by duplicate()', () => {
+      const mindMap = board('WORKSPACE', 'MIND_MAP');
+      expect(mindMap.kind).toBe('MIND_MAP');
+      const copy = mindMap.duplicate({
+        newId: BoardId.generate(),
+        ownerId: other,
+        name: BoardName.create('Copy'),
+        now,
+      });
+      expect(copy.kind).toBe('MIND_MAP');
+    });
   });
 });

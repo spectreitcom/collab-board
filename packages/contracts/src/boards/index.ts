@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import { IdSchema } from '../common/ids.js';
-import { BoardRoleSchema, BoardStatusSchema, BoardVisibilitySchema } from '../enums/board.js';
+import {
+  BoardKindSchema,
+  BoardRoleSchema,
+  BoardStatusSchema,
+  BoardVisibilitySchema,
+} from '../enums/board.js';
 
 export const BOARD_NAME_MAX_LENGTH = 120;
 export const BOARD_DESCRIPTION_MAX_LENGTH = 1000;
@@ -20,6 +25,7 @@ export const CreateBoardRequestSchema = z.object({
   name: BoardNameSchema,
   description: BoardDescriptionSchema.optional(),
   visibility: SelectableBoardVisibilitySchema.default('WORKSPACE'),
+  kind: BoardKindSchema.default('WHITEBOARD'),
 });
 export type CreateBoardRequest = z.input<typeof CreateBoardRequestSchema>;
 
@@ -66,6 +72,7 @@ export const BoardSchema = z.object({
   ownerId: IdSchema,
   name: z.string(),
   description: z.string(),
+  kind: BoardKindSchema,
   thumbnailUrl: z.string().nullable(),
   visibility: BoardVisibilitySchema,
   status: BoardStatusSchema,

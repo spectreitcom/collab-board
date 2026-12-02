@@ -319,6 +319,22 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     expect(after.elements).toEqual([]);
   });
 
+  it('rejects canvas access to a mind map board with 409 WRONG_BOARD_KIND', async () => {
+    const { owner, outsider, board } = await setup();
+    const map = bodyOf<Board>(
+      await owner
+        .post(`/workspaces/${board.workspaceId}/boards`, { name: 'Map', kind: 'MIND_MAP' })
+        .expect(201),
+    );
+    const read = await owner.get(`/boards/${map.id}/canvas`).expect(409);
+    expect(errorOf(read).reason).toBe('WRONG_BOARD_KIND');
+    expect(errorOf(read).code).toBe('CONFLICT');
+    const write = await submit(owner, batch(map.id, [create(note())])).expect(409);
+    expect(errorOf(write).reason).toBe('WRONG_BOARD_KIND');
+    // No existence leak: someone who cannot view the board still sees 404.
+    await outsider.get(`/boards/${map.id}/canvas`).expect(404);
+  });
+
   it('enforces permissions: viewers and archived boards are read-only', async () => {
     const { owner, member, outsider, board } = await setup();
     const res = await submit(member, batch(board.id, [create(note())])).expect(403);

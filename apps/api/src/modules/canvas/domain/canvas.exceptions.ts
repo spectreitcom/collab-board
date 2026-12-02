@@ -9,6 +9,15 @@ export class CanvasBoardNotFoundException extends DomainException {
   }
 }
 
+/** The board is not a whiteboard (e.g. a mind map), so it has no canvas. */
+export class CanvasWrongBoardKindException extends DomainException {
+  readonly reason = 'WRONG_BOARD_KIND';
+  readonly category = 'CONFLICT' as const;
+  constructor() {
+    super('This board is not a whiteboard');
+  }
+}
+
 export class CanvasEditDeniedException extends DomainException {
   readonly reason = 'BOARD_PERMISSION_DENIED';
   readonly category = 'FORBIDDEN' as const;

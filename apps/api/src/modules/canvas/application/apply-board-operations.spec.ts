@@ -104,7 +104,14 @@ function setup(canEdit = true) {
     access: (boardId): Promise<BoardAccessSummary | null> =>
       Promise.resolve(
         boardId === BOARD
-          ? { boardId, workspaceId: 'ws', canView: true, canEdit, canComment: canEdit }
+          ? {
+              boardId,
+              workspaceId: 'ws',
+              kind: 'WHITEBOARD',
+              canView: true,
+              canEdit,
+              canComment: canEdit,
+            }
           : null,
       ),
     describe: () => Promise.resolve(null),

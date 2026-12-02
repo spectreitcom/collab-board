@@ -34,6 +34,7 @@ import { BoardDescription, type BoardName } from './board-name';
  * WORKSPACE, and active share links can be redeemed (ADR-018).
  */
 export type BoardVisibility = 'PRIVATE' | 'WORKSPACE' | 'SHARED_LINK';
+export type BoardKind = 'WHITEBOARD' | 'MIND_MAP';
 export type BoardStatus = 'ACTIVE' | 'ARCHIVED' | 'DELETED';
 
 export interface BoardProps {
@@ -44,6 +45,7 @@ export interface BoardProps {
   description: BoardDescription;
   thumbnailUrl: string | null;
   visibility: BoardVisibility;
+  kind: BoardKind;
   status: BoardStatus;
   /** Metadata version (optimistic concurrency); independent of the canvas revision. */
   version: number;
@@ -90,6 +92,7 @@ export class Board extends AggregateRoot<BoardId> {
     name: BoardName;
     description?: BoardDescription;
     visibility: BoardVisibility;
+    kind: BoardKind;
     now: Date;
   }): Board {
     const board = new Board({
@@ -100,6 +103,7 @@ export class Board extends AggregateRoot<BoardId> {
       description: input.description ?? BoardDescription.empty(),
       thumbnailUrl: null,
       visibility: input.visibility,
+      kind: input.kind,
       status: 'ACTIVE',
       version: 1,
       createdAt: input.now,
@@ -107,7 +111,9 @@ export class Board extends AggregateRoot<BoardId> {
       archivedAt: null,
       deletedAt: null,
     });
-    board.raise(new BoardCreated(input.id, input.workspaceId, input.ownerId, input.now));
+    board.raise(
+      new BoardCreated(input.id, input.workspaceId, input.ownerId, input.now, input.kind),
+    );
     return board;
   }
 
@@ -123,6 +129,9 @@ export class Board extends AggregateRoot<BoardId> {
   }
   get visibility(): BoardVisibility {
     return this.props.visibility;
+  }
+  get kind(): BoardKind {
+    return this.props.kind;
   }
   get status(): BoardStatus {
     return this.props.status;
@@ -309,7 +318,14 @@ export class Board extends AggregateRoot<BoardId> {
       deletedAt: null,
     });
     copy.raise(
-      new BoardDuplicated(input.newId, this.workspaceId, input.ownerId, input.now, this.id),
+      new BoardDuplicated(
+        input.newId,
+        this.workspaceId,
+        input.ownerId,
+        input.now,
+        this.id,
+        this.props.kind,
+      ),
     );
     return copy;
   }

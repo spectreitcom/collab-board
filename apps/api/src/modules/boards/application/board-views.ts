@@ -82,6 +82,7 @@ function toView(
     description: record.description,
     thumbnailUrl: record.thumbnailUrl,
     visibility: record.visibility,
+    kind: record.kind,
     status: record.status,
     version: record.version,
     role,

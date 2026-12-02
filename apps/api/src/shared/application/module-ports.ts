@@ -43,6 +43,7 @@ export interface SecureTokens {
 export interface BoardAccessSummary {
   boardId: string;
   workspaceId: string;
+  kind: 'WHITEBOARD' | 'MIND_MAP';
   canView: boolean;
   canEdit: boolean;
   canComment: boolean;

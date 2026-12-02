@@ -290,6 +290,26 @@ describe('Workspaces and boards (HTTP + PostgreSQL + Redis + outbox)', () => {
       expect(canvas.body).toMatchObject({ revision: '0', elements: [] });
     });
 
+    it('creates mind map boards, lists their kind and keeps it on duplicate', async () => {
+      const { owner, workspace } = await team();
+      const map = await createBoard(owner, workspace.id, { name: 'Ideas', kind: 'MIND_MAP' });
+      expect(map.kind).toBe('MIND_MAP');
+      const plain = await createBoard(owner, workspace.id, { name: 'Plain' });
+      expect(plain.kind).toBe('WHITEBOARD');
+      const list = bodyOf<BoardListResponse>(
+        await owner.get(`/workspaces/${workspace.id}/boards`).expect(200),
+      );
+      expect(Object.fromEntries(list.items.map((b) => [b.name, b.kind]))).toEqual({
+        Ideas: 'MIND_MAP',
+        Plain: 'WHITEBOARD',
+      });
+      const copy = bodyOf<Board>(await owner.post(`/boards/${map.id}/duplicate`).expect(201));
+      expect(copy.kind).toBe('MIND_MAP');
+      await owner
+        .post(`/workspaces/${workspace.id}/boards`, { name: 'Bad', kind: 'SPREADSHEET' })
+        .expect(400);
+    });
+
     it('deletes boards (owner only); deleted boards are gone', async () => {
       const { owner, workspace } = await team();
       const board = await createBoard(owner, workspace.id, { name: 'Temp' });

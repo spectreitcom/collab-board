@@ -5,7 +5,11 @@ import {
   type BoardAccessSummary,
   type BoardDirectory,
 } from '../../../shared/application';
-import { CanvasBoardNotFoundException, CanvasEditDeniedException } from '../domain';
+import {
+  CanvasBoardNotFoundException,
+  CanvasEditDeniedException,
+  CanvasWrongBoardKindException,
+} from '../domain';
 
 /** Canvas authorization follows the board (BoardAccessPolicy via BoardDirectory, spec 12). */
 @Injectable()
@@ -15,6 +19,7 @@ export class CanvasAccess {
   async requireViewable(boardId: string, userId: string): Promise<BoardAccessSummary> {
     const access = await this.boards.access(boardId, userId);
     if (!access?.canView) throw new CanvasBoardNotFoundException();
+    if (access.kind !== 'WHITEBOARD') throw new CanvasWrongBoardKindException();
     return access;
   }
 

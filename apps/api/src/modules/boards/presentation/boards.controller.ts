@@ -80,6 +80,7 @@ export class BoardsController {
         body.name,
         body.description,
         body.visibility ?? 'WORKSPACE',
+        body.kind ?? 'WHITEBOARD',
       ),
     );
   }

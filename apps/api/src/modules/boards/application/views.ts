@@ -1,4 +1,5 @@
 import type {
+  BoardKind,
   BoardPermissions,
   BoardRole,
   BoardStatus,
@@ -15,6 +16,7 @@ export interface BoardView {
   description: string;
   thumbnailUrl: string | null;
   visibility: BoardVisibility;
+  kind: BoardKind;
   status: BoardStatus;
   version: number;
   role: BoardRole;
@@ -34,6 +36,7 @@ export interface BoardRecord {
   description: string;
   thumbnailUrl: string | null;
   visibility: BoardVisibility;
+  kind: BoardKind;
   status: BoardStatus;
   version: number;
   createdAt: Date;

@@ -27,6 +27,7 @@ export class BoardAccessDirectory implements BoardDirectory {
       return {
         boardId: board.id,
         workspaceId: board.workspaceId,
+        kind: board.kind,
         canView: permissions.canView,
         canEdit: permissions.canEdit,
         canComment: permissions.canComment,

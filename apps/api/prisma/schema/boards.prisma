@@ -17,6 +17,13 @@ enum BoardRole {
   @@map("board_role")
 }
 
+enum BoardKind {
+  WHITEBOARD
+  MIND_MAP
+
+  @@map("board_kind")
+}
+
 enum BoardStatus {
   ACTIVE
   ARCHIVED
@@ -34,6 +41,7 @@ model Board {
   description  String          @default("") @db.VarChar(1000)
   thumbnailUrl String?         @map("thumbnail_url") @db.VarChar(2048)
   visibility   BoardVisibility
+  kind         BoardKind       @default(WHITEBOARD)
   status       BoardStatus     @default(ACTIVE)
   /// Metadata version (optimistic concurrency), independent of the canvas revision.
   version      Int             @default(1)

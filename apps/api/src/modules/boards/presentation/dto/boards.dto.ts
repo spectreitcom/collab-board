@@ -16,6 +16,8 @@ import {
 
 const SELECTABLE = ['PRIVATE', 'WORKSPACE', 'SHARED_LINK'] as const;
 
+const KINDS = ['WHITEBOARD', 'MIND_MAP'] as const;
+
 export class CreateBoardDto {
   @ApiProperty({ example: 'Q3 roadmap', maxLength: 120 })
   @IsString()
@@ -32,6 +34,11 @@ export class CreateBoardDto {
   @IsOptional()
   @IsIn(SELECTABLE)
   visibility?: (typeof SELECTABLE)[number];
+
+  @ApiPropertyOptional({ enum: KINDS, default: 'WHITEBOARD' })
+  @IsOptional()
+  @IsIn(KINDS)
+  kind?: (typeof KINDS)[number];
 }
 
 export class UpdateBoardDto {
@@ -102,6 +109,7 @@ export class BoardResponse {
   @ApiProperty() description!: string;
   @ApiProperty({ nullable: true, type: String }) thumbnailUrl!: string | null;
   @ApiProperty({ enum: ['PRIVATE', 'WORKSPACE', 'SHARED_LINK'] }) visibility!: string;
+  @ApiProperty({ enum: KINDS }) kind!: string;
   @ApiProperty({ enum: ['ACTIVE', 'ARCHIVED', 'DELETED'] }) status!: string;
   @ApiProperty() version!: number;
   @ApiProperty({ enum: ['OWNER', 'EDITOR', 'COMMENTER', 'VIEWER'] }) role!: string;
