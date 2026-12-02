@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildTree, childrenOf, depthOf, isAncestor, parentOf, visibleTree } from './tree.js';
+import {
+  branchIndexOf,
+  buildTree,
+  childrenOf,
+  depthOf,
+  isAncestor,
+  parentOf,
+  visibleTree,
+} from './tree.js';
 import type { TopicNode } from './types.js';
 
 function node(id: string, parentId: string | null, orderKey: string): TopicNode {
@@ -68,5 +76,22 @@ describe('visibleTree', () => {
 
   it('ignores collapsed ids that are not in the tree', () => {
     expect(visibleTree(tree, new Set(['nope'])).nodes.size).toBe(tree.nodes.size);
+  });
+});
+
+describe('branchIndexOf', () => {
+  const tree = buildTree(nodes, 'root');
+
+  it('gives every topic of a branch the index of its root child', () => {
+    // Root children in order: c, a, b.
+    expect(branchIndexOf(tree, 'c')).toBe(0);
+    for (const id of ['a', 'a1', 'a1x']) expect(branchIndexOf(tree, id)).toBe(1);
+    expect(branchIndexOf(tree, 'b')).toBe(2);
+  });
+
+  it('is null for the root and topics outside the tree', () => {
+    expect(branchIndexOf(tree, 'root')).toBeNull();
+    expect(branchIndexOf(tree, 'floating')).toBeNull();
+    expect(branchIndexOf(tree, 'orphan')).toBeNull();
   });
 });

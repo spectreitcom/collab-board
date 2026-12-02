@@ -79,3 +79,22 @@ export function visibleTree(tree: MindMapTree, collapsed: ReadonlySet<string>): 
   }
   return { rootId: tree.rootId, nodes, children };
 }
+
+/**
+ * Index of the root child that `id` descends from (the root child itself included), among the root's children in
+ * order — what branch colouring keys on, so a whole branch shares it. `null` for the root and for ids outside the tree
+ * (floating topics). Folding does not change the index; hidden topics are simply absent from a visible tree.
+ */
+export function branchIndexOf(tree: MindMapTree, id: string): number | null {
+  if (id === tree.rootId || !tree.nodes.has(id)) return null;
+  let current = id;
+  for (
+    let parent = parentOf(tree, current);
+    parent !== tree.rootId;
+    parent = parentOf(tree, current)
+  ) {
+    if (parent === null) return null;
+    current = parent;
+  }
+  return childrenOf(tree, tree.rootId).indexOf(current);
+}

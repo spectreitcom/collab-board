@@ -17,10 +17,15 @@ function normalize(text: string): string {
 
 /**
  * Ids of the topics whose title, note or one of whose labels contains `query`, ignoring case and diacritics, in
- * document order: depth-first, children by `(orderKey, id)`. Top-level topics (the root and floating topics, or
- * topics whose parent is not in the list) are walked in `(orderKey, id)` order too. A blank query matches nothing.
+ * document order: depth-first, children by `(orderKey, id)`. The root's tree comes first, then the other top-level
+ * topics (floating topics, topics whose parent is not in the list) in `(orderKey, id)` order. A blank query matches
+ * nothing.
  */
-export function searchTopics(topics: Iterable<SearchableTopic>, query: string): string[] {
+export function searchTopics(
+  topics: Iterable<SearchableTopic>,
+  query: string,
+  rootId: string,
+): string[] {
   const needle = normalize(query.trim());
   if (needle === '') return [];
 
@@ -46,7 +51,9 @@ export function searchTopics(topics: Iterable<SearchableTopic>, query: string): 
   // Every topic has one parent, so the walk from the top-level topics cannot revisit one (topics caught in a parent
   // cycle of a corrupt snapshot are unreachable and skipped).
   const result: string[] = [];
-  const stack = topLevel.sort(compareTopicOrder).reverse();
+  const rootFirst = (a: SearchableTopic, b: SearchableTopic) =>
+    Number(b.id === rootId) - Number(a.id === rootId) || compareTopicOrder(a, b);
+  const stack = topLevel.sort(rootFirst).reverse();
   while (stack.length > 0) {
     const topic = stack.pop()!;
     if (matches(topic)) result.push(topic.id);

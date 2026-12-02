@@ -13,7 +13,15 @@ export type {
 } from './types.js';
 export type { OrderedTopic } from './ordering.js';
 export { compareTopicOrder, keyBetween, keysBetween } from './ordering.js';
-export { buildTree, childrenOf, depthOf, isAncestor, parentOf, visibleTree } from './tree.js';
+export {
+  branchIndexOf,
+  buildTree,
+  childrenOf,
+  depthOf,
+  isAncestor,
+  parentOf,
+  visibleTree,
+} from './tree.js';
 export { DEFAULT_LAYOUT_OPTIONS, layoutMindMap } from './layout/index.js';
 export { connectorPath } from './layout/connectors.js';
 export type { MoveTarget, TreeEdit, TreeEditAdd, TreeEditMove } from './structure.js';
