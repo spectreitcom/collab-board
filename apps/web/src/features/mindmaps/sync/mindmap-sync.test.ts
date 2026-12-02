@@ -24,12 +24,29 @@ import { FakeMindMapServer } from './test-server';
 
 const store = () => useMindMapStore.getState();
 /*
- * Timers are fake: waits on the save debounce, server latency or retry delays advance fake time explicitly, a little
- * past the boundary. `vi.waitFor` is kept only for real asynchronous work (fake IndexedDB, locks): with fake timers it
- * steps time 50 ms per try within a 1 s real-time timeout, which a loaded machine misses.
+ * Timers are fake: waits on the save debounce, server latency, retry delays or the bounded release wait advance fake
+ * time explicitly, a little past the boundary. `vi.waitFor` is not used: with fake timers it steps fake time 50 ms per
+ * try within a 1 s real-time timeout, which a loaded machine misses. Real asynchronous work (fake IndexedDB runs on
+ * `setImmediate`, the fake locks on promises) is awaited with `eventually`, which never moves fake time.
  */
 const PAST_DEBOUNCE = SAVE_DEBOUNCE_MS + 1;
 const LATENCY_MS = 1_000;
+
+/**
+ * Retries `check` after each turn of real asynchronous work (microtasks, then a `setImmediate` macrotask) without
+ * moving fake time; bounded by turns, not by wall-clock time.
+ */
+async function eventually(check: () => unknown, turns = 1_000): Promise<void> {
+  for (let turn = 0; ; turn++) {
+    try {
+      await check();
+      return;
+    } catch (error) {
+      if (turn >= turns) throw error;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+}
 const A = uuid(1);
 const B = uuid(2);
 const A1 = uuid(11);
@@ -119,11 +136,11 @@ afterEach(async () => {
 describe('MindMapSync', () => {
   it('20 rapid addChild/rename edits while one batch is in flight are all committed in order, parents before children', async () => {
     const { sync } = connect();
-    server.latencyMs = 1_000;
+    server.latencyMs = LATENCY_MS;
     let parent = A;
     store().applyEdit(addChild(treeOf(store().topics), parent, newId));
     parent = store().primary!;
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.apply).toHaveBeenCalledTimes(1);
 
     // 19 more edits while the first batch is in flight: nested adds and renames of in-flight topics.
@@ -151,10 +168,10 @@ describe('MindMapSync', () => {
 
   it('keeps a rename made while the add was in flight', async () => {
     connect();
-    server.latencyMs = 1_000;
+    server.latencyMs = LATENCY_MS;
     store().applyEdit(addChild(treeOf(store().topics), B, newId));
     const added = store().primary!;
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     store().rename(added, 'Typed meanwhile');
     await vi.advanceTimersByTimeAsync(1_100);
     // The add committed; the local title is not replaced by the committed (empty) one.
@@ -173,7 +190,7 @@ describe('MindMapSync', () => {
     // Someone else deletes A (and its subtree) before the add arrives.
     server.commitOther([{ type: 'DELETE_TOPIC', topicId: A, expectedVersion: 1, payload: {} }]);
 
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.topics.get(added)?.parentId).toBe(BOARD);
     expect(store().topics[added]?.parentId).toBe(BOARD);
     // The revision gap brought the other user's deletion.
@@ -196,7 +213,7 @@ describe('MindMapSync', () => {
     store().rename(B, 'Mine');
     store().rename(A, 'Also mine');
 
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(conflicts).toEqual([{ message: 'This map was changed by someone else.', lost: 'Mine' }]);
     expect(store().topics[B]).toMatchObject({ title: 'Theirs', version: 2 });
     // The compatible rest of the batch is sent again.
@@ -217,7 +234,7 @@ describe('MindMapSync', () => {
     ]);
     store().rename(A, 'Local');
 
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.changes).toHaveBeenCalledWith(BOARD, '1');
     expect(store().topics[B]).toMatchObject({ title: 'Remote', version: 2 });
     expect(store().topics[A]).toMatchObject({ title: 'Local', version: 2 });
@@ -246,7 +263,7 @@ describe('MindMapSync', () => {
     connect();
     store().applyEdit(removeTopics(treeOf(store().topics), [A]));
 
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.sent).toHaveLength(1);
     expect(server.sent[0]!.operations).toEqual([
       { type: 'DELETE_TOPIC', topicId: A, expectedVersion: 1, payload: {} },
@@ -258,12 +275,12 @@ describe('MindMapSync', () => {
     const { sync } = connect();
     const before = store().topics;
     store().applyEdit(removeTopics(treeOf(before), [A]));
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
 
     store().restoreStates(
       new Map([A2, A1, A].map((id): [string, MindMapTopic] => [id, before[id]!])),
     );
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(
       server.sent[1]!.operations.map((op) => [op.type, 'topicId' in op && op.topicId]),
     ).toEqual([
@@ -278,7 +295,7 @@ describe('MindMapSync', () => {
   it('sends a layout change with the confirmed settings version', async () => {
     connect();
     store().setLayout('ORG_DOWN');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
 
     expect(server.sent[0]!.operations).toEqual([
       { type: 'UPDATE_MAP', expectedVersion: 1, payload: { changes: { layout: 'ORG_DOWN' } } },
@@ -294,7 +311,7 @@ describe('MindMapSync', () => {
     const { sync } = connect();
     store().updateSettings({ theme: 'dark', lineStyle: 'ELBOW' });
     store().updateTopics([A], { markers: ['priority-2'], style: { bold: true } });
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
 
     const operations = server.sent.flatMap((batch) => batch.operations);
     expect(operations).toEqual(
@@ -321,7 +338,7 @@ describe('MindMapSync', () => {
     connect();
     server.rejectAsset = B;
     store().updateTopics([A], { image: { assetId: B, width: 100 } });
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
 
     expect(store().topics[A]?.image).toBeNull();
     expect(conflicts).toEqual([
@@ -349,10 +366,10 @@ describe('MindMapSync', () => {
     connect();
     server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));
     store().rename(A, 'Offline');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(useSyncStore.getState().status).toBe('retrying');
 
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0]! + 1);
     expect(server.sent).toHaveLength(2);
     expect(server.sent[1]!.operationId).toBe(server.sent[0]!.operationId);
     expect(server.topics.get(A)?.title).toBe('Offline');
@@ -375,7 +392,7 @@ describe('MindMapSync', () => {
     });
     store().rename(B, 'Mine');
 
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.sent[0]!.operations[0]).toMatchObject({ type: 'MOVE_TOPIC', topicId: B });
     expect(conflicts).toEqual([{ message: 'This map was changed by someone else.', lost: 'Mine' }]);
     expect(store().topics[B]).toMatchObject({ title: 'Theirs', parentId: BOARD });
@@ -393,7 +410,7 @@ describe('MindMapSync', () => {
     store().rename(second, 'Second');
     store().rename(B, 'Renamed B');
 
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.topics.get(A)?.title).toBe('Renamed A');
     expect(server.topics.get(B)?.title).toBe('Renamed B');
     expect(server.topics.get(first)?.title).toBe('First');
@@ -416,7 +433,7 @@ describe('MindMapSync', () => {
     store().applyEdit(addChild(treeOf(store().topics), A2, newId));
     const added = store().primary!;
 
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.topics.get(B)?.title).toBe('Fine');
     expect(server.topics.get(added)?.parentId).toBe(A2);
     expect(server.topics.get(A)?.title).toBe(A);
@@ -428,15 +445,15 @@ describe('MindMapSync', () => {
 
   it('takes the re-attached parent of a topic renamed while its add was in flight', async () => {
     connect();
-    server.latencyMs = 1_000;
+    server.latencyMs = LATENCY_MS;
     store().applyEdit(addChild(treeOf(store().topics), A1, newId));
     const added = store().primary!;
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     // Someone else deletes A while the add is in flight; the user renames the new topic meanwhile.
     server.commitOther([{ type: 'DELETE_TOPIC', topicId: A, expectedVersion: 1, payload: {} }]);
     store().rename(added, 'Typed');
 
-    await vi.advanceTimersByTimeAsync(1_000);
+    await vi.advanceTimersByTimeAsync(LATENCY_MS + 1);
     expect(store().topics[added]).toMatchObject({ parentId: BOARD, title: 'Typed' });
     await vi.advanceTimersByTimeAsync(3_000);
     expect(server.sent[1]!.operations).toEqual([
@@ -450,9 +467,9 @@ describe('MindMapSync', () => {
     failing.save = () => Promise.reject(new Error('quota'));
     connect(failing);
     store().rename(A, 'One');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     store().rename(A, 'Two');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
 
     expect(persistFailures).toEqual([
       'Offline protection unavailable: changes are saved only while this tab is open.',
@@ -510,7 +527,7 @@ describe('MindMapSync', () => {
       new ApiError(403, 'FORBIDDEN', 'No access', [], undefined, 'BOARD_PERMISSION_DENIED'),
     );
     store().rename(A, 'Gone');
-    await vi.advanceTimersByTimeAsync(500);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
 
     expect(useSyncStore.getState().status).toBe('error');
     expect(store().topics[A]?.title).toBe(A);
@@ -569,7 +586,7 @@ describe('offline queue', () => {
     connections.splice(connections.indexOf(connection), 1);
     connection.disconnect();
     const probe = queue();
-    await vi.waitFor(async () => expect(await probe.adoptable(BOARD, USER)).toHaveLength(1));
+    await eventually(async () => expect(await probe.adoptable(BOARD, USER)).toHaveLength(1));
     probe.close();
     await vi.advanceTimersByTimeAsync(0);
   }
@@ -579,12 +596,12 @@ describe('offline queue', () => {
     server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));
     store().rename(A, 'Sent before closing');
     await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
-    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
-    await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('retrying'));
+    await eventually(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('retrying'));
     // Edited again while the batch waits for its retry.
     store().rename(B, 'Not sent yet');
     await vi.advanceTimersByTimeAsync(PERSIST_DEBOUNCE_MS + 1);
-    await vi.waitFor(async () => {
+    await eventually(async () => {
       const [entry] = await stored();
       expect(entry?.inFlight?.operationId).toBe(server.sent[0]!.operationId);
       expect(entry?.dirty[B]?.title).toBe('Not sent yet');
@@ -597,18 +614,18 @@ describe('offline queue', () => {
     const unsubscribe = useSyncStore.subscribe((state) => messages.push(state.message));
     connect(queue());
     expect(store().topics[A]?.title).toBe(A);
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(messages).toContain('2 unsaved changes from your last session are being saved'),
     );
     unsubscribe();
-    await vi.waitFor(() => expect(server.topics.get(B)?.title).toBe('Not sent yet'));
+    await eventually(() => expect(server.topics.get(B)?.title).toBe('Not sent yet'));
     expect(server.sent[2]!.operationId).toBe(server.sent[0]!.operationId);
     expect(server.topics.get(A)?.title).toBe('Sent before closing');
     expect(store().topics[A]?.title).toBe('Sent before closing');
     expect(store().topics[B]?.title).toBe('Not sent yet');
     // Acknowledged queues are removed.
-    await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('saved'));
-    await vi.waitFor(async () => expect(await stored()).toEqual([]));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+    await eventually(async () => expect(await stored()).toEqual([]));
   });
 
   it('an editor remounted right after opening still adopts the queue of a closed tab', async () => {
@@ -616,7 +633,7 @@ describe('offline queue', () => {
     server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));
     store().rename(A, 'Left offline');
     await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
-    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(server.apply).toHaveBeenCalledTimes(1));
     await vi.advanceTimersByTimeAsync(PERSIST_DEBOUNCE_MS + 1);
     await closeOffline(tab);
 
@@ -625,8 +642,8 @@ describe('offline queue', () => {
     connections.splice(connections.indexOf(first), 1);
     first.disconnect();
     connect(queue());
-    await vi.waitFor(() => expect(server.topics.get(A)?.title).toBe('Left offline'));
-    await vi.waitFor(async () => expect(await stored()).toEqual([]));
+    await eventually(() => expect(server.topics.get(A)?.title).toBe('Left offline'));
+    await eventually(async () => expect(await stored()).toEqual([]));
   });
 
   it('a new editor waits for every earlier editor to release its queues, not only the last one', async () => {
@@ -637,7 +654,7 @@ describe('offline queue', () => {
     server.latencyMs = slowMs;
     store().rename(A, 'Sent while closing');
     await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
-    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(server.apply).toHaveBeenCalledTimes(1));
     connections.splice(connections.indexOf(a), 1);
     a.disconnect(); // waits for its request in flight (≈ 2.9 s more)
     server.latencyMs = 0;
@@ -652,7 +669,7 @@ describe('offline queue', () => {
     expect(adoptable).not.toHaveBeenCalled();
     // The slow request answers after the rest of its latency.
     await vi.advanceTimersByTimeAsync(slowMs - 1_000 + 1);
-    await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(adoptable).toHaveBeenCalledTimes(1));
     expect(slowClose).toHaveBeenCalled();
     expect(slowClose.mock.invocationCallOrder[0]!).toBeLessThan(
       adoptable.mock.invocationCallOrder[0]!,
@@ -664,7 +681,7 @@ describe('offline queue', () => {
     server.latencyMs = 60_000;
     store().rename(A, 'Hanging');
     await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
-    await vi.waitFor(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(server.apply).toHaveBeenCalledTimes(1));
     connections.splice(connections.indexOf(a), 1);
     a.disconnect();
 
@@ -675,7 +692,7 @@ describe('offline queue', () => {
     expect(adoptable).not.toHaveBeenCalled();
     // Past the bounded wait; the rest (fake IndexedDB) is real asynchronous work.
     await vi.advanceTimersByTimeAsync(100 + 1);
-    await vi.waitFor(() => expect(adoptable).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(adoptable).toHaveBeenCalledTimes(1));
     server.latencyMs = 0;
   });
 
@@ -725,14 +742,14 @@ describe('offline queue', () => {
     );
 
     const { sync } = connect(queue());
-    await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('error'));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('error'));
     expect(useSyncStore.getState().message).toBe(
       'Unsaved changes to this map could not be saved because you no longer have access.',
     );
     expect(store().topics[B]?.title).toBe(B);
     expect(sync.unsaved).toBe(false);
     expect(server.apply).toHaveBeenCalledTimes(1);
-    await vi.waitFor(async () => expect(await stored()).toEqual([]));
+    await eventually(async () => expect(await stored()).toEqual([]));
   });
 
   it('TOPIC_EXISTS after adoption recovers the topic', async () => {
@@ -755,8 +772,8 @@ describe('offline queue', () => {
     });
 
     connect(queue());
-    await vi.waitFor(() => expect(server.topics.get(X)?.title).toBe('Mine'));
-    await vi.waitFor(() => expect(useSyncStore.getState().status).toBe('saved'));
+    await eventually(() => expect(server.topics.get(X)?.title).toBe('Mine'));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
     expect(server.topics.get(X)?.deletedAt).toBeNull();
     expect(server.sent.flatMap((b) => b.operations.map((op) => op.type))).toEqual([
       'ADD_TOPIC',

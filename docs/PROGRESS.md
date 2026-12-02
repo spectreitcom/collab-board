@@ -1211,8 +1211,9 @@ pozostałe układy i motywy.
   zwija gałąź poprzedniego trafienia; okno skrótów mówi, że Mod+F szuka na mapie (w polach tekstowych zostaje
   wyszukiwanie przeglądarki). `mindmap-sync.test.ts`: każde czekanie na debounce zapisu, opóźnienie serwera lub
   retry przesuwa fake time jawnie, z zapasem za granicą (`SAVE_DEBOUNCE_MS + 1`, opóźnienie + 1,
-  `RETRY_DELAYS_MS[0] + 1`, `PERSIST_DEBOUNCE_MS + 1`; stałe wyeksportowane z kodu); `vi.waitFor` został tylko dla
-  prawdziwej asynchroniczności (fake IndexedDB, locki). Zweryfikowano: `pnpm format:check`, `pnpm lint`,
+  `RETRY_DELAYS_MS[0] + 1`, `PERSIST_DEBOUNCE_MS + 1`; stałe wyeksportowane z kodu); runda 2: `vi.waitFor` usunięty z pliku —
+  prawdziwą asynchroniczność (fake IndexedDB na `setImmediate`, locki) czeka helper `eventually`, który nie przesuwa
+  fake time i jest ograniczony liczbą tur, nie zegarem; wszystkie `advanceTimersByTimeAsync(500)` → `PAST_DEBOUNCE`. Zweryfikowano: `pnpm format:check`, `pnpm lint`,
   `pnpm typecheck` OK; `pnpm --filter @board/web test` 41 plików / 335 testów; `pnpm test --force` ×3 — wszystko
   zielone (web 335, api 243, mindmap-engine 230, canvas-engine 97, contracts 72, api-client 15, ui 7, utils 6).
 

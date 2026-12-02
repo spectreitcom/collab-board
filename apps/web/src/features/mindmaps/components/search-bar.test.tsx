@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { computeMapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
+import { useSidePanelStore } from '../stores/side-panel-store';
 import { BOARD, fakeCanvasContext, mindMapBoard, profile, snapshot, topic } from '../test-fixtures';
 import { MindMapEditor } from './mindmap-editor';
 
@@ -193,6 +194,42 @@ describe('SearchBar', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(store().searchRevealed.size).toBe(0);
     expect(store().selection).toEqual(['a']);
+  });
+
+  it('stays open on Escape while a title is edited, in the context menu and in a panel popover', () => {
+    renderEditor();
+    openSearch();
+    type('zolw');
+    const searchOpen = () => expect(screen.queryByRole('searchbox')).not.toBeNull();
+
+    // Title editing: Escape cancels the edit only.
+    act(() => store().startEditing('b'));
+    const title = screen.getByRole('textbox', { name: 'Topic title' });
+    act(() => {
+      fireEvent.keyDown(title, { key: 'Escape' });
+    });
+    expect(store().editing).toBeNull();
+    searchOpen();
+
+    // Context menu: Escape closes the menu only.
+    fireEvent.contextMenu(screen.getByTestId('mindmap-canvas'));
+    const menu = screen.getByRole('menu');
+    act(() => {
+      fireEvent.keyDown(menu, { key: 'Escape' });
+    });
+    expect(screen.queryByRole('menu')).toBeNull();
+    searchOpen();
+
+    // Side-panel popover: Escape closes the popover only.
+    act(() => useSidePanelStore.getState().openPopover('labels'));
+    const close = screen.getByRole('dialog', { name: 'Labels' }).querySelector('button')!;
+    close.focus();
+    act(() => {
+      fireEvent.keyDown(close, { key: 'Escape' });
+    });
+    expect(screen.queryByRole('dialog', { name: 'Labels' })).toBeNull();
+    searchOpen();
+    expect(store().searchRevealed.has('a')).toBe(true);
   });
 
   it('closes with the Close button, folding the branch again', () => {
