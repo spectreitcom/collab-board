@@ -247,6 +247,11 @@ export class TopicOperations {
     const { parentId } = topic;
     if (parentId !== null) await this.loader.loadTopics(state, [parentId]);
     if (parentId === null || state.working.get(parentId)?.deletedAt !== null) {
+      // Reported unchanged (no version bump) so a client that restored them optimistically sees them deleted.
+      state.changed.set(topic.id, topic);
+      await this.loader.loadRanges(state, [summaryId]);
+      const summary = state.ranges.get(summaryId);
+      if (summary?.kind === 'SUMMARY') state.changedRanges.set(summary.id, summary);
       reportNormalised(state, summaryId);
       return;
     }

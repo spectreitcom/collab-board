@@ -1031,7 +1031,15 @@ describe('ApplyMindMapOperationsHandler – structure', () => {
     // The summary topic alone: its parent is still deleted, so it stays deleted; the batch commits.
     const alone = await apply(alice, [restore(summaryTopic, 2), rename(BOARD, 1, 'Root')]);
     expect(alone.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: summary }]);
-    expect(alone.topics.map((t) => t.id)).toEqual([BOARD]);
+    // Both come back unchanged and still deleted, so an optimistic client restore is undone.
+    expect(alone.topics.map((t) => t.id).sort()).toEqual([BOARD, summaryTopic].sort());
+    expect(alone.topics.find((t) => t.id === summaryTopic)).toMatchObject({
+      deletedAt: NOW.toISOString(),
+      version: 2,
+    });
+    expect(alone.summaries).toMatchObject([
+      { id: summary, deletedAt: NOW.toISOString(), version: 2 },
+    ]);
     expect(topics.rows.get(summaryTopic)?.deletedAt).toEqual(NOW);
     expect(ranges.rows.get(summary)?.deletedAt).toEqual(NOW);
 
