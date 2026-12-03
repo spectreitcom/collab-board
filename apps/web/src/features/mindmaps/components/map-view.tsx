@@ -53,13 +53,29 @@ function connectorBounds(points: readonly number[]): Rect {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }
 
+const lineWidthOf = (map: MapLayout, connector: BranchConnector): number =>
+  map.styles.get(connector.to)?.lineWidth ?? 1.5;
+
+/** The filled outline of a tapered root → main line (3× to 1× the line width); `null` when the line is stroked. */
+function taperedPoints(map: MapLayout, connector: BranchConnector): number[] | null {
+  if (!map.appearance.taperedBranches || connector.from !== map.visible.rootId) return null;
+  const width = lineWidthOf(map, connector);
+  return taperedOutline(connector, 3 * width, width);
+}
+
+/** World bounds a branch line is culled by: its points, or the tapered outline that reaches beyond them. */
+export function branchLineBounds(map: MapLayout, connector: BranchConnector): Rect {
+  const outline = taperedPoints(map, connector);
+  return connectorBounds(outline && outline.length > 0 ? outline : connector.points);
+}
+
 /** A branch line in the style of the topic it leads into; root → main lines taper when `taperedBranches` is on. */
 export function BranchLine({ map, connector }: { map: MapLayout; connector: BranchConnector }) {
   const style = map.styles.get(connector.to);
   const color = style?.lineColor ?? MAP_COLORS.connector;
-  const width = style?.lineWidth ?? 1.5;
-  if (map.appearance.taperedBranches && connector.from === map.visible.rootId) {
-    const outline = taperedOutline(connector, 3 * width, width);
+  const width = lineWidthOf(map, connector);
+  const outline = taperedPoints(map, connector);
+  if (outline) {
     if (outline.length === 0) return null;
     return <Line points={outline} closed fill={color} />;
   }
@@ -212,7 +228,7 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
     <>
       <Layer listening={false}>
         {map.layout.connectors
-          .filter((connector) => rectsIntersect(connectorBounds(connector.points), view))
+          .filter((connector) => rectsIntersect(branchLineBounds(map, connector), view))
           .map((connector) => (
             <BranchLine key={connector.to} map={map} connector={connector} />
           ))}

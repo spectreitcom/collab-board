@@ -7,7 +7,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { computeMapLayout, DEFAULT_APPEARANCE, type MapLayout } from '../model/use-layout';
 import { BOARD, fakeCanvasContext, topic, uuid } from '../test-fixtures';
 import { useMapViewportStore } from '../stores/map-viewport-store';
-import { BranchLine, MapView } from './map-view';
+import { useMindMapStore } from '../stores/mindmap-store';
+import { BranchLine, branchLineBounds, MapView } from './map-view';
 
 const MAIN = uuid(1);
 const SUB = uuid(2);
@@ -70,6 +71,51 @@ describe('BranchLine', () => {
     expect(root.stroke()).toBe(plain.styles.get(MAIN)!.lineColor);
     expect(root.strokeWidth()).toBe(plain.styles.get(MAIN)!.lineWidth);
   });
+
+  it('culls a tapered line by its outline, which reaches up to 1.5× the line width beyond its points', () => {
+    const bounds = (points: readonly number[]) => {
+      const xs = points.filter((_, i) => i % 2 === 0);
+      const ys = points.filter((_, i) => i % 2 === 1);
+      return {
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      };
+    };
+    const contains = (
+      rect: { x: number; y: number; width: number; height: number },
+      points: readonly number[],
+    ) => {
+      const b = bounds(points);
+      return (
+        rect.x <= b.minX + 1e-9 &&
+        rect.y <= b.minY + 1e-9 &&
+        rect.x + rect.width >= b.maxX - 1e-9 &&
+        rect.y + rect.height >= b.maxY - 1e-9
+      );
+    };
+    const map = mapWith(true, { lineStyle: 'STRAIGHT' });
+    const connector = map.layout.connectors.find((c) => c.to === MAIN)!;
+    const width = map.styles.get(MAIN)!.lineWidth;
+    const rect = branchLineBounds(map, connector);
+    expect(contains(rect, taperedOutline(connector, 3 * width, width))).toBe(true);
+    expect(contains(rect, connector.points)).toBe(true);
+    // A straight root → main line: the outline is 3× the width thick at the root.
+    const points = bounds(connector.points);
+    expect(rect.height).toBeGreaterThan(points.maxY - points.minY + 1.5 * width);
+
+    // Stroked lines keep the bounds of their points.
+    const sub = map.layout.connectors.find((c) => c.to === SUB)!;
+    const subRect = branchLineBounds(map, sub);
+    const subPoints = bounds(sub.points);
+    expect(subRect).toEqual({
+      x: subPoints.minX,
+      y: subPoints.minY,
+      width: subPoints.maxX - subPoints.minX,
+      height: subPoints.maxY - subPoints.minY,
+    });
+  });
 });
 
 describe('MapView background', () => {
@@ -105,4 +151,49 @@ describe('MapView background', () => {
     expect(container.style.backgroundSize).toBe('24px 24px');
     expect(container.style.backgroundPosition).toBe('10px 20px');
   });
+});
+
+describe('MapView title editor', () => {
+  beforeAll(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeCanvasContext);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    useMindMapStore.setState({ topics: {}, editing: null });
+  });
+  afterEach(cleanup);
+
+  it.each(['LEFT', 'RIGHT'] as const)(
+    'covers the whole content width of a %s-aligned topic wider than its title',
+    (textAlign) => {
+      useMapViewportStore.setState({ viewport: { x: 0, y: 0, zoom: 1 } });
+      const topics = {
+        [BOARD]: topic(BOARD, null, 'a0', { title: 'Central' }),
+        [MAIN]: topic(MAIN, BOARD, 'a0', {
+          title: 'Main',
+          side: 'RIGHT',
+          image: { assetId: BOARD, width: 200 },
+          style: { textAlign },
+        }),
+      };
+      const map = computeMapLayout(topics, BOARD, new Set(), DEFAULT_APPEARANCE)!;
+      useMindMapStore.setState({ topics, editing: { id: MAIN } });
+      render(<MapView map={map} />);
+      const box = map.layout.boxes.get(MAIN)!;
+      const image = map.contents.get(MAIN)!.image!;
+      const padding = map.contents.get(MAIN)!.font.size * 0.75;
+      const textarea = screen.getByTestId<HTMLTextAreaElement>('topic-editor');
+      expect(textarea.style.textAlign).toBe(textAlign.toLowerCase());
+      expect(parseFloat(textarea.style.left)).toBeCloseTo(box.x + image.x - Math.round(padding));
+      expect(parseFloat(textarea.style.width)).toBeCloseTo(image.width + 2 * Math.round(padding));
+    },
+  );
 });

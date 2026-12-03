@@ -145,4 +145,37 @@ describe('measureTopic with content', () => {
       expect(box.title.x + box.title.width / 2).toBeCloseTo(box.width / 2);
     }
   });
+
+  describe('text alignment in a box wider than the title', () => {
+    const withImage = idea({ image: { assetId: BOARD, width: 200 } });
+    const size = { width: 400, height: 100 };
+
+    it('LEFT and RIGHT give the title the content width, so it starts / ends at the content edges', () => {
+      const centre = layoutTopic(withImage, sub, size);
+      const image = centre.image!;
+      expect(centre.title.width).toBe(4 * GLYPH);
+      expect(centre.title.x).toBeGreaterThan(image.x);
+
+      for (const textAlign of ['LEFT', 'RIGHT'] as const) {
+        const box = layoutTopic(withImage, subStyle({ textAlign }), size);
+        expect(box.width, textAlign).toBe(centre.width);
+        expect(box.title.x, textAlign).toBe(image.x);
+        expect(box.title.x + box.title.width, textAlign).toBe(image.x + image.width);
+        expect(box.lines).toEqual(centre.lines);
+      }
+    });
+
+    it('LEFT / RIGHT keep markers at the content start and indicators at its end', () => {
+      const box = layoutTopic(
+        idea({ image: { assetId: BOARD, width: 200 }, markers: ['priority-1'], note: 'n' }),
+        subStyle({ textAlign: 'LEFT' }),
+        size,
+      );
+      const image = box.image!;
+      expect(box.markers[0]!.x).toBe(image.x);
+      expect(box.title.x).toBe(image.x + 20);
+      expect(box.indicators[0]!.x + 16).toBe(image.x + image.width);
+      expect(box.title.x + box.title.width + 4).toBe(box.indicators[0]!.x);
+    });
+  });
 });

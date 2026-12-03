@@ -240,7 +240,8 @@ export type TopicContent = Pick<
   MindMapTopic,
   'title' | 'note' | 'markers' | 'labels' | 'hyperlink' | 'image'
 >;
-export type TopicContentStyle = Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic' | 'shape'>;
+export type TopicContentStyle = Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic' | 'shape'> &
+  Partial<Pick<ResolvedStyle, 'textAlign'>>;
 /** Natural size of the topic image, when it is known (loaded). */
 export type ImageSize = { width: number; height: number } | null | undefined;
 
@@ -276,7 +277,9 @@ function layoutLabels(
 
 /**
  * Layout of a topic box with its content, top to bottom: the image (at its stored width), the row of markers, title
- * and note / link indicators, then the label chips — each centred, in the map's font family. The box is enlarged per
+ * and note / link indicators, then the label chips — each centred, in the map's font family. With `LEFT` / `RIGHT`
+ * text alignment the row spans the whole content width instead (markers at its start, indicators at its end, the title
+ * area between them), so the title moves even when the image or the labels are wider than it. The box is enlarged per
  * shape so the content fits inside the outline (`shapeBox`). `TopicNode` draws exactly this layout.
  */
 export function layoutTopic(
@@ -297,6 +300,7 @@ export function layoutTopic(
     style.bold,
     style.italic,
     style.shape,
+    style.textAlign ?? 'CENTER',
     fontFamily,
   ]);
   return cached(contentCache, key, () =>
@@ -361,7 +365,9 @@ function computeTopicLayout(
 
   const imageBox = image ? { x: (width - image.width) / 2, y, ...image } : null;
   if (image) y += image.height + CONTENT_GAP;
-  const rowLeft = (width - rowWidth) / 2;
+  // A centred row is as wide as its content; an aligned one spans the content width (the box size is the same).
+  const aligned = style.textAlign === 'LEFT' || style.textAlign === 'RIGHT';
+  const rowLeft = aligned ? left : (width - rowWidth) / 2;
   const iconY = y + (rowHeight - MARKER_SIZE) / 2;
   const markers = topic.markers.map((id, i) => ({
     id,
@@ -371,7 +377,7 @@ function computeTopicLayout(
   const title = {
     x: rowLeft + markersWidth,
     y: y + (rowHeight - text.height) / 2,
-    width: text.width,
+    width: aligned ? contentWidth - markersWidth - indicatorsWidth : text.width,
     height: text.height,
   };
   const indicators = kinds.map((kind, i) => ({
