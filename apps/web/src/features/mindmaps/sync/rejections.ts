@@ -1,6 +1,8 @@
 import type { MindMapOperation, MindMapTopic } from '@board/contracts';
 import { ApiError } from '@board/api-client';
 
+import type { StructureKind, StructureObject } from '../model/structure';
+
 import type { MindMapSyncApi } from './mindmap-sync';
 
 /*
@@ -88,19 +90,54 @@ export function requestedParent(
   return undefined;
 }
 
-/** The latest server state of a topic from the whole change journal (undefined: unknown or unreachable). */
-export async function findServerState(
+/** An add the server can reject because its id is already used on the map (e.g. saved before, its response lost). */
+export type ExistingAdd = Extract<
+  MindMapOperation,
+  { type: 'ADD_TOPIC' | 'ADD_RELATIONSHIP' | 'ADD_BOUNDARY' | 'ADD_SUMMARY' }
+>;
+
+/** The reason the server gives for an add whose id is already used (boundaries and summaries share ids). */
+const EXISTS_REASONS: Record<ExistingAdd['type'], string> = {
+  ADD_TOPIC: 'TOPIC_EXISTS',
+  ADD_RELATIONSHIP: 'RELATIONSHIP_EXISTS',
+  ADD_BOUNDARY: 'RANGE_EXISTS',
+  ADD_SUMMARY: 'RANGE_EXISTS',
+};
+
+/** Whether `error` rejected `operation` because the object it adds already exists on the server. */
+export function isExistingAdd(
+  operation: MindMapOperation,
+  error: unknown,
+): operation is ExistingAdd {
+  return (
+    error instanceof ApiError &&
+    Object.hasOwn(EXISTS_REASONS, operation.type) &&
+    error.reason === EXISTS_REASONS[operation.type as ExistingAdd['type']]
+  );
+}
+
+/** Objects the change journal reports: topics and structure objects. */
+export type JournalKind = 'topics' | StructureKind;
+export type JournalObject<K extends JournalKind> = K extends StructureKind
+  ? StructureObject<K>
+  : MindMapTopic;
+
+/** The latest server state of an object from the whole change journal (undefined: unknown or unreachable). */
+export async function findServerState<K extends JournalKind>(
   api: MindMapSyncApi,
   boardId: string,
+  kind: K,
   id: string,
-): Promise<MindMapTopic | undefined> {
-  let found: MindMapTopic | undefined;
+): Promise<JournalObject<K> | undefined> {
+  let found: { id: string; version: number } | undefined;
   try {
     for (let after = '0'; ;) {
       const page = await api.changes(boardId, after);
-      for (const committed of page.operations)
-        for (const topic of committed.topics)
-          if (topic.id === id && (!found || topic.version >= found.version)) found = topic;
+      for (const committed of page.operations) {
+        const objects: readonly { id: string; version: number }[] = committed[kind];
+        for (const object of objects)
+          if (object.id === id && (!found || object.version >= found.version)) found = object;
+      }
       const last = page.operations.at(-1)?.revision;
       if (!page.hasMore || !last) break;
       after = last;
@@ -108,5 +145,5 @@ export async function findServerState(
   } catch {
     return undefined;
   }
-  return found;
+  return found as JournalObject<K> | undefined;
 }

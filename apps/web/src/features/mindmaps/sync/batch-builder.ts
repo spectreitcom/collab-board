@@ -18,7 +18,8 @@ import { diffTopic, type TopicDiff } from './topic-diff';
 /*
  * Builds the next operation batch from the local changes (dirty ids) and the confirmed server state, in the order the
  * server needs:
- *   1. topic adds and restores, parent-first;
+ *   1. topic adds and restores, parent-first (a new floating topic: its ADD_TOPIC under the root, then the MOVE_TOPIC
+ *      detaching it);
  *   2. range adds and restores (summaries before boundaries); a range added over a parent whose children move in this
  *      batch waits for the next one (the server normalises it on add, before the moves);
  *   3. relationship adds and restores;
@@ -172,10 +173,23 @@ export function buildBatch(input: BatchBuilderInput): MindMapOperation[] {
     }
     return false;
   };
+  /**
+   * A removed summary topic whose summary is gone on the server too (deleted there, e.g. normalised away by someone
+   * else's move, its state still stashed while the topic is busy): the server deleted the topic with it.
+   */
+  const goneWithSummary = (id: string) => {
+    const summaryId = server.get(id)?.summaryId;
+    return (
+      !!summaryId &&
+      !current[id] &&
+      !server.structure.summaries.get(summaryId) &&
+      !structure.summaries[summaryId]
+    );
+  };
   const deferred = new Set<string>();
   for (const id of [...dirty].sort((a, b) => rank(a) - rank(b))) {
-    // Left dirty: the batch result brings their server state, then nothing is left to send.
-    if (implied(id) || ownedTopics.has(id)) continue;
+    // Left dirty: the batch result (or, when nothing is left to send, `settleLeftovers`) brings their server state.
+    if (implied(id) || ownedTopics.has(id) || goneWithSummary(id)) continue;
     const confirmed = server.get(id);
     const base = confirmed && {
       ...confirmed,
@@ -280,7 +294,10 @@ export function buildBatch(input: BatchBuilderInput): MindMapOperation[] {
     }
   }
 
-  const ordered = [
+  // Whole candidates only: an operation that must follow another in the same batch (`then`) is never cut off.
+  const ordered: Candidate[] = [];
+  let count = 0;
+  for (const candidate of [
     ...groups.topicAdds,
     ...groups.rangeAdds,
     ...groups.relationshipAdds,
@@ -290,7 +307,14 @@ export function buildBatch(input: BatchBuilderInput): MindMapOperation[] {
     ...groups.relationshipDeletes,
     ...groups.rangeDeletes,
     ...groups.topicDeletes,
-  ].slice(0, input.limit);
+  ]) {
+    const size = candidate.diff.then ? 2 : 1;
+    if (count + size > input.limit) break;
+    ordered.push(candidate);
+    count += size;
+  }
   for (const { diff, done } of ordered) if (!diff.partial) done();
-  return ordered.map(({ diff }) => diff.operation);
+  return ordered.flatMap(({ diff }) =>
+    diff.then ? [diff.operation, diff.then] : [diff.operation],
+  );
 }

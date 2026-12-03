@@ -10,6 +10,8 @@ import { contentChanges, sameValue } from '../model/topic-content';
 
 export interface TopicDiff {
   operation: MindMapOperation;
+  /** Sent right after `operation`, in the same batch (detaching a new floating topic). */
+  then?: MindMapOperation;
   /** More changes remain after this operation (they need the version it produces). */
   partial: boolean;
 }
@@ -38,15 +40,32 @@ export function diffTopic(
   }
   if (!base) {
     const { id, orderKey, title } = current!;
-    // A new floating topic is added under the root, then detached (ADD_TOPIC needs a parent).
+    // A new floating topic is added under the root (ADD_TOPIC needs a parent) and detached by a MOVE_TOPIC right
+    // after it in the same batch, so it is never saved as an ordinary root child.
     const floating = current!.parentId === null;
     const parentId = floating ? current!.boardId : current!.parentId;
     const side = floating ? 'RIGHT' : current!.side;
     // ADD_TOPIC carries the title only; other content (set before the add was sent) follows as an update.
     const added = { ...current!, ...emptyTopicContent(), title };
-    return {
+    const add: TopicDiff = {
       operation: { type: 'ADD_TOPIC', topicId: id, payload: { parentId, orderKey, side, title } },
-      partial: floating || Object.keys(contentChanges(added, current!)).length > 0,
+      partial: Object.keys(contentChanges(added, current!)).length > 0,
+    };
+    if (!floating) return add;
+    return {
+      ...add,
+      then: {
+        type: 'MOVE_TOPIC',
+        topicId: id,
+        // The version ADD_TOPIC creates.
+        expectedVersion: 1,
+        payload: {
+          parentId: null,
+          orderKey,
+          side: null,
+          floatingPosition: current!.floatingPosition ?? null,
+        },
+      },
     };
   }
   const topicId = base.id;

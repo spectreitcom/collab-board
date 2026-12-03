@@ -994,6 +994,138 @@ describe('structure', () => {
     expect(sync.unsaved).toBe(false);
   });
 
+  describe('a rejected topic operation takes back the structure the store derived from it', () => {
+    /** The next batch is rejected for one of its operations (not a version conflict). */
+    const rejectNext = () =>
+      server.failures.push(
+        new ApiError(422, 'VALIDATION_FAILED', 'Refused', [], undefined, 'REFUSED_FOR_TEST', {}),
+      );
+
+    it('a boundary shrunk by a rejected move gets its members back', async () => {
+      server = withChildren({ boundaries: [boundary(G, A, [C1, C2], { title: 'Scope' })] });
+      const { sync } = connect();
+      store().applyEdit(moveTo(tree(), C2, { parentId: B, index: 0 })!);
+      expect(store().boundaries[G]?.memberIds).toEqual([C1]);
+      rejectNext();
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+      // Only the move was sent (the server would have shrunk the boundary itself); it was rejected.
+      expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['MOVE_TOPIC']]);
+      expect(store().topics[C2]?.parentId).toBe(A);
+      expect(store().boundaries[G]).toMatchObject({ memberIds: [C1, C2], version: 1 });
+      expect(server.boundaries.get(G)).toMatchObject({ memberIds: [C1, C2], version: 1 });
+      expect(conflicts.map((c) => c.message)).toEqual([REJECTED_MESSAGE]);
+      expect(sync.unsaved).toBe(false);
+    });
+
+    it('a boundary shrunk by a conflicting move gets its members back', async () => {
+      server = withChildren({ boundaries: [boundary(G, A, [C1, C2], { title: 'Scope' })] });
+      const { sync } = connect();
+      // Changed by someone else; this tab has not pulled it yet.
+      server.commitOther([
+        {
+          type: 'UPDATE_TOPIC',
+          topicId: C2,
+          expectedVersion: 1,
+          payload: { changes: { title: 'Theirs' } },
+        },
+      ]);
+      store().applyEdit(moveTo(tree(), C2, { parentId: B, index: 0 })!);
+      expect(store().boundaries[G]?.memberIds).toEqual([C1]);
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+      expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['MOVE_TOPIC']]);
+      expect(store().topics[C2]).toMatchObject({ parentId: A, title: 'Theirs' });
+      expect(store().boundaries[G]).toMatchObject({ memberIds: [C1, C2], version: 1 });
+      expect(conflicts.map((c) => c.message)).toEqual([CONFLICT_MESSAGE]);
+      expect(sync.unsaved).toBe(false);
+    });
+
+    it('a relationship dropped with a topic whose delete was rejected comes back', async () => {
+      server = withChildren({ relationships: [relationship(R, C1, B, { label: 'Link' })] });
+      const { sync } = connect();
+      store().applyEdit(removeTopics(tree(), [C1]));
+      expect(store().relationships[R]).toBeUndefined();
+      rejectNext();
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+      expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['DELETE_TOPIC']]);
+      expect(store().topics[C1]).toBeDefined();
+      expect(store().relationships[R]).toMatchObject({ label: 'Link', version: 1 });
+      expect(sync.unsaved).toBe(false);
+    });
+
+    it('a summary deleted with its last member, whose delete was rejected, comes back with its summary topic', async () => {
+      server = withChildren({ summaries: [summary(S, A, [C1], T)] });
+      server.topics.set(T, topic(T, A, 'a0', { title: 'Total', summaryId: S }));
+      const { sync } = connect();
+      store().applyEdit(removeTopics(tree(), [C1]));
+      expect(store().summaries[S]).toBeUndefined();
+      expect(store().topics[T]).toBeUndefined();
+      rejectNext();
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+      // Neither the summary nor its topic is sent: the server deletes them with their last member.
+      expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['DELETE_TOPIC']]);
+      expect(store().topics[C1]).toBeDefined();
+      expect(store().summaries[S]).toMatchObject({ memberIds: [C1], version: 1 });
+      expect(store().topics[T]).toMatchObject({ title: 'Total', summaryId: S });
+      expect(sync.unsaved).toBe(false);
+    });
+  });
+
+  it('a rejected summary delete brings back the summary with its topic; the topic delete is not sent', async () => {
+    server = withChildren({ summaries: [summary(S, A, [C1], T)] });
+    server.topics.set(T, topic(T, A, 'a0', { title: 'Total', summaryId: S }));
+    const { sync } = connect();
+    store().applyEdit(removeTopics(tree(), [T]));
+    expect(store().summaries[S]).toBeUndefined();
+    server.failures.push(
+      new ApiError(422, 'VALIDATION_FAILED', 'Refused', [], undefined, 'REFUSED_FOR_TEST', {}),
+    );
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['DELETE_SUMMARY']]);
+    expect(server.summaries.get(S)?.deletedAt).toBeNull();
+    expect(server.topics.get(T)?.deletedAt).toBeNull();
+    expect(store().summaries[S]).toMatchObject({ memberIds: [C1], version: 1 });
+    expect(store().topics[T]).toMatchObject({ title: 'Total', summaryId: S });
+    expect(conflicts.map((c) => c.message)).toEqual([REJECTED_MESSAGE]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('leftovers whose cause was never sent take the server state after the batch result (no conflict)', async () => {
+    server = withChildren({ summaries: [summary(S, A, [C1], T)] });
+    server.topics.set(T, topic(T, A, 'a0', { title: 'Total', summaryId: S }));
+    const { sync } = connect();
+    // Deleting the summary topic deletes its summary locally: DELETE_SUMMARY would carry both.
+    store().applyEdit(removeTopics(tree(), [T]));
+    store().rename(B, 'Renamed');
+    // Meanwhile someone else moved the only member away: the server deleted the summary and its topic itself.
+    server.commitOther([
+      {
+        type: 'MOVE_TOPIC',
+        topicId: C1,
+        expectedVersion: 1,
+        payload: { parentId: B, orderKey: 'a0', side: null, floatingPosition: null },
+      },
+    ]);
+    await sync.pull();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    // The summary needs nothing (its normalisation is predicted); its topic waits for it and is settled from the
+    // server state once nothing else is left to send, instead of a DELETE_TOPIC that would conflict.
+    expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['UPDATE_TOPIC']]);
+    expect(store().summaries[S]).toBeUndefined();
+    expect(store().topics[T]).toBeUndefined();
+    expect(store().topics[C1]?.parentId).toBe(B);
+    expect(store().topics[B]?.title).toBe('Renamed');
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
   it('detaches a topic as a floating topic and moves it', async () => {
     server = withChildren();
     connect();
@@ -1020,6 +1152,42 @@ describe('structure', () => {
     history.undo();
     await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
     expect(server.topics.get(C1)).toMatchObject({ parentId: A, floatingPosition: null });
+  });
+  it('creates a floating topic in one batch: ADD_TOPIC under the root, then MOVE_TOPIC detaching it', async () => {
+    const { sync } = connect();
+    const F = uuid(400);
+    const position = { x: 120, y: -80 };
+    store().restoreStates(
+      new Map([[F, topic(F, null, 'a5', { title: 'Floating', floatingPosition: position })]]),
+    );
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.sent).toHaveLength(1);
+    expect(server.sent[0]!.operations).toEqual([
+      {
+        type: 'ADD_TOPIC',
+        topicId: F,
+        payload: { parentId: BOARD, orderKey: 'a5', side: 'RIGHT', title: 'Floating' },
+      },
+      {
+        type: 'MOVE_TOPIC',
+        topicId: F,
+        expectedVersion: 1,
+        payload: { parentId: null, orderKey: 'a5', side: null, floatingPosition: position },
+      },
+    ]);
+    expect(server.topics.get(F)).toMatchObject({
+      parentId: null,
+      side: null,
+      floatingPosition: position,
+      version: 2,
+    });
+    expect(store().topics[F]).toMatchObject({
+      parentId: null,
+      floatingPosition: position,
+      version: 2,
+    });
+    expect(sync.unsaved).toBe(false);
+    expect(conflicts).toEqual([]);
   });
 });
 
@@ -1297,6 +1465,162 @@ describe('offline queue', () => {
     });
     expect(conflicts).toEqual([]);
   });
+  describe('an add saved earlier whose response was lost (then deleted by someone else) is recovered', () => {
+    const SAVED_AT = '2026-12-02T10:00:00.000Z';
+    const oldTab = (entry: Partial<QueueEntry>): QueueEntry => ({
+      boardId: BOARD,
+      userId: USER,
+      clientId: 'old-tab',
+      inFlight: null,
+      dirty: {},
+      updatedAt: SAVED_AT,
+      ...entry,
+    });
+    const sentTypes = () => server.sent.flatMap((b) => b.operations.map((op) => op.type));
+
+    it('RELATIONSHIP_EXISTS: the retried add restores and updates the relationship', async () => {
+      const R = uuid(310);
+      const { id, boardId, version, createdAt, updatedAt, deletedAt, ...payload } = relationship(
+        R,
+        A1,
+        B,
+      );
+      void [id, boardId, version, createdAt, updatedAt, deletedAt];
+      server.commitOther([{ type: 'ADD_RELATIONSHIP', relationshipId: R, payload }]);
+      server.commitOther([
+        { type: 'DELETE_RELATIONSHIP', relationshipId: R, expectedVersion: 1, payload: {} },
+      ]);
+      await queue().save(
+        oldTab({ relationships: { [R]: relationship(R, A1, B, { label: 'Mine' }) } }),
+      );
+
+      const { sync } = connect(queue());
+      await eventually(() => expect(server.relationships.get(R)?.label).toBe('Mine'));
+      await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+      expect(server.relationships.get(R)?.deletedAt).toBeNull();
+      expect(sentTypes()).toEqual([
+        'ADD_RELATIONSHIP',
+        'RESTORE_RELATIONSHIP',
+        'UPDATE_RELATIONSHIP',
+      ]);
+      expect(store().relationships[R]).toMatchObject({
+        label: 'Mine',
+        version: server.relationships.get(R)!.version,
+      });
+      expect(sync.unsaved).toBe(false);
+      expect(conflicts).toEqual([]);
+    });
+
+    it('RELATIONSHIP_EXISTS for an adopted in-flight add puts the relationship back and restores it', async () => {
+      const R = uuid(311);
+      const { id, boardId, version, createdAt, updatedAt, deletedAt, ...payload } = relationship(
+        R,
+        A1,
+        B,
+      );
+      void [id, boardId, version, createdAt, updatedAt, deletedAt];
+      server.commitOther([{ type: 'ADD_RELATIONSHIP', relationshipId: R, payload }]);
+      server.commitOther([
+        { type: 'DELETE_RELATIONSHIP', relationshipId: R, expectedVersion: 1, payload: {} },
+      ]);
+      await queue().save(
+        oldTab({
+          inFlight: {
+            operationId: crypto.randomUUID(),
+            boardId: BOARD,
+            clientId: 'old-tab',
+            baseRevision: '1',
+            operations: [
+              {
+                type: 'ADD_RELATIONSHIP',
+                relationshipId: R,
+                payload: { ...payload, label: 'Mine' },
+              },
+            ],
+          },
+        }),
+      );
+
+      const { sync } = connect(queue());
+      await eventually(() => expect(server.relationships.get(R)?.label).toBe('Mine'));
+      await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+      expect(server.relationships.get(R)?.deletedAt).toBeNull();
+      expect(sentTypes()).toEqual([
+        'ADD_RELATIONSHIP',
+        'RESTORE_RELATIONSHIP',
+        'UPDATE_RELATIONSHIP',
+      ]);
+      expect(store().relationships[R]).toMatchObject({
+        label: 'Mine',
+        version: server.relationships.get(R)!.version,
+      });
+      expect(sync.unsaved).toBe(false);
+      expect(conflicts).toEqual([]);
+    });
+
+    it('RANGE_EXISTS: the retried boundary add restores and updates the boundary', async () => {
+      const D = uuid(320);
+      server.commitOther([
+        {
+          type: 'ADD_BOUNDARY',
+          boundaryId: D,
+          payload: { parentTopicId: A, memberIds: [A1], title: '' },
+        },
+      ]);
+      server.commitOther([
+        { type: 'DELETE_BOUNDARY', boundaryId: D, expectedVersion: 1, payload: {} },
+      ]);
+      await queue().save(oldTab({ boundaries: { [D]: boundary(D, A, [A1], { title: 'Mine' }) } }));
+
+      const { sync } = connect(queue());
+      await eventually(() => expect(server.boundaries.get(D)?.title).toBe('Mine'));
+      await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+      expect(server.boundaries.get(D)?.deletedAt).toBeNull();
+      expect(sentTypes()).toEqual(['ADD_BOUNDARY', 'RESTORE_BOUNDARY', 'UPDATE_BOUNDARY']);
+      expect(store().boundaries[D]).toMatchObject({
+        title: 'Mine',
+        version: server.boundaries.get(D)!.version,
+      });
+      expect(sync.unsaved).toBe(false);
+      expect(conflicts).toEqual([]);
+    });
+
+    it('RANGE_EXISTS: the retried summary add restores the summary with its topic', async () => {
+      const S = uuid(330);
+      const T = uuid(331);
+      server.commitOther([
+        {
+          type: 'ADD_SUMMARY',
+          summaryId: S,
+          payload: { parentTopicId: A, memberIds: [A1], topicId: T, title: 'Saved' },
+        },
+      ]);
+      server.commitOther([
+        { type: 'DELETE_SUMMARY', summaryId: S, expectedVersion: 1, payload: {} },
+      ]);
+      await queue().save(
+        oldTab({
+          dirty: { [T]: topic(T, A, 'a0', { title: 'Mine', summaryId: S }) },
+          summaries: { [S]: summary(S, A, [A1], T) },
+        }),
+      );
+
+      const { sync } = connect(queue());
+      await eventually(() => expect(server.topics.get(T)?.title).toBe('Mine'));
+      await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+      expect(server.summaries.get(S)?.deletedAt).toBeNull();
+      expect(server.topics.get(T)?.deletedAt).toBeNull();
+      expect(sentTypes()).toEqual(['ADD_SUMMARY', 'RESTORE_SUMMARY', 'UPDATE_TOPIC']);
+      expect(store().summaries[S]).toMatchObject({ version: server.summaries.get(S)!.version });
+      expect(store().topics[T]).toMatchObject({
+        title: 'Mine',
+        version: server.topics.get(T)!.version,
+      });
+      expect(sync.unsaved).toBe(false);
+      expect(conflicts).toEqual([]);
+    });
+  });
+
   it('offline queue round-trips dirty relationships', async () => {
     const R = uuid(300);
     const tab = connect(queue());

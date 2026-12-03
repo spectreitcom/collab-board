@@ -40,7 +40,13 @@ import {
 import { MindMapAdoption, structureIdsOf, structureTargetOf, topicIdsOf } from './mindmap-adoption';
 import type { MindMapQueue, QueueEntry } from './offline-queue';
 import { QueuePersister, type UnsavedWork } from './queue-persister';
-import { halves, isBoardRejection, isRequestRefused, rejectedTitle } from './rejections';
+import {
+  halves,
+  isBoardRejection,
+  isExistingAdd,
+  isRequestRefused,
+  rejectedTitle,
+} from './rejections';
 import { StateReconciler } from './state-reconciler';
 import { settingsChanges } from '../model/topic-content';
 
@@ -553,9 +559,8 @@ export class MindMapSync {
     }
     const [operation] = operations;
     if (
-      operation?.type === 'ADD_TOPIC' &&
-      error instanceof ApiError &&
-      error.reason === 'TOPIC_EXISTS' &&
+      operation &&
+      isExistingAdd(operation, error) &&
       (await this.reconciler.recoverExisting(batch.adopted !== null, operation))
     )
       return true;

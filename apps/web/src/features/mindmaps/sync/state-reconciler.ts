@@ -9,11 +9,13 @@ import type {
 import {
   type AnyStructureObject,
   emptyLists,
+  emptyStates,
   idSets,
   type MindMapStructure,
   noStructureIds,
   pushTo,
   sameStructureObject,
+  setState,
   STRUCTURE_KINDS,
   type StructureIds,
   type StructureLists,
@@ -21,9 +23,9 @@ import {
 } from '../model/structure';
 import type { DirtyStructure } from './batch-builder';
 import type { ConfirmedState, StructureSets } from './confirmed-state';
-import type { MindMapAdoption } from './mindmap-adoption';
 import type { MindMapSyncApi } from './mindmap-sync';
-import { findServerState, requestedParent } from './rejections';
+import { type MindMapAdoption, structureTargetOf } from './mindmap-adoption';
+import { type ExistingAdd, findServerState, requestedParent } from './rejections';
 
 /** Server states for the editor: topics and structure objects. */
 export interface Reconciled {
@@ -154,13 +156,19 @@ export class StateReconciler {
     const update = emptyLists();
     const now = new Date().toISOString();
     const current = this.deps.topics();
-    for (const id of ids) {
+    const local = this.deps.structure();
+    // A summary is added, deleted and restored with its summary topic (S2): the topic is reverted with it.
+    const reverted = new Set(ids);
+    for (const id of structure.summaries) {
+      const topicId = (server.structure.summaries.known(id) ?? local.summaries[id])?.topicId;
+      if (topicId) reverted.add(topicId);
+    }
+    for (const id of reverted) {
       dirty.delete(id);
       const confirmed = server.get(id);
       if (confirmed) topics.push(confirmed);
       else if (current[id]) topics.push({ ...current[id], deletedAt: now });
     }
-    const local = this.deps.structure();
     for (const kind of STRUCTURE_KINDS) {
       for (const id of structure[kind]) {
         structureDirty[kind].delete(id);
@@ -170,7 +178,7 @@ export class StateReconciler {
         else if (mine) pushTo(update, kind, { ...mine, deletedAt: now });
       }
     }
-    this.resyncAround(new Set(ids), update, topics, now);
+    this.resyncAround(reverted, update, topics, now);
     return { topics, structure: update };
   }
 
@@ -259,15 +267,56 @@ export class StateReconciler {
   }
 
   /**
-   * An added topic already exists on the server (e.g. an adopted topic that was saved, or deleted by someone else,
-   * meanwhile): learn its server state from the journal, so that the next batch restores or updates it instead.
+   * An added topic, relationship, boundary or summary already exists on the server (e.g. its add was saved but the
+   * response lost, or an adopted object was saved, or deleted by someone else, meanwhile): learn its server state from
+   * the journal (a summary's with its summary topic), so that the next batch restores or updates it instead.
    */
-  async recoverExisting(
+  async recoverExisting(adopted: boolean, operation: ExistingAdd): Promise<boolean> {
+    if (operation.type === 'ADD_TOPIC') return this.recoverTopic(adopted, operation);
+    const { server, api, boardId } = this.deps;
+    const target = structureTargetOf(operation)!;
+    const { kind, id } = target;
+    const state = await findServerState(api, boardId, kind, id);
+    if (!state) return false;
+    const records = server.records(kind);
+    records.remember(state);
+    records.unstash(id);
+    const topic =
+      'topicId' in state ? await findServerState(api, boardId, 'topics', state.topicId) : undefined;
+    if (topic) {
+      server.remember(topic);
+      server.unstash(topic.id);
+    }
+    if (!adopted) {
+      this.deps.structureDirty[kind].add(id);
+      if (topic) this.deps.dirty.add(topic.id);
+      return true;
+    }
+    // The editor does not hold the adopted object yet: put the added state back as a local change.
+    const structure = emptyStates();
+    const topics = new Map<string, MindMapTopic | null>();
+    if (operation.type === 'ADD_SUMMARY') {
+      const { title, ...range } = operation.payload;
+      setState(structure, kind, id, { ...state, ...range, deletedAt: null });
+      if (topic) topics.set(topic.id, { ...topic, title, deletedAt: null });
+    } else {
+      setState(structure, kind, id, { ...state, ...operation.payload, deletedAt: null });
+    }
+    if (!this.deps.frozen()) this.deps.restoreLocal(topics, undefined, structure);
+    return true;
+  }
+
+  private async recoverTopic(
     adopted: boolean,
     operation: Extract<MindMapOperation, { type: 'ADD_TOPIC' }>,
   ): Promise<boolean> {
     const { server } = this.deps;
-    const state = await findServerState(this.deps.api, this.deps.boardId, operation.topicId);
+    const state = await findServerState(
+      this.deps.api,
+      this.deps.boardId,
+      'topics',
+      operation.topicId,
+    );
     if (!state) return false;
     server.remember(state);
     server.unstash(state.id);

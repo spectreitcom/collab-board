@@ -173,7 +173,7 @@ describe('diffTopic', () => {
     });
   });
 
-  it('adds a new floating topic under the root, then detaches it', () => {
+  it('adds a new floating topic under the root and detaches it in the same batch', () => {
     const floating = { ...base, parentId: null, side: null, floatingPosition: { x: 5, y: 6 } };
     const added = diff(undefined, floating);
     expect(added).toEqual({
@@ -182,7 +182,17 @@ describe('diffTopic', () => {
         topicId: ID,
         payload: { parentId: BOARD, orderKey: 'a0', side: 'RIGHT', title: 'Idea' },
       },
-      partial: true,
+      // Right after the add (expected version 1: the version ADD_TOPIC creates).
+      then: {
+        type: 'MOVE_TOPIC',
+        topicId: ID,
+        expectedVersion: 1,
+        payload: { parentId: null, orderKey: 'a0', side: null, floatingPosition: { x: 5, y: 6 } },
+      },
+      partial: false,
     });
+    expect(MindMapOperationSchema.safeParse(added?.then).success).toBe(true);
+    // Content beyond the title still follows in the next batch.
+    expect(diff(undefined, { ...floating, note: 'later' })?.partial).toBe(true);
   });
 });
