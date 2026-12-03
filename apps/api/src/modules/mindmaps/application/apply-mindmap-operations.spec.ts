@@ -137,6 +137,13 @@ class InMemoryTopics implements TopicRepository {
     for (const r of this.rows.values()) if (r.boardId === boardId && r.deletedAt === null) count++;
     return Promise.resolve(count);
   }
+  liveReferencesImage(boardId: string, assetId: string): Promise<boolean> {
+    return Promise.resolve(
+      [...this.rows.values()].some(
+        (r) => r.boardId === boardId && r.deletedAt === null && r.image?.assetId === assetId,
+      ),
+    );
+  }
   saveAll(topics: readonly Topic[]): Promise<void> {
     for (const t of topics) this.rows.set(t.id, t.toSnapshot());
     return Promise.resolve();
@@ -507,6 +514,50 @@ describe('ApplyMindMapOperationsHandler', () => {
       update(2, { image: { assetId: READY_ASSET, width: 100 } }),
     ]);
     expect(withImage.topics[0]!.image).toEqual({ assetId: READY_ASSET, width: 100 });
+  });
+
+  it('UPDATE_TOPIC accepts an image asset a live topic of the same map already references (P9)', async () => {
+    const { apply, topics } = setup();
+    // A duplicated map: its topics keep the source board's asset references.
+    const source = id();
+    topics.seed({ id: source, parentId: BOARD, image: { assetId: FOREIGN_ASSET, width: 80 } });
+    const copy = id();
+    const result = await apply(alice, [add(copy, BOARD)]);
+    expect(result.topics.map((t) => t.id)).toContain(copy);
+    const withImage = await apply(alice, [
+      {
+        type: 'UPDATE_TOPIC',
+        topicId: copy,
+        expectedVersion: 1,
+        payload: { changes: { image: { assetId: FOREIGN_ASSET, width: 80 } } },
+      },
+    ]);
+    expect(withImage.topics[0]!.image).toEqual({ assetId: FOREIGN_ASSET, width: 80 });
+
+    // A deleted topic's reference, or one on another map, grants nothing.
+    const other = id();
+    topics.seed({
+      id: id(),
+      parentId: BOARD,
+      deletedAt: NOW,
+      image: { assetId: other, width: 80 },
+    });
+    topics.seed({
+      id: id(),
+      boardId: OTHER_BOARD,
+      parentId: null,
+      image: { assetId: other, width: 80 },
+    });
+    await expect(
+      apply(alice, [
+        {
+          type: 'UPDATE_TOPIC',
+          topicId: copy,
+          expectedVersion: 2,
+          payload: { changes: { image: { assetId: other, width: 80 } } },
+        },
+      ]),
+    ).rejects.toBeInstanceOf(TopicAssetNotUsableException);
   });
 
   it('stale UPDATE_TOPIC rejects the batch with conflict carrying current topic', async () => {

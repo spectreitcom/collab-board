@@ -98,6 +98,15 @@ export function diffTopic(
     };
   }
   if (edited) {
+    // Ruling P9: a new image asset goes in an UPDATE_TOPIC of its own, after the rest of the content. The server may
+    // refuse the asset (ASSET_NOT_USABLE), and a refusal reverts the whole operation: this way it costs only the image.
+    const { image, ...rest } = changes;
+    if (image && image.assetId !== base.image?.assetId && Object.keys(rest).length > 0) {
+      return {
+        operation: { type: 'UPDATE_TOPIC', topicId, expectedVersion, payload: { changes: rest } },
+        partial: true,
+      };
+    }
     return {
       operation: { type: 'UPDATE_TOPIC', topicId, expectedVersion, payload: { changes } },
       partial: false,

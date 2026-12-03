@@ -262,6 +262,14 @@ export class PrismaTopicRepository implements TopicRepository {
     return this.tx.executor.mindMapTopic.count({ where: { boardId, deletedAt: null } });
   }
 
+  async liveReferencesImage(boardId: string, assetId: string): Promise<boolean> {
+    const row = await this.tx.executor.mindMapTopic.findFirst({
+      where: { boardId, deletedAt: null, image: { path: ['assetId'], equals: assetId } },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   async saveAll(topics: readonly Topic[]): Promise<void> {
     for (const topic of topics) {
       const row = topicToRow(topic);

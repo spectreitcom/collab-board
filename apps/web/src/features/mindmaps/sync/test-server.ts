@@ -391,7 +391,11 @@ export class FakeMindMapServer {
       if (
         op.type === 'UPDATE_TOPIC' &&
         this.rejectAsset !== null &&
-        op.payload.changes.image?.assetId === this.rejectAsset
+        op.payload.changes.image?.assetId === this.rejectAsset &&
+        // Ruling P9: an asset a live topic of this map already references stays usable on it.
+        ![...working.values()].some(
+          (t) => t.deletedAt === null && t.image?.assetId === this.rejectAsset,
+        )
       )
         throw new ApiError(
           422,

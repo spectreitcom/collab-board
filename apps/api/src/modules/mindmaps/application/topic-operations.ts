@@ -51,7 +51,9 @@ export class TopicOperations {
         const { changes } = op.payload;
         // An update that changes nothing is validated but not applied: no version bump, not reported.
         if (!topic.changes(changes)) return;
-        // Clearing or keeping the image needs no lookup; a new one must be a READY asset of this board.
+        // Clearing or keeping the image needs no lookup; a new one must be a READY asset of this board, or one a live
+        // topic of this map already shows (Ruling P9: copies inside a duplicated map, whose topics keep the source
+        // board's assets — the reference exists on this map already, no new access is granted).
         if (changes.image && changes.image.assetId !== topic.image?.assetId)
           await this.requireUsableImage(state.boardId, changes.image.assetId);
         topic.update(changes, state.actor, state.now);
@@ -131,8 +133,9 @@ export class TopicOperations {
 
   private async requireUsableImage(boardId: string, assetId: string): Promise<void> {
     const asset = await this.assets.find(assetId);
-    if (asset?.boardId !== boardId || asset.status !== 'READY')
-      throw new TopicAssetNotUsableException();
+    if (asset?.boardId === boardId && asset.status === 'READY') return;
+    if (await this.topics.liveReferencesImage(boardId, assetId)) return;
+    throw new TopicAssetNotUsableException();
   }
 
   private async add(

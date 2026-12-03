@@ -400,6 +400,65 @@ describe('MindMapSync', () => {
     expect(sync.unsaved).toBe(false);
   });
 
+  it('a refused image of a new topic costs only the image, not the rest of its content', async () => {
+    const { sync } = connect();
+    server.rejectAsset = B;
+    store().applyEdit(addChild(treeOf(store().topics), A, () => uuid(500)));
+    store().updateTopics([uuid(500)], {
+      note: 'Kept',
+      labels: ['kept'],
+      image: { assetId: B, width: 100 },
+    });
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    expect(server.topics.get(uuid(500))).toMatchObject({
+      note: 'Kept',
+      labels: ['kept'],
+      image: null,
+    });
+    expect(store().topics[uuid(500)]).toMatchObject({
+      note: 'Kept',
+      labels: ['kept'],
+      image: null,
+    });
+    expect(conflicts).toEqual([
+      {
+        message: "Some changes could not be saved: this image can't be used on this map.",
+        lost: undefined,
+      },
+    ]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('a pasted copy keeps an image another topic of the map already uses', async () => {
+    const { sync } = connect();
+    const asset = uuid(700);
+    store().updateTopics([A1], { note: 'Source', image: { assetId: asset, width: 100 } });
+    await vi.advanceTimersByTimeAsync(2_000);
+    // As in a duplicated map: the asset belongs to another board, but this map already references it.
+    server.rejectAsset = asset;
+
+    const data = new Map<string, string>();
+    store().select([A1], A1);
+    writeBranches({ setData: (type, value) => void data.set(type, value) }, mapStateOfStore(), [
+      A1,
+    ]);
+    const pasted = readPaste(
+      { getData: (type) => data.get(type) ?? '' },
+      mapStateOfStore(),
+      B,
+      newId,
+    );
+    if (!pasted || 'error' in pasted) throw new Error('expected an edit');
+    store().applyEdit(pasted.edit);
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    const copy = [...server.topics.values()].find((t) => t.note === 'Source' && t.id !== A1);
+    expect(copy).toMatchObject({ parentId: B, image: { assetId: asset, width: 100 } });
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
   it('sends a pasted branch with its content, ranges and relationship labels as valid operations', async () => {
     const { sync } = connect();
     store().updateTopics([A1], { note: 'Pasted note', labels: ['l'], style: { bold: true } });

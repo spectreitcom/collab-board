@@ -48,6 +48,8 @@ export interface TopicRepository {
   /** Live direct children of the topic (summary topics included), ordered by `(orderKey, id)`. */
   liveChildrenOrdered(boardId: string, parentId: string): Promise<Topic[]>;
   countLive(boardId: string): Promise<number>;
+  /** Whether a live topic of the map shows this image asset. */
+  liveReferencesImage(boardId: string, assetId: string): Promise<boolean>;
   saveAll(topics: readonly Topic[]): Promise<void>;
 }
 

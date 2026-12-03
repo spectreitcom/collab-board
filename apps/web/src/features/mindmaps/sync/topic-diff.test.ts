@@ -97,7 +97,7 @@ describe('diffTopic', () => {
     });
   });
 
-  it('sends every changed content field in one UPDATE_TOPIC', () => {
+  it('sends every changed content field in one UPDATE_TOPIC, a new image asset in its own', () => {
     const current: MindMapTopic = {
       ...base,
       title: 'New',
@@ -107,20 +107,40 @@ describe('diffTopic', () => {
       hyperlink: 'https://example.com/',
       image: { assetId: OTHER, width: 120 },
     };
-    expect(diff(base, current)?.operation).toEqual({
-      type: 'UPDATE_TOPIC',
-      topicId: ID,
-      expectedVersion: 3,
-      payload: {
-        changes: {
-          title: 'New',
-          note: '**note**',
-          markers: ['priority-1'],
-          labels: ['urgent'],
-          hyperlink: 'https://example.com/',
-          image: { assetId: OTHER, width: 120 },
+    expect(diff(base, current)).toEqual({
+      operation: {
+        type: 'UPDATE_TOPIC',
+        topicId: ID,
+        expectedVersion: 3,
+        payload: {
+          changes: {
+            title: 'New',
+            note: '**note**',
+            markers: ['priority-1'],
+            labels: ['urgent'],
+            hyperlink: 'https://example.com/',
+          },
         },
       },
+      partial: true,
+    });
+    // Ruling P9: the server may refuse the asset; on its own, the refusal costs only the image.
+    const { image: _image, ...contentOnly } = current;
+    expect(diff({ ...contentOnly, image: null, version: 4 }, current)).toEqual({
+      operation: {
+        type: 'UPDATE_TOPIC',
+        topicId: ID,
+        expectedVersion: 4,
+        payload: { changes: { image: { assetId: OTHER, width: 120 } } },
+      },
+      partial: false,
+    });
+    // Resizing the same asset needs no asset check: it goes with the other changes.
+    expect(
+      diff(current, { ...current, note: 'other', image: { assetId: OTHER, width: 200 } })
+        ?.operation,
+    ).toMatchObject({
+      payload: { changes: { note: 'other', image: { assetId: OTHER, width: 200 } } },
     });
     // Clearing goes out as null / empty values.
     expect(
