@@ -133,13 +133,23 @@ Decisions made while implementing the style options (spec `docs/superpowers/spec
   it and into all its descendants, unless a descendant sets its own. Precedence: own override → nearest ancestor
   override → branch colouring → theme × map line width scale. Clearing an override (`null`) falls back along the same
   chain.
-- **`UNDERLINE` shape keeps a 2 px minimum.** The underline of an `UNDERLINE` topic is drawn at least 2 px wide (as
-  before MM2b) for any border width > 0, so border width 1 looks the same as 2 on that shape; 0 hides it.
+- **`UNDERLINE` shape keeps a 2 px minimum for the theme width.** When the topic has no own `borderWidth`, its
+  underline is drawn at least 2 px wide, so old maps look as before MM2b. An explicit `borderWidth` is drawn as set
+  (1 draws 1 px; 0 hides it).
 - **Border width, border style and text alignment are cleared only by "Reset style".** These fields have no `null`
   value in the contract (unlike colours and line overrides), so the Format panel offers no per-field reset for them;
   "Reset style" removes the whole override object.
 - **The selection outline stays rectangular** (the topic's box) for every shape, including diamond, hexagon,
-  parallelogram and cloud. Connectors also attach to the box edge midpoints, not to the slanted outline.
+  parallelogram and cloud. Connectors also attach to the box edge midpoints, not to the slanted outline. The drag
+  preview is a rectangle too (accepted). Every shape takes pointer events over its whole box, corners included.
+- **No line controls for the root.** The root has no incoming branch line, so the Format panel hides Line colour and
+  Line width when the primary selected topic is the root. The model is unchanged: a `lineColor` / `lineWidth` stored
+  on the root (e.g. by an earlier build of this branch) is still inherited by the whole map; "Reset style" clears it.
+- **Text alignment spans the content width.** With `LEFT` / `RIGHT` the title row (markers, title, indicators) spans
+  the content width, so a one-line title moves even when the image or the labels are wider; `CENTER` keeps the row
+  centred. The box size does not depend on the alignment.
+- **New themes meet WCAG 1.4.11.** In the seven new themes the accent, every rainbow colour and every level's line
+  colour have at least 3:1 contrast against the background (tested); the five original themes are unchanged.
 - **Tapering applies to connectors from the visible root.** With `taperedBranches` on, connectors leaving the root of
   the drawn tree are filled shapes tapering from 3× to 1× the line width; other connectors are unchanged. When a later
   part (MM4 focus mode) draws a sub-branch as the root, its connectors taper instead.

@@ -1317,5 +1317,11 @@ Odstępstwa od planu / specyfikacji:
   do końcowego review); w skrypcie zrzutów szybkie kliknięcie innego tematu tuż po poprzednim kliknięciu (w oknie
   podwójnego kliknięcia) zaczynało edycję tytułu zamiast samego zaznaczenia — niezwiązane ze stylami, niezbadane.
 - Drobne uwagi z review zadań 2–6 odłożone do końcowego review gałęzi (lista w notatkach SDD).
+- Poprawki po końcowym review gałęzi: kolory linii / tęczy / akcentu nowych motywów mają kontrast ≥ 3 : 1 z tłem
+  (WCAG 1.4.11, nowy test; Pastel wyraźnie ciemniejszy, pojedyncze kolory w Forest / Ocean / Sunset), dla korzenia
+  panel nie pokazuje „Line colour” / „Line width”, wyrównanie `LEFT` / `RIGHT` działa też dla jednowierszowych tytułów
+  w szerszym temacie (wiersz tytułu na całą szerokość treści, edytor tytułu tak samo), romb / sześciokąt /
+  równoległobok łapią kliknięcia w całym prostokącie, zwężające się gałęzie są odcinane po obrysie, minimum 2 px
+  podkreślenia `UNDERLINE` tylko bez własnej grubości obramowania, posortowane importy enumów w kontraktach.
 
 **Następny krok:** MM3 — struktura: relacje, granice, podsumowania, tematy swobodne.
