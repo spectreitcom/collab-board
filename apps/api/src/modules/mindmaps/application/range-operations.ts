@@ -39,7 +39,8 @@ const SUMMARY_TOPIC_ORDER_KEY = 'a0';
 
 /**
  * Boundary and summary operations of a batch, and the end-of-batch range rule: members are always the longest
- * contiguous run of live ordinary children of the parent (`normalizeRange`). A summary owns its summary topic: adding
+ * contiguous run of live ordinary children of the parent, after topics that became children between members joined
+ * (`normalizeRange`, ruling S12). A summary owns its summary topic: adding
  * creates it, deleting deletes its subtree, restoring restores the topic only.
  */
 export class RangeOperations {
@@ -76,8 +77,8 @@ export class RangeOperations {
   }
 
   /**
-   * End of batch: every live range of an affected parent keeps the longest contiguous run of its members, or is
-   * deleted (with its summary topic subtree) when none is left. Deleting a summary topic subtree affects more parents,
+   * End of batch: every live range of an affected parent keeps the longest contiguous run of its members (topics that
+   * became children of the parent in this batch and sit between members join first – ruling S12), or is deleted (with its summary topic subtree) when none is left. Deleting a summary topic subtree affects more parents,
    * so this repeats until nothing changes.
    */
   async normalise(state: BatchState): Promise<void> {
@@ -90,9 +91,11 @@ export class RangeOperations {
       );
       for (const range of [...state.ranges.values()]) {
         if (range.deletedAt !== null || !parents.has(range.parentTopicId)) continue;
+        const children = await this.loader.orderedChildren(state, range.parentTopicId);
         const memberIds = normalizeRange(
           range.memberIds,
-          await this.loader.orderedChildren(state, range.parentTopicId),
+          children,
+          newcomers(state, range.parentTopicId, children),
         );
         if (memberIds.length === 0) {
           await this.delete(state, range);
@@ -196,7 +199,10 @@ export class RangeOperations {
 
   /**
    * Restores a range (its members are re-normalised at the end of the batch); a summary also restores its summary
-   * topic, in place: the topic's own descendants are restored by their own `RESTORE_TOPIC`.
+   * topic, in place: the topic's own descendants are restored by their own `RESTORE_TOPIC`. While the parent is
+   * deleted, nothing is restored (as `RESTORE_TOPIC` of a summary topic): the range and its summary topic are reported
+   * unchanged with `RANGE_NORMALISED`, so a client that restored them optimistically sees them deleted, and no live
+   * topic slot is taken.
    */
   private async restore(
     state: BatchState,
@@ -207,6 +213,17 @@ export class RangeOperations {
     if (!range) throw new MissingTargetSignal(kind, id);
     range.requireVersion(op.expectedVersion);
     if (range.deletedAt === null) throw new RangeNotDeletedException(range.id);
+    await this.loader.loadTopics(state, [range.parentTopicId]);
+    if (state.working.get(range.parentTopicId)?.deletedAt !== null) {
+      state.changedRanges.set(range.id, range);
+      if (range.topicId !== null) {
+        await this.loader.loadTopics(state, [range.topicId]);
+        const topic = state.working.get(range.topicId);
+        if (topic) state.changed.set(topic.id, topic);
+      }
+      reportNormalised(state, range.id);
+      return;
+    }
     range.undelete(state.now);
     state.changedRanges.set(range.id, range);
     affect(state, range.parentTopicId);
@@ -264,4 +281,17 @@ function rangeTarget(op: { boundaryId: string } | { summaryId: string }): {
 function rangeOfKind(state: BatchState, kind: TopicRangeKind, id: string): TopicRange | undefined {
   const range = state.ranges.get(id);
   return range?.kind === kind ? range : undefined;
+}
+
+/**
+ * Children of `parentId` that were not its live children before the batch (added, moved in, restored): the newcomers
+ * of `normalizeRange`. Every child is loaded, so `stored` holds its state before the batch unless the batch created it.
+ */
+function newcomers(state: BatchState, parentId: string, children: readonly string[]): Set<string> {
+  return new Set(
+    children.filter((id) => {
+      const before = state.stored.get(id);
+      return before === undefined || before.deletedAt !== null || before.parentId !== parentId;
+    }),
+  );
 }

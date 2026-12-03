@@ -886,6 +886,31 @@ describe('ApplyMindMapOperationsHandler – structure', () => {
     expect(topics.rows.get(child)?.deletedAt).toEqual(NOW);
   });
 
+  it('RESTORE_SUMMARY under a deleted parent takes no topic slot; the summary and its topic stay deleted', async () => {
+    const { apply, topics, ranges } = setup();
+    const parent = id();
+    topics.seed({ id: parent, parentId: BOARD });
+    const a = id();
+    topics.seed({ id: a, parentId: parent, orderKey: 'a1' });
+    const summary = id();
+    const summaryTopic = id();
+    await apply(alice, [addSummary(summary, summaryTopic, parent, [a])]);
+    await apply(alice, [del(parent, 1)]);
+    // The map is full: restoring a live summary topic would exceed the limit.
+    const live = [...topics.rows.values()].filter((r) => r.deletedAt === null).length;
+    for (let i = live; i < 10_000; i++) topics.seed({ id: id(), parentId: BOARD });
+
+    const outcome = await apply(alice, [
+      { type: 'RESTORE_SUMMARY', summaryId: summary, expectedVersion: 2, payload: {} },
+    ]).catch((error: unknown) => error);
+    expect(outcome).not.toBeInstanceOf(TopicLimitExceededException);
+    const result = outcome as MindMapOperationResult;
+    expect(result.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: summary }]);
+    expect(result.topics).toMatchObject([{ id: summaryTopic, deletedAt: NOW.toISOString() }]);
+    expect(ranges.rows.get(summary)?.deletedAt).toEqual(NOW);
+    expect(topics.rows.get(summaryTopic)?.deletedAt).toEqual(NOW);
+  });
+
   it('deleting the summary topic deletes its summary; emptying the summary deletes its topic', async () => {
     const { apply, topics, ranges } = setup();
     const [a, b] = seedChildren(topics, 2) as [string, string];
@@ -978,7 +1003,7 @@ describe('ApplyMindMapOperationsHandler – structure', () => {
     ]);
   });
 
-  it('adding a topic between two boundary members shrinks the boundary (RANGE_NORMALISED)', async () => {
+  it('adding a topic between two boundary members makes it a member (S12, RANGE_NORMALISED)', async () => {
     const { apply, topics, ranges } = setup();
     const [a, b] = seedChildren(topics, 2) as [string, string];
     const boundary = id();
@@ -992,8 +1017,86 @@ describe('ApplyMindMapOperationsHandler – structure', () => {
       },
     ]);
     expect(result.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: boundary }]);
-    expect(result.boundaries).toMatchObject([{ id: boundary, memberIds: [a], version: 2 }]);
-    expect(ranges.rows.get(boundary)?.memberIds).toEqual([a]);
+    expect(result.boundaries).toMatchObject([
+      { id: boundary, memberIds: [a, between, b], version: 2 },
+    ]);
+    expect(ranges.rows.get(boundary)?.memberIds).toEqual([a, between, b]);
+  });
+
+  it('Enter on the first member keeps a boundary over every member plus the new topic (S12)', async () => {
+    const { apply, topics, ranges } = setup();
+    const [c1, c2, c3, c4] = seedChildren(topics, 4) as [string, string, string, string];
+    const boundary = id();
+    await apply(alice, [addBoundary(boundary, BOARD, [c1, c2, c3, c4])]);
+    const sibling = id();
+    await apply(alice, [
+      {
+        type: 'ADD_TOPIC',
+        topicId: sibling,
+        payload: { parentId: BOARD, orderKey: 'a1V', side: null, title: '' },
+      },
+    ]);
+    expect(ranges.rows.get(boundary)?.memberIds).toEqual([c1, sibling, c2, c3, c4]);
+  });
+
+  it('inserting a parent over a summary member keeps the summary, the new parent joins (S12)', async () => {
+    const { apply, topics, ranges } = setup();
+    const [c1, c2, c3, c4] = seedChildren(topics, 4) as [string, string, string, string];
+    const summary = id();
+    await apply(alice, [addSummary(summary, id(), BOARD, [c1, c2, c3, c4])]);
+    const inserted = id();
+    const result = await apply(alice, [
+      {
+        type: 'ADD_TOPIC',
+        topicId: inserted,
+        payload: { parentId: BOARD, orderKey: 'a2', side: null, title: '' },
+      },
+      {
+        type: 'MOVE_TOPIC',
+        topicId: c2,
+        expectedVersion: 1,
+        payload: { parentId: inserted, orderKey: 'a0', side: null, floatingPosition: null },
+      },
+    ]);
+    expect(result.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: summary }]);
+    expect(ranges.rows.get(summary)?.memberIds).toEqual([c1, inserted, c3, c4]);
+  });
+
+  it('a topic moved in between members (from another parent or floating) or restored there joins (S12)', async () => {
+    const { apply, topics, ranges } = setup();
+    const [a, b, other] = seedChildren(topics, 3) as [string, string, string];
+    const boundary = id();
+    await apply(alice, [addBoundary(boundary, BOARD, [a, b])]);
+    const nested = id();
+    topics.seed({ id: nested, parentId: other, orderKey: 'a0' });
+    const floating = id();
+    topics.seed({ id: floating, parentId: null, floatingPosition: { x: 0, y: 0 } });
+    const restored = id();
+    topics.seed({ id: restored, parentId: BOARD, orderKey: 'a1x', deletedAt: NOW, version: 2 });
+    const between = (topicId: string, orderKey: string): MindMapOperation => ({
+      type: 'MOVE_TOPIC',
+      topicId,
+      expectedVersion: 1,
+      payload: { parentId: BOARD, orderKey, side: null, floatingPosition: null },
+    });
+    await apply(alice, [between(nested, 'a1V'), between(floating, 'a1W'), restore(restored, 2)]);
+    expect(ranges.rows.get(boundary)?.memberIds).toEqual([a, nested, floating, restored, b]);
+  });
+
+  it('reordering an existing sibling between members still splits the range (longest run)', async () => {
+    const { apply, topics, ranges } = setup();
+    const [a, b, c, x] = seedChildren(topics, 4) as [string, string, string, string];
+    const boundary = id();
+    await apply(alice, [addBoundary(boundary, BOARD, [a, b, c])]);
+    await apply(alice, [
+      {
+        type: 'MOVE_TOPIC',
+        topicId: x,
+        expectedVersion: 1,
+        payload: { parentId: BOARD, orderKey: 'a1V', side: null, floatingPosition: null },
+      },
+    ]);
+    expect(ranges.rows.get(boundary)?.memberIds).toEqual([b, c]);
   });
 
   it('RESTORE_TOPIC of a summary topic also restores its summary', async () => {

@@ -12,15 +12,25 @@ export function compareSiblings(
 }
 
 /**
- * The range rule: a boundary or summary covers a contiguous run of siblings. Returns the longest contiguous run of
- * `memberIds` in `orderedLiveChildIds` (the parent's live ordinary children in sibling order), in sibling order; the
- * first run wins a tie. Empty when no member is a live child.
+ * The range rule: a boundary or summary covers a contiguous run of siblings. `orderedLiveChildIds` are the parent's
+ * live ordinary children in sibling order; `newcomers` are the children that became children of the parent in the
+ * operation (added, moved in from another parent or from floating, restored). Ruling S12: a newcomer strictly between
+ * two members (the first and the last member in sibling order) joins the members first; then the longest contiguous
+ * run of members is kept, in sibling order, the first run winning a tie. Siblings that were children already (a
+ * reorder) never join. Empty when no member is a live child. The web client mirrors this function exactly.
  */
 export function normalizeRange(
   memberIds: readonly string[],
   orderedLiveChildIds: readonly string[],
+  newcomers: ReadonlySet<string> = new Set(),
 ): string[] {
   const members = new Set(memberIds);
+  const first = orderedLiveChildIds.findIndex((id) => members.has(id));
+  const last = orderedLiveChildIds.findLastIndex((id) => members.has(id));
+  for (let i = first + 1; i < last; i++) {
+    const id = orderedLiveChildIds[i]!;
+    if (newcomers.has(id)) members.add(id);
+  }
   let best: string[] = [];
   let run: string[] = [];
   for (const id of orderedLiveChildIds) {

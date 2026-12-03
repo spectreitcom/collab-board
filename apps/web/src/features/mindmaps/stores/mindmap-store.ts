@@ -488,7 +488,11 @@ export const useMindMapStore = create<MindMapState>()(
               touchedStructure.summaries.add(id);
             }
           }
-          const settled = settleStructure(state, affected, removedSummaryTopics, now);
+          const settled = settleStructure(state, affected, {
+            removedSummaryTopics,
+            before: previous,
+            now,
+          });
           touched.push(...settled.removedTopics);
           mergeTouched(touchedStructure, settled.touched);
           if (state.topics[edit.select]) {

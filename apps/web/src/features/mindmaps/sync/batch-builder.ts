@@ -7,6 +7,7 @@ import type {
 
 import {
   type MindMapStructure,
+  newcomersAmong,
   normalizeRange,
   orderedChildren,
   type StructureKind,
@@ -77,11 +78,19 @@ export function buildBatch(input: BatchBuilderInput): MindMapOperation[] {
 
   // Topics locally removed that are live on the server: their deletion is sent (or implied by an ancestor's).
   const removed = new Set([...dirty].filter((id) => !current[id] && server.get(id)));
-  /** Whether a range would be left without members (or parent) by the local topic changes. */
-  const predictedMembers = (range: MindMapSummary | MindMapBoundary): string[] =>
-    current[range.parentTopicId]
-      ? normalizeRange(range.memberIds, orderedChildren(current, range.parentTopicId))
-      : [];
+  /**
+   * The members the server will leave a confirmed range with after the local topic changes (empty: deleted), by the
+   * server's rule: children that were not its children on the server are newcomers (S12).
+   */
+  const predictedMembers = (range: MindMapSummary | MindMapBoundary): string[] => {
+    if (!current[range.parentTopicId]) return [];
+    const children = orderedChildren(current, range.parentTopicId);
+    return normalizeRange(
+      range.memberIds,
+      children,
+      newcomersAmong(children, range.parentTopicId, (id) => server.get(id)),
+    );
+  };
 
   // Summaries first: their lifecycle decides what is sent for their summary topics (S2).
   /** Summary topics not sent as topic operations, with whether their summary is added or restored (created). */

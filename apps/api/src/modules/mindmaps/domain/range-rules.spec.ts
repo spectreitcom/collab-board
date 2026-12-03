@@ -21,4 +21,37 @@ describe('normalizeRange', () => {
   it('ignores siblings that are not members', () => {
     expect(normalizeRange(['b', 'c'], ['a', 'b', 'c', 'd'])).toEqual(['b', 'c']);
   });
+
+  describe('newcomers (ruling S12)', () => {
+    it('lets a newcomer strictly between two members join before the longest run is taken', () => {
+      expect(normalizeRange(['a', 'b', 'c'], ['a', 'n', 'b', 'c'], new Set(['n']))).toEqual([
+        'a',
+        'n',
+        'b',
+        'c',
+      ]);
+    });
+
+    it('joins a newcomer that took the place of a member that left', () => {
+      expect(normalizeRange(['a', 'b', 'c', 'd'], ['a', 'p', 'c', 'd'], new Set(['p']))).toEqual([
+        'a',
+        'p',
+        'c',
+        'd',
+      ]);
+    });
+
+    it('never lets a newcomer outside the members join', () => {
+      expect(normalizeRange(['a', 'b'], ['n', 'a', 'b', 'm'], new Set(['n', 'm']))).toEqual([
+        'a',
+        'b',
+      ]);
+    });
+
+    it('keeps the longest run when a sibling that is not a newcomer sits between members', () => {
+      expect(
+        normalizeRange(['a', 'b', 'c', 'd'], ['a', 'n', 'x', 'b', 'c', 'd'], new Set(['n'])),
+      ).toEqual(['b', 'c', 'd']);
+    });
+  });
 });

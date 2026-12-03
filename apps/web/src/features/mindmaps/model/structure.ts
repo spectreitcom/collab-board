@@ -13,7 +13,8 @@ import { sameValue } from './topic-content';
  * mirrored locally so the editor shows what the server will store): deleting topics deletes the relationships touching
  * them and the summaries of deleted summary topics; a deleted summary takes its summary topic subtree; after a child
  * of a parent is added, moved, deleted or restored, the parent's ranges keep the longest contiguous run of their
- * members (`normalizeRange`), or are deleted when none is left.
+ * members, after topics that became children between members joined (`normalizeRange`, ruling S12), or are deleted
+ * when none is left.
  */
 
 /** Live relationships, boundaries and summaries by id. */
@@ -216,14 +217,25 @@ export function orderedChildren(
 }
 
 /**
- * The range rule (same as the server's): the longest contiguous run of `memberIds` among `orderedChildIds`, in sibling
- * order; the first run wins a tie. Empty when no member is a child.
+ * The range rule, exactly as the server's (`apps/api/.../domain/range-rules.ts`): `newcomers` are the children that
+ * became children of the parent in the operation (added, moved in from another parent or from floating, restored).
+ * Ruling S12: a newcomer strictly between two members (the first and the last member in sibling order) joins the
+ * members first; then the longest contiguous run of members among `orderedChildIds` is kept, in sibling order, the
+ * first run winning a tie. Siblings that were children already (a reorder) never join. Empty when no member is a
+ * child.
  */
 export function normalizeRange(
   memberIds: readonly string[],
   orderedChildIds: readonly string[],
+  newcomers: ReadonlySet<string> = new Set(),
 ): string[] {
   const members = new Set(memberIds);
+  const first = orderedChildIds.findIndex((id) => members.has(id));
+  const last = orderedChildIds.findLastIndex((id) => members.has(id));
+  for (let i = first + 1; i < last; i++) {
+    const id = orderedChildIds[i]!;
+    if (newcomers.has(id)) members.add(id);
+  }
   let best: string[] = [];
   let run: string[] = [];
   for (const id of orderedChildIds) {
@@ -235,6 +247,18 @@ export function normalizeRange(
     run = [];
   }
   return run.length > best.length ? run : best;
+}
+
+/**
+ * The `newcomers` of `normalizeRange`: those of `children` (of `parentId`) that were not live children of `parentId`
+ * in the `before` state (`before(id)` is the topic before the operation, `undefined` when absent or deleted).
+ */
+export function newcomersAmong(
+  children: readonly string[],
+  parentId: string,
+  before: (id: string) => Pick<MindMapTopic, 'parentId'> | undefined,
+): Set<string> {
+  return new Set(children.filter((id) => before(id)?.parentId !== parentId));
 }
 
 export const sameIds = (a: readonly string[], b: readonly string[]): boolean =>
@@ -252,15 +276,22 @@ export interface SettleResult {
   touched: { [K in StructureKind]: Set<string> };
 }
 
+export interface SettleOptions {
+  /** Summary topics of summaries the edit removed. */
+  removedSummaryTopics?: Iterable<string>;
+  /** Topics before the edit: children that were not children of their parent there are newcomers (S12). */
+  before?: Readonly<Record<string, MindMapTopic>>;
+  now?: string;
+}
+
 /**
  * Applies the server's cascades to a model after a local edit: `affected` holds the parents whose children changed
- * (and removed topics), `removedSummaryTopics` the summary topics of summaries the edit removed. Mutates `draft`.
+ * (and removed topics). Mutates `draft`.
  */
 export function settleStructure(
   draft: ModelDraft,
   affected: Iterable<string>,
-  removedSummaryTopics: Iterable<string> = [],
-  now = new Date().toISOString(),
+  { removedSummaryTopics = [], before, now = new Date().toISOString() }: SettleOptions = {},
 ): SettleResult {
   const parents = new Set(affected);
   const result: SettleResult = {
@@ -292,8 +323,15 @@ export function settleStructure(
         }
         const parentLive = !!draft.topics[range.parentTopicId];
         if (parentLive && !parents.has(range.parentTopicId)) continue;
+        const children = parentLive ? orderedChildren(draft.topics, range.parentTopicId) : [];
         const members = parentLive
-          ? normalizeRange(range.memberIds, orderedChildren(draft.topics, range.parentTopicId))
+          ? normalizeRange(
+              range.memberIds,
+              children,
+              before
+                ? newcomersAmong(children, range.parentTopicId, (id) => before[id])
+                : new Set(),
+            )
           : [];
         if (members.length === 0) {
           delete ranges[range.id];

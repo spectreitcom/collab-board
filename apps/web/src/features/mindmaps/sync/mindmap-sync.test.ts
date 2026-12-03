@@ -5,8 +5,10 @@ import { ApiError } from '@board/api-client';
 import {
   addBoundary,
   addChild,
+  addSibling,
   addSummary,
   detach,
+  insertParent,
   moveTo,
   removeTopics,
 } from '@board/mindmap-engine';
@@ -774,6 +776,50 @@ describe('structure', () => {
     ]);
     expect(server.boundaries.get(G)?.memberIds).toEqual([C1, C2]);
     expect(store().boundaries[G]?.memberIds).toEqual([C1, C2]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('Enter inside a boundary keeps the boundary covering all members plus the new topic', async () => {
+    server = withChildren({ boundaries: [boundary(G, A, [C1, C2, C3])] });
+    const { sync } = connect();
+    const fresh = uuid(510);
+    store().applyEdit(addSibling(tree(), C1, () => fresh, 'after'));
+    expect(store().boundaries[G]?.memberIds).toEqual([C1, fresh, C2, C3]);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    // The server lets the new topic join itself (S12): nothing but the add is sent.
+    expect(types(0)).toEqual(['ADD_TOPIC']);
+    expect(server.boundaries.get(G)).toMatchObject({ memberIds: [C1, fresh, C2, C3], version: 2 });
+    expect(store().boundaries[G]).toMatchObject({ memberIds: [C1, fresh, C2, C3], version: 2 });
+
+    // Undo removes the topic again; the boundary keeps the old members.
+    expect(history.undo()).toBe('applied');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.boundaries.get(G)?.memberIds).toEqual([C1, C2, C3]);
+    expect(store().boundaries[G]?.memberIds).toEqual([C1, C2, C3]);
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('inserting a parent over an inner summary member keeps the summary; undo restores the members', async () => {
+    server = withChildren({ summaries: [summary(S, A, [C1, C2, C3], T)] });
+    server.topics.set(T, topic(T, A, 'a0', { summaryId: S }));
+    const { sync } = connect();
+    const inserted = uuid(511);
+    store().applyEdit(insertParent(tree(), C2, () => inserted));
+    expect(store().summaries[S]?.memberIds).toEqual([C1, inserted, C3]);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(types(0)).toEqual(['ADD_TOPIC', 'MOVE_TOPIC']);
+    expect(server.summaries.get(S)).toMatchObject({ memberIds: [C1, inserted, C3], version: 2 });
+    expect(store().summaries[S]).toMatchObject({ memberIds: [C1, inserted, C3], version: 2 });
+
+    expect(history.undo()).toBe('applied');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.summaries.get(S)?.memberIds).toEqual([C1, C2, C3]);
+    expect(store().summaries[S]?.memberIds).toEqual([C1, C2, C3]);
+    expect(store().topics[C2]?.parentId).toBe(A);
+    expect(conflicts).toEqual([]);
     expect(sync.unsaved).toBe(false);
   });
 

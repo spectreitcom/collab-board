@@ -17,7 +17,7 @@ import {
 import { ApiError } from '@board/api-client';
 import { vi } from 'vitest';
 
-import { normalizeRange, orderedChildren, sameIds } from '../model/structure';
+import { newcomersAmong, normalizeRange, orderedChildren, sameIds } from '../model/structure';
 import { contentChanges, sameValue } from '../model/topic-content';
 import { BOARD, snapshot, USER } from '../test-fixtures';
 
@@ -174,6 +174,11 @@ export class FakeMindMapServer {
       changedRanges.set(range.id, next);
     };
     const live = (id: string) => working.get(id)?.deletedAt === null;
+    /** A topic as it was live before the batch (the newcomers of the range rule, S12). */
+    const liveBefore = (id: string) => {
+      const before = this.topics.get(id);
+      return before?.deletedAt === null ? before : undefined;
+    };
     const liveParent = (topicId: string, parentId: string): string => {
       let current = working.get(parentId);
       if (!current) throw new Error(`Test server: parent ${parentId} of ${topicId} is unknown`);
@@ -355,6 +360,12 @@ export class FakeMindMapServer {
           if (title || moved) putRange(range, changes);
         } else if (op.type === 'DELETE_BOUNDARY' || op.type === 'DELETE_SUMMARY') {
           deleteRange(range);
+        } else if (!live(range.parentTopicId)) {
+          // Restoring under a deleted parent restores nothing: reported unchanged, as the server does.
+          changedRanges.set(range.id, range);
+          const topic = 'topicId' in range ? working.get(range.topicId) : undefined;
+          if (topic) changed.set(topic.id, topic);
+          resolutions.push({ kind: 'RANGE_NORMALISED', rangeId: range.id });
         } else {
           putRange(range, { deletedAt: null });
           affected.add(range.parentTopicId);
@@ -475,15 +486,19 @@ export class FakeMindMapServer {
       throw new ApiError(409, 'VERSION_CONFLICT', body.message, [], undefined, body.reason, body);
     }
 
-    // End of batch: ranges of affected parents keep their longest contiguous run, or are deleted.
+    // End of batch: ranges of affected parents keep their longest contiguous run (newcomers between members joining
+    // first, S12), or are deleted.
     while (affected.size > 0) {
       const parents = new Set(affected);
       affected.clear();
       for (const range of [...ranges.values()]) {
         if (range.deletedAt !== null || !parents.has(range.parentTopicId)) continue;
-        const memberIds = live(range.parentTopicId)
-          ? normalizeRange(range.memberIds, children(range.parentTopicId))
-          : [];
+        const siblings = live(range.parentTopicId) ? children(range.parentTopicId) : [];
+        const memberIds = normalizeRange(
+          range.memberIds,
+          siblings,
+          newcomersAmong(siblings, range.parentTopicId, (id) => liveBefore(id)),
+        );
         if (memberIds.length === 0) deleteRange(range);
         else if (!sameIds(memberIds, range.memberIds)) {
           putRange(range, { memberIds });

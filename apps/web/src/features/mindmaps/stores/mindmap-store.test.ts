@@ -1,8 +1,10 @@
 import { DEFAULT_MAP_APPEARANCE, TOPIC_TITLE_MAX_LENGTH } from '@board/contracts';
 import {
   addChild,
+  addSibling,
   addSummary,
   detach,
+  insertParent,
   moveTo,
   removeTopicKeepChildren,
   removeTopics,
@@ -366,6 +368,43 @@ describe('useMindMapStore structure', () => {
     expect(store().summaries).toEqual({});
     expect(store().relationships.r).toBeDefined();
     expect(store().relationships.r2).toBeUndefined();
+  });
+
+  it('a topic added between members joins the range (S12); one added outside does not', () => {
+    start();
+    store().applyEdit(addSibling(tree(), 'c1', () => 'n1', 'after'));
+    expect(store().boundaries.g?.memberIds).toEqual(['c1', 'n1', 'c2']);
+    expect(store().summaries.sum?.memberIds).toEqual(['c2', 'c3']);
+    expect(changes[0]!.structure?.ids.boundaries).toEqual(['g']);
+
+    store().applyEdit(addSibling(tree(), 'c3', () => 'n2', 'after'));
+    expect(store().summaries.sum?.memberIds).toEqual(['c2', 'c3']);
+  });
+
+  it('inserting a parent over an inner member keeps the range, the new parent joins (S12)', () => {
+    start();
+    store().applyEdit({
+      ranges: {
+        add: [{ id: 'all', kind: 'BOUNDARY', parentTopicId: 'a', memberIds: ['c1', 'c2', 'c3'] }],
+      },
+      select: 'c2',
+      edit: false,
+    });
+    store().applyEdit(insertParent(tree(), 'c2', () => 'p'));
+    expect(store().boundaries.all?.memberIds).toEqual(['c1', 'p', 'c3']);
+    // A member that leaves still shrinks a range it ends (longest run).
+    expect(store().boundaries.g?.memberIds).toEqual(['c1']);
+    expect(store().summaries.sum?.memberIds).toEqual(['c3']);
+  });
+
+  it('a topic moved in between members joins (S12); reordering a sibling into a range splits it', () => {
+    start();
+    store().applyEdit(moveTo(tree(), 'b', { parentId: 'a', index: 1 })!);
+    expect(store().boundaries.g?.memberIds).toEqual(['c1', 'b', 'c2']);
+
+    start();
+    store().applyEdit(moveTo(tree(), 'c3', { parentId: 'a', index: 1 })!);
+    expect(store().boundaries.g?.memberIds).toEqual(['c1']);
   });
 
   it('refuses a summary added without its summary topic, changing nothing', () => {
