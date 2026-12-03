@@ -8,7 +8,6 @@ import {
 import { contrastRatio, type ResolvedStyle, THEMES } from '@board/mindmap-engine';
 import { Select } from '@board/ui/components/select';
 import { Bold, Italic, Strikethrough, Underline } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
 
 import { resetTopicStyle, updateTopicStyle } from '../../model/mindmap-commands';
 import { paletteOf, SHAPE_OPTIONS } from '../../model/map-options';
@@ -17,6 +16,7 @@ import { ColorField } from './color-palette';
 import { MapOptionsSection } from './map-options-section';
 import { Field, PanelSection, ToggleButton } from './panel-controls';
 import { TopicStyleOptions } from './topic-style-options';
+import { useDraftNumber } from './use-draft-number';
 
 export { Field, PanelSection } from './panel-controls';
 
@@ -40,34 +40,12 @@ function FontSizeField({
   disabled: boolean;
   onChange: (size: number) => void;
 }) {
-  const [draft, setDraft] = useState(String(value));
-  const [synced, setSynced] = useState(value);
-  if (value !== synced) {
-    setSynced(value);
-    setDraft(String(value));
-  }
-  const commit = () => {
-    const size = parseFontSize(draft);
-    if (size === null) {
-      setDraft(String(value));
-      return;
-    }
-    setDraft(String(size));
-    if (size !== value) onChange(size);
-  };
-  // A draft still typed when the field goes away (another topic was selected first) is committed to its topics.
-  const pending = useRef({ draft, value, onChange });
-  useEffect(() => {
-    pending.current = { draft, value, onChange };
+  const { draft, setDraft, commit } = useDraftNumber({
+    shown: String(value),
+    parse: parseFontSize,
+    isChange: (size) => size !== value,
+    onCommit: onChange,
   });
-  useEffect(
-    () => () => {
-      const last = pending.current;
-      const size = parseFontSize(last.draft);
-      if (size !== null && size !== last.value) last.onChange(size);
-    },
-    [],
-  );
   return (
     <input
       type="number"

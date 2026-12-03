@@ -9,11 +9,11 @@ import {
 import type { ResolvedStyle } from '@board/mindmap-engine';
 import { Select } from '@board/ui/components/select';
 import { AlignCenter, AlignLeft, AlignRight } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
 
 import { BORDER_STYLE_OPTIONS, TEXT_ALIGN_OPTIONS } from '../../model/map-options';
 import { ColorField } from './color-palette';
 import { Field, ToggleButton } from './panel-controls';
+import { useDraftNumber } from './use-draft-number';
 
 const ALIGN_ICONS = { LEFT: AlignLeft, CENTER: AlignCenter, RIGHT: AlignRight } as const;
 const BORDER_WIDTHS = Array.from({ length: TOPIC_BORDER_WIDTH_MAX + 1 }, (_, width) => width);
@@ -44,37 +44,15 @@ function LineWidthField({
   disabled: boolean;
   onChange: (width: number | null) => void;
 }) {
-  const shown = formatWidth(value);
-  const [draft, setDraft] = useState(shown);
-  const [synced, setSynced] = useState(shown);
-  if (shown !== synced) {
-    setSynced(shown);
-    setDraft(shown);
-  }
   const hasOverride = (override ?? null) !== null;
-  const changed = (width: number) => override !== width && (hasOverride || width !== value);
-  const commit = () => {
-    const width = parseLineWidth(draft);
-    if (width === null) {
-      setDraft(shown);
-      return;
-    }
-    setDraft(formatWidth(width));
-    if (changed(width)) onChange(width);
-  };
-  // A draft still typed when the field goes away (another topic was selected first) is committed to its topics.
-  const pending = useRef({ draft, changed, onChange });
-  useEffect(() => {
-    pending.current = { draft, changed, onChange };
+  const { draft, setDraft, commit } = useDraftNumber({
+    shown: formatWidth(value),
+    parse: parseLineWidth,
+    format: formatWidth,
+    // A typed width equal to the drawn one is an override only when there is one already.
+    isChange: (width) => override !== width && (hasOverride || width !== value),
+    onCommit: onChange,
   });
-  useEffect(
-    () => () => {
-      const last = pending.current;
-      const width = parseLineWidth(last.draft);
-      if (width !== null && last.changed(width)) last.onChange(width);
-    },
-    [],
-  );
   return (
     <div className="flex w-40 items-center gap-1">
       <input

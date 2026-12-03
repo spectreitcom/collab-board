@@ -273,6 +273,30 @@ describe('FormatTab style options', () => {
       expect(changes).toHaveLength(1);
     });
 
+    it('writes no line width on a Thin or Thick map until one is typed', () => {
+      const changes = renderFormat();
+      for (const width of ['Thin', 'Thick']) {
+        fireEvent.click(
+          within(screen.getByRole('group', { name: 'Map line width' })).getByRole('button', {
+            name: width,
+          }),
+        );
+        const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Line width' });
+        // The drawn width is not a multiple of 0.5 (e.g. 2.5 × 0.6 = 1.5, 1.5 × 1.6 = 2.4).
+        fireEvent.focus(field);
+        fireEvent.blur(field);
+        fireEvent.keyDown(field, { key: 'Enter' });
+        act(() => useMindMapStore.getState().select(['a1'], 'a1'));
+        fireEvent.blur(screen.getByRole('spinbutton', { name: 'Line width' }));
+        act(() => useMindMapStore.getState().select(['a'], 'a'));
+        act(() => useSidePanelStore.getState().setOpen(false));
+        act(() => useSidePanelStore.getState().setOpen(true));
+      }
+      expect(styleOf('a')).toEqual({});
+      expect(styleOf('a1')).toEqual({});
+      expect(changes.filter((change) => change.ids.length > 0)).toHaveLength(0);
+    });
+
     it('applies a change to every selected topic as one step', () => {
       const changes = renderFormat();
       act(() => useMindMapStore.getState().select(['a', 'a1'], 'a'));
