@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { Injectable, Logger } from '@nestjs/common';
 
-import type { TransactionManager } from '../../application';
+import type { TransactionManager, TransactionOptions } from '../../application';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from './prisma.service';
 
@@ -36,11 +36,12 @@ export class PrismaTransactionManager implements TransactionManager {
     return this.storage.getStore() !== undefined;
   }
 
-  async run<T>(work: () => Promise<T>): Promise<T> {
+  async run<T>(work: () => Promise<T>, options?: TransactionOptions): Promise<T> {
     if (this.storage.getStore()) return work();
     const callbacks: Callback[] = [];
-    const result = await this.prisma.$transaction((client) =>
-      this.storage.run({ client, afterCommit: callbacks }, work),
+    const result = await this.prisma.$transaction(
+      (client) => this.storage.run({ client, afterCommit: callbacks }, work),
+      options?.timeoutMs === undefined ? undefined : { timeout: options.timeoutMs },
     );
     for (const callback of callbacks) this.invoke(callback);
     return result;

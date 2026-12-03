@@ -95,6 +95,20 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
   const count = async (table: string, boardId: string) =>
     (await t.sql(`select count(*) from ${table} where board_id = '${boardId}'`))[0];
 
+  const insertAsset = async (
+    map: Board,
+    uploaderId: string,
+    boardId: string,
+    status: 'READY' | 'PENDING',
+  ): Promise<string> => {
+    const id = randomUUID();
+    await t.sql(
+      `insert into assets (id, workspace_id, board_id, uploaded_by, storage_key, original_file_name, mime_type, size, status, created_at)
+       values ('${id}', '${map.workspaceId}', '${boardId}', '${uploaderId}', 'k/${id}', 'a.png', 'image/png', 10, '${status}', now())`,
+    );
+    return id;
+  };
+
   it('new mind map snapshot has revision 0 and root titled Central Topic with id = boardId', async () => {
     const { owner, map } = await setup();
     const snapshot = bodyOf<MindMapSnapshot>(
@@ -486,20 +500,6 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
       payload: { changes },
     });
 
-    const insertAsset = async (
-      map: Board,
-      uploaderId: string,
-      boardId: string,
-      status: 'READY' | 'PENDING',
-    ): Promise<string> => {
-      const id = randomUUID();
-      await t.sql(
-        `insert into assets (id, workspace_id, board_id, uploaded_by, storage_key, original_file_name, mime_type, size, status, created_at)
-         values ('${id}', '${map.workspaceId}', '${boardId}', '${uploaderId}', 'k/${id}', 'a.png', 'image/png', 10, '${status}', now())`,
-      );
-      return id;
-    };
-
     it('round-trips note, markers, labels, hyperlink and style through the result, snapshot and changes', async () => {
       const { owner, map } = await setup();
       const topic = addTopic(map.id);
@@ -724,16 +724,31 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
     const snapshotOf = async (user: TestUser, boardId: string) =>
       bodyOf<MindMapSnapshot>(await user.get(`/boards/${boardId}/mindmap`).expect(200));
 
+    const sorted = <T>(rows: T[]): T[] =>
+      rows
+        .map((row) => [JSON.stringify(row), row] as const)
+        .sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0))
+        .map(([, row]) => row);
+
     /** Ids replaced by titles: equal for a map and its copy when the content is the same. */
     function shape(snapshot: MindMapSnapshot) {
       const title = new Map(snapshot.topics.map((topic) => [topic.id, topic.title]));
       const name = (topicId: string | null) => (topicId === null ? null : title.get(topicId));
+      // The sibling order by (orderKey, id), not the keys: the copier re-keys tied siblings. Floating topics are
+      // ranked among themselves (the root is not ordered).
+      const ranked = snapshot.topics
+        .filter((topic) => topic.parentId !== null || topic.floatingPosition !== null)
+        .sort((x, y) =>
+          x.orderKey < y.orderKey ? -1 : x.orderKey > y.orderKey ? 1 : x.id < y.id ? -1 : 1,
+        );
+      const position = (topic: MindMapSnapshot['topics'][number]) =>
+        ranked.filter((other) => other.parentId === topic.parentId).indexOf(topic);
       return {
         topics: snapshot.topics
           .map((topic) => ({
             title: topic.title,
             parent: name(topic.parentId),
-            orderKey: topic.orderKey,
+            position: position(topic),
             side: topic.side,
             note: topic.note,
             style: topic.style,
@@ -741,13 +756,20 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
             summary: topic.summaryId === null ? null : 'summary',
           }))
           .sort((x, y) => x.title.localeCompare(y.title)),
-        relationships: snapshot.relationships.map((r) => [name(r.fromTopicId), name(r.toTopicId)]),
-        boundaries: snapshot.boundaries.map((r) => [name(r.parentTopicId), r.memberIds.map(name)]),
-        summaries: snapshot.summaries.map((r) => [
-          name(r.parentTopicId),
-          r.memberIds.map(name),
-          name(r.topicId),
-        ]),
+        // Sorted: the snapshot does not order these arrays.
+        relationships: sorted(
+          snapshot.relationships.map((r) => [name(r.fromTopicId), name(r.toTopicId)]),
+        ),
+        boundaries: sorted(
+          snapshot.boundaries.map((r) => [name(r.parentTopicId), r.memberIds.map(name)]),
+        ),
+        summaries: sorted(
+          snapshot.summaries.map((r) => [
+            name(r.parentTopicId),
+            r.memberIds.map(name),
+            name(r.topicId),
+          ]),
+        ),
         settings: { ...snapshot.settings, version: undefined },
       };
     }
@@ -944,5 +966,81 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
         expect([shape(before), shape(after)]).toContainEqual(copied);
       }
     });
+
+    it('a copy inside the duplicated map may show an image the map already shows (P9)', async () => {
+      const { owner, map } = await setup();
+      const image = addTopic(map.id, 'a0', 'Pictured');
+      await submit(owner, batch(map.id, [image])).expect(200);
+      const asset = await insertAsset(map, owner.id, map.id, 'READY');
+      await submit(owner, {
+        ...batch(map.id, [
+          {
+            type: 'UPDATE_TOPIC',
+            topicId: image.topicId,
+            expectedVersion: 1,
+            payload: { changes: { image: { assetId: asset, width: 120 } } },
+          },
+        ]),
+        baseRevision: '1',
+      }).expect(200);
+      const copy = bodyOf<Board>(await owner.post(`/boards/${map.id}/duplicate`).expect(201));
+      // The copy's topic keeps the source board's asset (P5).
+      expect((await snapshotOf(owner, copy.id)).topics.map((x) => x.image)).toContainEqual({
+        assetId: asset,
+        width: 120,
+      });
+
+      // Pasting that topic in the copy: ADD_TOPIC, then the content including the image.
+      const pasted = addTopic(copy.id, 'b0', 'Pasted');
+      await submit(owner, { ...batch(copy.id, [pasted]), baseRevision: '1' }).expect(200);
+      const ok = bodyOf<MindMapOperationResult>(
+        await submit(owner, {
+          ...batch(copy.id, [
+            {
+              type: 'UPDATE_TOPIC',
+              topicId: pasted.topicId,
+              expectedVersion: 1,
+              payload: { changes: { note: 'n', image: { assetId: asset, width: 120 } } },
+            },
+          ]),
+          baseRevision: '2',
+        }).expect(200),
+      );
+      expect(ok.topics[0]).toMatchObject({ note: 'n', image: { assetId: asset, width: 120 } });
+
+      // An asset of the source board no topic of the copy shows is still refused there.
+      const unused = await insertAsset(map, owner.id, map.id, 'READY');
+      const refused = await submit(owner, {
+        ...batch(copy.id, [
+          {
+            type: 'UPDATE_TOPIC',
+            topicId: pasted.topicId,
+            expectedVersion: 2,
+            payload: { changes: { image: { assetId: unused, width: 120 } } },
+          },
+        ]),
+        baseRevision: '3',
+      }).expect(422);
+      expect(errorOf(refused).reason).toBe('ASSET_NOT_USABLE');
+    });
+
+    it('copies a map at the topic limit (10 000 topics) within the transaction timeout', async () => {
+      const { owner, map } = await setup();
+      // Creates the map row and its root; the other topics are inserted directly (batches are capped).
+      await submit(owner, batch(map.id, [addTopic(map.id, 'a0', 'First')])).expect(200);
+      await t.sql(
+        `insert into mind_map_topics (id, board_id, parent_id, order_key, side, title, version, created_by, updated_by, created_at, updated_at)
+         select gen_random_uuid(), '${map.id}', '${map.id}', 'b' || lpad(i::text, 5, '0'), null, 'T' || i, 1, '${owner.id}', '${owner.id}', now(), now()
+         from generate_series(1, 9998) as i`,
+      );
+      expect(await count('mind_map_topics', map.id)).toBe('10000');
+
+      const started = performance.now();
+      const copy = bodyOf<Board>(await owner.post(`/boards/${map.id}/duplicate`).expect(201));
+      const elapsed = Math.round(performance.now() - started);
+      // Recorded in PROGRESS.md (final review of MM4).
+      process.stdout.write(`duplicate of a 10 000-topic map took ${elapsed} ms\n`);
+      expect(await count('mind_map_topics', copy.id)).toBe('10000');
+    }, 60_000);
   });
 });

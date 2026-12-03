@@ -13,6 +13,7 @@ import {
   type TopicProps,
   TopicRange,
   type TopicRangeProps,
+  compareSiblings,
 } from '../domain';
 import { CopyMindMapContent } from './copy-mindmap-content';
 
@@ -324,5 +325,40 @@ describe('CopyMindMapContent', () => {
     expect(maps.of(maps.topics, TARGET)).toEqual([
       expect.objectContaining({ id: TARGET, parentId: null, title: 'Central Topic' }),
     ]);
+  });
+
+  it('keeps the sibling order of topics sharing an order key (re-keys the tied ones, the others keep theirs)', async () => {
+    const { maps, copier } = setup();
+    // The source breaks the ties by id; the copy's random ids would not.
+    const tied = ['1', '2', '3', '4', '5'].map(
+      (digit) => `${digit}0000000-0000-4000-8000-000000000000`,
+    );
+    maps.topics.push(
+      topic({ id: SOURCE, parentId: null }),
+      topic({ id: id(), parentId: SOURCE, orderKey: 'a0', title: 'first' }),
+      ...tied.map((tid, i) =>
+        topic({ id: tid, parentId: SOURCE, orderKey: 'a1', title: `tie ${i}` }),
+      ),
+      topic({ id: id(), parentId: SOURCE, orderKey: 'a2', title: 'last' }),
+    );
+    await copier.copy({ sourceBoardId: SOURCE, targetBoardId: TARGET, actorId: alice, now: NOW });
+
+    const children = maps
+      .of(maps.topics, TARGET)
+      .filter((t) => t.parentId === TARGET)
+      .sort(compareSiblings);
+    expect(children.map((t) => t.title)).toEqual([
+      'first',
+      'tie 0',
+      'tie 1',
+      'tie 2',
+      'tie 3',
+      'tie 4',
+      'last',
+    ]);
+    expect(new Set(children.map((t) => t.orderKey)).size).toBe(children.length);
+    expect(children[0]!.orderKey).toBe('a0');
+    expect(children[1]!.orderKey).toBe('a1');
+    expect(children[6]!.orderKey).toBe('a2');
   });
 });

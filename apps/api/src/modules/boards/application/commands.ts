@@ -207,6 +207,12 @@ export class DuplicateBoardCommand {
 }
 
 /**
+ * A copy of a map at the topic limit (10 000 topics) took about 3 s in the integration test, close to Prisma's 5 s
+ * default transaction timeout; the copy gets more room.
+ */
+export const DUPLICATE_TRANSACTION_TIMEOUT_MS = 30_000;
+
+/**
  * Anyone who can view the board and create boards in its workspace may duplicate it; they own the copy. The content
  * copier of the board kind (if any) copies the content in the same transaction, so the copy is a consistent snapshot.
  */
@@ -236,15 +242,18 @@ export class DuplicateBoardHandler implements ICommandHandler<DuplicateBoardComm
       name: BoardName.create(name),
       now,
     });
-    await this.tx.run(async () => {
-      await this.uow.commit(copy);
-      await this.copiers.copierFor(board.kind)?.copy({
-        sourceBoardId: board.id,
-        targetBoardId: copy.id,
-        actorId: command.actorId,
-        now,
-      });
-    });
+    await this.tx.run(
+      async () => {
+        await this.uow.commit(copy);
+        await this.copiers.copierFor(board.kind)?.copy({
+          sourceBoardId: board.id,
+          targetBoardId: copy.id,
+          actorId: command.actorId,
+          now,
+        });
+      },
+      { timeoutMs: DUPLICATE_TRANSACTION_TIMEOUT_MS },
+    );
     return this.views.byId(copy.id, command.actorId);
   }
 }

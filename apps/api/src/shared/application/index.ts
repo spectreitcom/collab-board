@@ -10,7 +10,11 @@ export {
   type OutboxEventHandler,
   toIntegrationEvent,
 } from './outbox';
-export { TRANSACTION_MANAGER, type TransactionManager } from './transaction-manager';
+export {
+  TRANSACTION_MANAGER,
+  type TransactionManager,
+  type TransactionOptions,
+} from './transaction-manager';
 export {
   ASSET_DIRECTORY,
   type AssetDirectory,

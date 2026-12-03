@@ -1,4 +1,5 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
+import { generateNKeysBetween } from 'fractional-indexing';
 
 import {
   BOARD_CONTENT_COPIERS,
@@ -15,6 +16,7 @@ import {
   type MindMapJournal,
   type MindMapJournalResult,
   type MindMapRepository,
+  compareSiblings,
   Relationship,
   Topic,
   TopicRange,
@@ -99,8 +101,13 @@ function remapContent(
 
   // Topics reachable from the root or a floating topic through live parents, with their new ids.
   const children = new Map<string | null, Topic[]>();
-  for (const topic of content.topics)
-    children.set(topic.parentId, [...(children.get(topic.parentId) ?? []), topic]);
+  for (const topic of content.topics) {
+    const siblings = children.get(topic.parentId);
+    if (siblings) siblings.push(topic);
+    else children.set(topic.parentId, [topic]);
+  }
+  // The root is not ordered among the floating topics.
+  const orderKeys = untiedOrderKeys(children, sourceBoardId);
   const topicIds = new Map<string, string>();
   const reached: Topic[] = [];
   for (let frontier = children.get(null) ?? []; frontier.length > 0;) {
@@ -161,6 +168,7 @@ function remapContent(
       id: topicIds.get(t.id)!,
       boardId: targetBoardId,
       parentId: t.parentId === null ? null : topicIds.get(t.parentId)!,
+      orderKey: orderKeys.get(t.id) ?? t.orderKey,
       summaryId: t.summaryId === null ? null : (rangeIds.get(t.summaryId) ?? null),
       createdBy: actor,
       updatedBy: actor,
@@ -168,4 +176,41 @@ function remapContent(
   });
 
   return { topics, relationships, ranges };
+}
+
+/**
+ * New order keys for siblings that share one. The source orders them by id (`compareSiblings`), which the copy's new
+ * random ids would not preserve: the first of a tied run keeps the key, the others get keys between it and the next
+ * distinct key, in source order. Untied siblings keep their keys.
+ */
+function untiedOrderKeys(
+  children: ReadonlyMap<string | null, readonly Topic[]>,
+  rootId: string,
+): Map<string, string> {
+  const keys = new Map<string, string>();
+  for (const siblings of children.values()) {
+    const ordered = siblings.filter((topic) => topic.id !== rootId).sort(compareSiblings);
+    for (let start = 0; start < ordered.length;) {
+      const key = ordered[start]!.orderKey;
+      let end = start + 1;
+      while (end < ordered.length && ordered[end]!.orderKey === key) end++;
+      if (end - start > 1) {
+        const next = end < ordered.length ? ordered[end]!.orderKey : null;
+        const fresh = keysAfter(key, next, end - start - 1);
+        for (let i = start + 1; i < end && fresh; i++)
+          keys.set(ordered[i]!.id, fresh[i - start - 1]!);
+      }
+      start = end;
+    }
+  }
+  return keys;
+}
+
+/** `n` keys between `key` and `next`; null for keys that are not fractional indexes (stored keys are only bounded). */
+function keysAfter(key: string, next: string | null, n: number): string[] | null {
+  try {
+    return generateNKeysBetween(key, next, n);
+  } catch {
+    return null;
+  }
 }
