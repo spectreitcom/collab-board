@@ -7,6 +7,15 @@ import {
   MindMapOperationSchema,
   MindMapSettingsSchema,
   MindMapTopicSchema,
+  BackgroundPatternSchema,
+  TopicBorderStyleSchema,
+  BranchColoringSchema,
+  MapFontFamilySchema,
+  MapLineWidthSchema,
+  MapSpacingSchema,
+  TopicTextAlignSchema,
+  ThemeIdSchema,
+  TopicShapeSchema,
   TOPIC_TITLE_MAX_LENGTH,
   TopicLabelsSchema,
   TopicMarkersSchema,
@@ -141,6 +150,11 @@ describe('mind map content contracts', () => {
       theme: 'default',
       branchColoring: 'NONE',
       lineStyle: 'CURVED',
+      spacing: 'NORMAL',
+      lineWidth: 'NORMAL',
+      taperedBranches: false,
+      fontFamily: 'SANS',
+      backgroundPattern: 'NONE',
       version: 1,
     });
   });
@@ -207,5 +221,56 @@ describe('mind map content contracts', () => {
         .success,
     ).toBe(true);
     expect(MindMapOperationSchema.safeParse(op({ theme: 'neon' })).success).toBe(false);
+  });
+
+  it('parses every new style enum value', () => {
+    const all: [{ safeParse: (v: unknown) => { success: boolean } }, string[]][] = [
+      [ThemeIdSchema, ['pastel', 'midnight', 'graphite', 'forest', 'ocean', 'sunset', 'contrast']],
+      [BranchColoringSchema, ['MONO', 'LEVEL', 'RAINBOW_FILL']],
+      [TopicShapeSchema, ['DIAMOND', 'HEXAGON', 'CAPSULE', 'PARALLELOGRAM', 'CLOUD']],
+      [MapSpacingSchema, ['COMPACT', 'NORMAL', 'SPACIOUS']],
+      [MapLineWidthSchema, ['THIN', 'NORMAL', 'THICK']],
+      [MapFontFamilySchema, ['SANS', 'SERIF', 'MONO', 'HANDWRITTEN']],
+      [BackgroundPatternSchema, ['NONE', 'DOTS', 'GRID']],
+      [TopicBorderStyleSchema, ['SOLID', 'DASHED', 'DOTTED']],
+      [TopicTextAlignSchema, ['LEFT', 'CENTER', 'RIGHT']],
+    ];
+    for (const [schema, values] of all) {
+      for (const value of values) expect(schema.safeParse(value).success).toBe(true);
+      expect(schema.safeParse('nope').success).toBe(false);
+    }
+  });
+
+  it('validates the new topic style fields', () => {
+    const parse = (style: Record<string, unknown>): boolean =>
+      MindMapTopicSchema.safeParse({ ...mm1Topic, style }).success;
+    expect(
+      parse({
+        borderWidth: 8,
+        borderStyle: 'DASHED',
+        textAlign: 'RIGHT',
+        underline: true,
+        strikethrough: false,
+        lineColor: '#112233',
+        lineWidth: 0.5,
+      }),
+    ).toBe(true);
+    expect(parse({ borderWidth: 0, lineColor: null, lineWidth: null })).toBe(true);
+    expect(parse({ lineWidth: 12 })).toBe(true);
+    expect(parse({ lineWidth: 1.5 })).toBe(true);
+    expect(parse({ borderWidth: 9 })).toBe(false);
+    expect(parse({ lineWidth: 0.3 })).toBe(false);
+    expect(parse({ lineWidth: 0.75 })).toBe(false);
+    expect(parse({ lineWidth: 13 })).toBe(false);
+    expect(parse({ lineColor: 'red' })).toBe(false);
+  });
+
+  it('accepts new appearance keys in UPDATE_MAP', () => {
+    const op = {
+      type: 'UPDATE_MAP',
+      expectedVersion: 1,
+      payload: { changes: { spacing: 'COMPACT' } },
+    };
+    expect(MindMapOperationSchema.safeParse(op).success).toBe(true);
   });
 });

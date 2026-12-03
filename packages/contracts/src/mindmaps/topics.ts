@@ -4,9 +4,15 @@ import { WebUrlSchema } from '../canvas/embeds.js';
 import { OrderKeySchema } from '../canvas/operations.js';
 import { IdSchema, RevisionSchema } from '../common/ids.js';
 import {
+  BackgroundPatternSchema,
+  TopicBorderStyleSchema,
   BranchColoringSchema,
   LineStyleSchema,
+  MapFontFamilySchema,
+  MapLineWidthSchema,
+  MapSpacingSchema,
   MindMapLayoutSchema,
+  TopicTextAlignSchema,
   ThemeIdSchema,
   TopicShapeSchema,
   TopicSideSchema,
@@ -20,6 +26,9 @@ export const MAX_LABELS_PER_TOPIC = 10;
 export const LABEL_MAX_LENGTH = 50;
 export const TOPIC_FONT_SIZE_MIN = 10;
 export const TOPIC_FONT_SIZE_MAX = 48;
+export const TOPIC_BORDER_WIDTH_MAX = 8;
+export const TOPIC_LINE_WIDTH_MIN = 0.5;
+export const TOPIC_LINE_WIDTH_MAX = 12;
 export const TOPIC_IMAGE_WIDTH_MIN = 16;
 export const TOPIC_IMAGE_WIDTH_MAX = 800;
 
@@ -52,6 +61,19 @@ export const TopicStyleSchema = z.strictObject({
   fontSize: z.number().int().min(TOPIC_FONT_SIZE_MIN).max(TOPIC_FONT_SIZE_MAX).optional(),
   bold: z.boolean().optional(),
   italic: z.boolean().optional(),
+  borderWidth: z.number().int().min(0).max(TOPIC_BORDER_WIDTH_MAX).optional(),
+  borderStyle: TopicBorderStyleSchema.optional(),
+  textAlign: TopicTextAlignSchema.optional(),
+  underline: z.boolean().optional(),
+  strikethrough: z.boolean().optional(),
+  lineColor: TopicColorSchema.nullable().optional(),
+  lineWidth: z
+    .number()
+    .min(TOPIC_LINE_WIDTH_MIN)
+    .max(TOPIC_LINE_WIDTH_MAX)
+    .multipleOf(0.5)
+    .nullable()
+    .optional(),
 });
 export type TopicStyle = z.infer<typeof TopicStyleSchema>;
 
@@ -91,6 +113,11 @@ export const MindMapSettingsSchema = z.object({
   theme: ThemeIdSchema.default('default'),
   branchColoring: BranchColoringSchema.default('NONE'),
   lineStyle: LineStyleSchema.default('CURVED'),
+  spacing: MapSpacingSchema.default('NORMAL'),
+  lineWidth: MapLineWidthSchema.default('NORMAL'),
+  taperedBranches: z.boolean().default(false),
+  fontFamily: MapFontFamilySchema.default('SANS'),
+  backgroundPattern: BackgroundPatternSchema.default('NONE'),
   version: z.number().int().min(1),
 });
 export type MindMapSettings = z.infer<typeof MindMapSettingsSchema>;
@@ -100,7 +127,22 @@ export const DEFAULT_MAP_APPEARANCE = {
   theme: 'default',
   branchColoring: 'NONE',
   lineStyle: 'CURVED',
-} as const satisfies Pick<MindMapSettings, 'theme' | 'branchColoring' | 'lineStyle'>;
+  spacing: 'NORMAL',
+  lineWidth: 'NORMAL',
+  taperedBranches: false,
+  fontFamily: 'SANS',
+  backgroundPattern: 'NONE',
+} as const satisfies Pick<
+  MindMapSettings,
+  | 'theme'
+  | 'branchColoring'
+  | 'lineStyle'
+  | 'spacing'
+  | 'lineWidth'
+  | 'taperedBranches'
+  | 'fontFamily'
+  | 'backgroundPattern'
+>;
 
 /** Consistent mind map state at one revision. Live topics only. */
 export const MindMapSnapshotSchema = z.object({
