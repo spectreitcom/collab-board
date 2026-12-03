@@ -2,6 +2,7 @@ import {
   BOUNDARY_TITLE_MAX_LENGTH,
   LABEL_MAX_LENGTH,
   MAX_LABELS_PER_TOPIC,
+  MAX_RANGE_MEMBERS,
   MAX_RELATIONSHIPS_PER_MAP,
   MAX_TOPICS_PER_MAP,
   type MarkerId,
@@ -54,11 +55,19 @@ export interface ClipboardMapState extends MindMapSource {
   readonly boardId: string;
 }
 
-/** A paste: the edit to apply, the notice of a refused paste, or `null` (nothing to paste: left to the browser). */
-export type PasteResult = TreeEdit | { error: string } | null;
+/**
+ * A paste or duplicate: the edit to apply with a notice of what was left out or shortened (`null`: nothing), the
+ * notice of a refused paste, or `null` (nothing to paste: left to the browser).
+ */
+export type PasteResult = { edit: TreeEdit; notice: string | null } | { error: string } | null;
+export type DuplicateResult = PasteResult;
 
-/** A duplicate; `notice` tells what could not be duplicated. */
-export type DuplicateResult = { edit: TreeEdit; notice: string | null } | { error: string } | null;
+export const IMAGES_NOTICE = 'Images were not copied: they belong to another board.';
+export const SHORTENED_NOTICE =
+  'Some pasted text, labels, markers, links or styles did not fit the limits and were shortened or left out.';
+export const LARGE_RANGES_NOTICE = `Boundaries and summaries over more than ${MAX_RANGE_MEMBERS} topics were left out.`;
+export const FLOATING_RANGES_NOTICE =
+  'Boundaries and summaries need a parent topic: they were left out of the floating copy.';
 
 /** What a clipboard JSON carries besides the engine's `BranchClipboard`: the board it was copied from. */
 interface CopiedBranches {
@@ -235,29 +244,107 @@ function fitMarkers(markers: readonly string[]): MarkerId[] {
   return fitted;
 }
 
-/** Pasted content within the contract; images only on the board they were copied from (assets are per board). */
-function fitContent(content: TopicContent, keepImage: boolean): TopicContent {
+/** What fitting pasted content lost: images of another board, or anything else cut or left out. */
+interface Losses {
+  images: boolean;
+  shortened: boolean;
+}
+
+/**
+ * Pasted content within the contract; images only on the board they were copied from (assets are per board). A title
+ * over the limit continues at the start of the note, so no text is lost below the note limit.
+ */
+function fitTopic(
+  title: string,
+  content: TopicContent,
+  keepImage: boolean,
+  losses: Losses,
+): { title: string; content: TopicContent } {
+  const fittedTitle = truncate(title, TOPIC_TITLE_MAX_LENGTH);
+  const overflow = title.slice(fittedTitle.length);
+  const fullNote =
+    overflow === ''
+      ? content.note
+      : content.note === ''
+        ? overflow
+        : `${overflow}\n\n${content.note}`;
+  const note = truncate(fullNote, TOPIC_NOTE_MAX_LENGTH);
   const hyperlink = content.hyperlink === null ? null : WebUrlSchema.safeParse(content.hyperlink);
   const image = keepImage && content.image ? TopicImageSchema.safeParse(content.image) : null;
-  return {
-    note: truncate(content.note, TOPIC_NOTE_MAX_LENGTH),
+  const fitted: TopicContent = {
+    note,
     markers: fitMarkers(content.markers),
     labels: fitLabels(content.labels),
     hyperlink: hyperlink?.success ? hyperlink.data : null,
     image: image?.success ? image.data : null,
     style: fitStyle(content.style),
   };
+  if (content.image && !keepImage) losses.images = true;
+  if (
+    note !== fullNote ||
+    (hyperlink !== null && !hyperlink.success) ||
+    (image !== null && !image.success) ||
+    fitted.markers.length !== content.markers.length ||
+    !sameStrings(fitted.labels, content.labels) ||
+    Object.keys(fitted.style).length !== Object.keys(content.style).length
+  )
+    losses.shortened = true;
+  return { title: fittedTitle, content: fitted };
+}
+
+const sameStrings = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((value, i) => value === b[i]);
+
+/** `text` cut to `max`, noting the loss. */
+function fitText(text: string, max: number, losses: Losses): string {
+  const fitted = truncate(text, max);
+  if (fitted !== text) losses.shortened = true;
+  return fitted;
+}
+
+/**
+ * Leaves out boundaries and summaries over more than `MAX_RANGE_MEMBERS` topics (only a crafted clipboard has them):
+ * a summary goes with its summary topic's subtree and the relationships touching it.
+ */
+function withoutLargeRanges(edit: TreeEdit): { edit: TreeEdit; dropped: boolean } {
+  const large = (edit.ranges?.add ?? []).filter((r) => r.memberIds.length > MAX_RANGE_MEMBERS);
+  if (large.length === 0) return { edit, dropped: false };
+  const removed = new Set(
+    large.flatMap((r) => (r.kind === 'SUMMARY' && r.topicId ? [r.topicId] : [])),
+  );
+  // `add` is parent-first (pre-order), so one pass takes whole subtrees.
+  for (const add of edit.add ?? [])
+    if (add.parentId !== null && removed.has(add.parentId)) removed.add(add.id);
+  const largeIds = new Set(large.map((r) => r.id));
+  return {
+    edit: {
+      ...edit,
+      add: edit.add?.filter((add) => !removed.has(add.id)),
+      ranges: { ...edit.ranges, add: edit.ranges?.add?.filter((r) => !largeIds.has(r.id)) },
+      ...(edit.relationships && {
+        relationships: {
+          ...edit.relationships,
+          add: edit.relationships.add?.filter(
+            (r) => !removed.has(r.fromTopicId) && !removed.has(r.toTopicId),
+          ),
+        },
+      }),
+    },
+    dropped: true,
+  };
 }
 
 /**
  * The pasted edit checked against the limits (topics per paste and per map, relationships per map) and fitted into
- * the contract. A refused paste changes nothing and says why.
+ * the contract. A refused paste changes nothing and says why; what was left out or shortened gets a notice.
  */
 function finish(
-  edit: TreeEdit,
+  pasted: TreeEdit,
   state: ClipboardMapState,
   keepImages: boolean,
-): TreeEdit | { error: string } {
+  extraNotice: string | null = null,
+): PasteResult {
+  const { edit, dropped } = withoutLargeRanges(pasted);
   const topics = edit.add?.length ?? 0;
   const room = Math.max(0, MAX_TOPICS_PER_MAP - Object.keys(state.topics).length);
   const topicLimit = Math.min(MAX_PASTE_TOPICS, room);
@@ -272,20 +359,21 @@ function finish(
     return {
       error: `Too many relationships to paste (${relationships}). The limit is ${relationshipRoom}.`,
     };
-  return {
+  const losses: Losses = { images: false, shortened: false };
+  const fitted: TreeEdit = {
     ...edit,
-    add: edit.add?.map((add) => ({
-      ...add,
-      title: truncate(add.title, TOPIC_TITLE_MAX_LENGTH),
-      ...(add.content && { content: fitContent(add.content, keepImages) }),
-    })),
+    add: edit.add?.map((add) => {
+      if (!add.content)
+        return { ...add, title: fitText(add.title, TOPIC_TITLE_MAX_LENGTH, losses) };
+      return { ...add, ...fitTopic(add.title, add.content, keepImages, losses) };
+    }),
     ...(edit.ranges && {
       ranges: {
         ...edit.ranges,
         add: edit.ranges.add?.map((range) =>
           range.title === undefined
             ? range
-            : { ...range, title: truncate(range.title, BOUNDARY_TITLE_MAX_LENGTH) },
+            : { ...range, title: fitText(range.title, BOUNDARY_TITLE_MAX_LENGTH, losses) },
         ),
       },
     }),
@@ -297,12 +385,19 @@ function finish(
             ? relationship
             : {
                 ...relationship,
-                label: truncate(relationship.label, RELATIONSHIP_LABEL_MAX_LENGTH),
+                label: fitText(relationship.label, RELATIONSHIP_LABEL_MAX_LENGTH, losses),
               },
         ),
       },
     }),
   };
+  const notices = [
+    extraNotice,
+    dropped ? LARGE_RANGES_NOTICE : null,
+    losses.images ? IMAGES_NOTICE : null,
+    losses.shortened ? SHORTENED_NOTICE : null,
+  ].filter((notice) => notice !== null);
+  return { edit: fitted, notice: notices.length > 0 ? notices.join(' ') : null };
 }
 
 /** Ordinary children of `parentId` (no summary topics) in sibling order. */
@@ -384,8 +479,7 @@ function floatingCopy(clip: BranchClipboard): { clip: BranchClipboard; notice: s
       summaries: clip.summaries.filter((s) => s.parentTopicId !== null),
       boundaries: clip.boundaries.filter((b) => b.parentTopicId !== null),
     },
-    notice:
-      'Boundaries and summaries need a parent topic: they were left out of the floating copy.',
+    notice: FLOATING_RANGES_NOTICE,
   };
 }
 
@@ -431,7 +525,5 @@ export function duplicateBranches(
     };
   }
   const edit = instantiateBranches(clip, target, newId);
-  if (!edit) return null;
-  const finished = finish(edit, state, true);
-  return 'error' in finished ? finished : { edit: finished, notice };
+  return edit && finish(edit, state, true, notice);
 }

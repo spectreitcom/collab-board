@@ -53,14 +53,16 @@ export function cutSelectionTo(data: Pick<DataTransfer, 'setData'>): boolean {
 const removeSelected = (ids: readonly string[]) =>
   edit((tree) => removeTopics(tree, ids, store().settings?.layout ?? 'MAP'));
 
-/** Applies a paste (or shows why it was refused). */
+/** Applies a paste or duplicate, then tells what was left out; a refused one only shows why. */
 function applyPaste(result: PasteResult): boolean {
   if (result === null) return false;
   if ('error' in result) {
     showMindMapNotice(result.error);
     return true;
   }
-  return edit(() => result);
+  if (!edit(() => result.edit)) return false;
+  if (result.notice) showMindMapNotice(result.notice);
+  return true;
 }
 
 /**
@@ -78,14 +80,7 @@ export function duplicateSelection(): boolean {
   const state = mapState();
   const { primary, editing } = store();
   if (!state || !canEditMap() || editing || primary === null) return false;
-  const result = duplicateBranches(state, editTargets(), primary);
-  if (result === null) return false;
-  if ('error' in result) {
-    showMindMapNotice(result.error);
-    return true;
-  }
-  if (result.notice) showMindMapNotice(result.notice);
-  return edit(() => result.edit);
+  return applyPaste(duplicateBranches(state, editTargets(), primary));
 }
 
 /**

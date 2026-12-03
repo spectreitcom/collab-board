@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MindMapHistory, storeHistoryTarget } from '../history/mindmap-history';
 import { useMindMapHistoryStore } from '../history/connect-mindmap-history';
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
-import { BOARD, boundary, relationship, SESSION, snapshot, topic } from '../test-fixtures';
+import { BOARD, boundary, relationship, SESSION, snapshot, summary, topic } from '../test-fixtures';
 import {
   copySelectionTo,
   cutSelectionTo,
@@ -132,6 +132,39 @@ describe('clipboard commands', () => {
     expect(Object.keys(store().topics)).toHaveLength(before);
     expect(store().relationships).toEqual({});
     expect(store().boundaries).toEqual({});
+  });
+
+  it('tells the user when images of another map were not pasted', () => {
+    startMapA();
+    store().updateTopics(['a1'], {
+      image: { assetId: '11111111-1111-4111-8111-111111111111', width: 120 },
+    });
+    store().select(['a'], 'a');
+    const data = transfer();
+    copySelectionTo(data);
+    startMapB();
+    store().select(['x'], 'x');
+    expect(pasteFrom(data)).toBe(true);
+    expect(useMindMapHistoryStore.getState().notice).toBe(
+      'Images were not copied: they belong to another board.',
+    );
+    expect(Object.values(store().topics).every((t) => t.image === null)).toBe(true);
+  });
+
+  it('shows the duplicate notice only when the duplicate was applied', () => {
+    // No central topic: the map cannot be edited, so the floating duplicate is refused.
+    const floating = [
+      topic('a', BOARD, 'a0', { side: 'RIGHT' }),
+      topic('a1', 'a', 'a0'),
+      topic('a2', 'a', 'a1'),
+      topic('s', 'a', 'a2', { summaryId: 'sum' }),
+      topic('f', null, 'a0', { floatingPosition: { x: 0, y: 300 } }),
+    ];
+    const snap = snapshot(floating, { summaries: [summary('sum', 'a', ['a1', 'a2'], 's')] });
+    store().start(SESSION, { ...snap, topics: snap.topics.filter((t) => t.id !== BOARD) }, []);
+    store().select(['a1', 'a2', 'f'], 'f');
+    expect(duplicateSelection()).toBe(false);
+    expect(useMindMapHistoryStore.getState().notice).toBeNull();
   });
 
   it('cuts as one step: the clipboard gets the branch, the map loses it', () => {

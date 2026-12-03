@@ -437,7 +437,7 @@ describe('MindMapSync', () => {
       newId,
     );
     if (!pasted || 'error' in pasted) throw new Error('expected an edit');
-    store().applyEdit(pasted);
+    store().applyEdit(pasted.edit);
     await vi.advanceTimersByTimeAsync(4_000);
 
     expect(sync.unsaved).toBe(false);

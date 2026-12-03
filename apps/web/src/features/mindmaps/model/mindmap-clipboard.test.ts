@@ -82,9 +82,19 @@ const isEdit = (result: unknown): result is TreeEdit =>
   result !== null && typeof result === 'object' && 'select' in result;
 
 function edit(result: ReturnType<typeof readPaste>): TreeEdit {
-  if (!isEdit(result)) throw new Error(`Expected an edit, got ${JSON.stringify(result)}`);
-  return result;
+  const found = isEdit(result) ? result : result && 'edit' in result ? result.edit : null;
+  if (!found) throw new Error(`Expected an edit, got ${JSON.stringify(result)}`);
+  return found;
 }
+
+/** The notice of a paste that went through (`null`: nothing was left out). */
+const noticeOf = (result: ReturnType<typeof readPaste>): string | null =>
+  result && 'notice' in result ? result.notice : null;
+
+const IMAGES = 'Images were not copied: they belong to another board.';
+const SHORTENED =
+  'Some pasted text, labels, markers, links or styles did not fit the limits and were shortened or left out.';
+const LARGE_RANGES = 'Boundaries and summaries over more than 500 topics were left out.';
 
 describe('writeBranches', () => {
   it('writes the mind map JSON and the Markdown of the copied branches', () => {
@@ -157,7 +167,9 @@ describe('readPaste', () => {
   it('keeps the content of copied topics on the same map', () => {
     const data = transfer();
     writeBranches(data, mapA(), ['a1']);
-    const [a1] = edit(readPaste(data, mapA(), 'b', uuid)).add ?? [];
+    const result = readPaste(data, mapA(), 'b', uuid);
+    expect(noticeOf(result)).toBeNull();
+    const [a1] = edit(result).add ?? [];
     expect(a1?.content).toEqual({
       note: 'Note of A1',
       labels: ['one', 'two'],
@@ -171,9 +183,104 @@ describe('readPaste', () => {
   it('leaves out images copied from another map (their assets belong to that board)', () => {
     const data = transfer();
     writeBranches(data, mapA(), ['a1']);
-    const [a1] = edit(readPaste(data, mapB(), 'x', uuid)).add ?? [];
+    const result = readPaste(data, mapB(), 'x', uuid);
+    const [a1] = edit(result).add ?? [];
     expect(a1?.content?.image).toBeNull();
     expect(a1?.content?.note).toBe('Note of A1');
+    expect(noticeOf(result)).toBe(IMAGES);
+  });
+
+  it('gives no image notice for a cross-map paste without images', () => {
+    const data = transfer();
+    writeBranches(data, mapA(), ['a2']);
+    expect(noticeOf(readPaste(data, mapB(), 'x', uuid))).toBeNull();
+  });
+
+  it('continues an over-long pasted line in the note instead of dropping it', () => {
+    const line = `${'a'.repeat(1999)}bcd`;
+    const result = readPaste(transfer({ 'text/plain': line }), mapB(), 'x', uuid);
+    const [add] = edit(result).add ?? [];
+    expect(add!.title).toBe(`${'a'.repeat(1999)}b`);
+    expect(add!.content?.note).toBe('cd');
+    expect(noticeOf(result)).toBeNull();
+  });
+
+  it('says so when a pasted link is not kept', () => {
+    const result = readPaste(
+      transfer({
+        'text/plain':
+          '[Site](https://example.com/a)\n[Other](https://' + 'x'.repeat(2100) + '.com)',
+      }),
+      mapB(),
+      'x',
+      uuid,
+    );
+    const adds = edit(result).add ?? [];
+    expect(adds[0]!.content?.hyperlink).toBe('https://example.com/a');
+    expect(adds[1]!.content?.hyperlink).toBeNull();
+    expect(noticeOf(result)).toBe(SHORTENED);
+  });
+
+  it('leaves out boundaries and summaries over more than 500 topics, with a notice', () => {
+    const members = Array.from({ length: 501 }, (_, i) => ({
+      id: `m${i}`,
+      parentId: 'p',
+      title: `M${i}`,
+      note: '',
+      markers: [],
+      labels: [],
+      hyperlink: null,
+      image: null,
+      style: {},
+      summaryId: null,
+      floatingPosition: null,
+    }));
+    const clip = {
+      format: 'board-mindmap',
+      version: 1,
+      roots: ['p'],
+      topics: [
+        { ...members[0]!, id: 'p', parentId: null, title: 'P' },
+        ...members,
+        { ...members[0]!, id: 's', title: 'Sum', summaryId: 'sum' },
+        { ...members[0]!, id: 's1', parentId: 's', title: 'Under sum' },
+      ],
+      relationships: [
+        {
+          id: 'r',
+          fromTopicId: 's1',
+          toTopicId: 'm0',
+          label: '',
+          controls: [
+            { dx: 0, dy: 0 },
+            { dx: 0, dy: 0 },
+          ],
+          startArrow: 'NONE',
+          endArrow: 'ARROW',
+        },
+      ],
+      boundaries: [
+        { id: 'g', parentTopicId: 'p', memberIds: members.map((m) => m.id), title: 'Big' },
+        { id: 'g2', parentTopicId: 'p', memberIds: ['m0'], title: 'Small' },
+      ],
+      summaries: [
+        { id: 'sum', parentTopicId: 'p', memberIds: members.map((m) => m.id), topicId: 's' },
+      ],
+    };
+    const result = readPaste(
+      transfer({ [MINDMAP_CLIPBOARD_MIME]: JSON.stringify(clip) }),
+      mapB(),
+      'x',
+      uuid,
+    );
+    const pasted = edit(result);
+    expect(pasted.ranges?.add?.map((r) => r.title)).toEqual(['Small']);
+    const titles = (pasted.add ?? []).map((a) => a.title);
+    expect(titles).toHaveLength(502); // P and its 501 members; the summary topic and its child go
+    expect(titles).not.toContain('Sum');
+    expect(titles).not.toContain('Under sum');
+    expect(pasted.relationships?.add ?? []).toEqual([]);
+    expect(noticeOf(result)).toBe(LARGE_RANGES);
   });
 
   it('pastes under the root when nothing is selected, on the lighter side', () => {
@@ -282,7 +389,7 @@ describe('readPaste', () => {
         {
           id: 't',
           parentId: null,
-          title: long(2500),
+          title: 'y'.repeat(2500),
           note: long(25_000),
           markers: ['priority-1', 'priority-2', 'not-a-marker'],
           labels: [' a ', 'A', '', long(60), ...Array.from({ length: 12 }, (_, i) => `l${i}`)],
@@ -326,9 +433,11 @@ describe('readPaste', () => {
     const data = transfer({ [MINDMAP_CLIPBOARD_MIME]: JSON.stringify(clip) });
     const result = edit(readPaste(data, mapB(), 'x', uuid));
     const [t] = result.add ?? [];
-    expect(t!.title).toHaveLength(2000);
+    expect(t!.title).toBe('y'.repeat(2000));
+    // No `boardId` in this clipboard: its image counts as another board's.
+    expect(noticeOf(readPaste(data, mapB(), 'x', uuid))).toBe(`${IMAGES} ${SHORTENED}`);
     expect(t!.content).toEqual({
-      note: long(20_000),
+      note: `${'y'.repeat(500)}\n\n${long(25_000)}`.slice(0, 20_000),
       markers: ['priority-1'],
       labels: ['a', long(50), 'l0', 'l1', 'l2', 'l3', 'l4', 'l5', 'l6', 'l7'],
       hyperlink: null,
@@ -419,5 +528,6 @@ describe('duplicateBranches', () => {
     expect(result.notice).toBe(
       'Boundaries and summaries need a parent topic: they were left out of the floating copy.',
     );
+    expect(Object.keys(result)).toEqual(['edit', 'notice']);
   });
 });
