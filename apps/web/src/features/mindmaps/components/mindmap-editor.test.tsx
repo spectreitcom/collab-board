@@ -372,8 +372,8 @@ describe('MindMapEditor', () => {
     // Main topics are bold in the theme: the toggle turns it off.
     fireEvent.click(screen.getByRole('button', { name: 'Bold' }));
     expect(useMindMapStore.getState().topics.a?.style.bold).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'Fill #dc2626' }));
-    expect(useMindMapStore.getState().topics.a?.style).toEqual({ bold: false, fill: '#dc2626' });
+    fireEvent.click(screen.getByRole('button', { name: 'Fill #fb7185' }));
+    expect(useMindMapStore.getState().topics.a?.style).toEqual({ bold: false, fill: '#fb7185' });
     fireEvent.click(screen.getByRole('button', { name: 'Reset style' }));
     expect(useMindMapStore.getState().topics.a?.style).toEqual({});
   });
