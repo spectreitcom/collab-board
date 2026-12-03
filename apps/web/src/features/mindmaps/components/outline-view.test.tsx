@@ -214,6 +214,36 @@ describe('OutlineView', () => {
     expect(screen.queryByText('Group title')).toBeNull();
   });
 
+  it('folds a summary topic with children by its chevron and by the keyboard', () => {
+    render(
+      <MindMapEditor
+        board={mindMapBoard}
+        user={profile}
+        snapshot={snapshot(
+          [
+            topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha' }),
+            topic('a1', 'a', 'a0', { title: 'Alpha 1' }),
+            topic('s', 'a', 'a1', { title: 'Sum', summaryId: 'sum' }),
+            topic('s1', 's', 'a0', { title: 'Sum child' }),
+          ],
+          { summaries: [summary('sum', 'a', ['a1'], 's')] },
+        )}
+        viewState={{ collapsed: [] }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Outline' }));
+    expect(row('Σ Sum').getAttribute('aria-expanded')).toBe('true');
+
+    fireEvent.click(within(row('Σ Sum')).getByRole('button', { name: 'Collapse' }));
+    expect(row('Σ Sum').getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByRole('treeitem', { name: 'Sum child' })).toBeNull();
+
+    fireEvent.click(within(row('Σ Sum')).getByText('Σ Sum'));
+    press('/', { ctrlKey: true, code: 'Slash' });
+    expect(row('Σ Sum').getAttribute('aria-expanded')).toBe('true');
+    expect(row('Sum child')).toBeTruthy();
+  });
+
   it('lets read-only users navigate and fold, but not edit', () => {
     renderOutline({ canEdit: false });
     press('ArrowDown');

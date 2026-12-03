@@ -25,6 +25,7 @@ import {
   type TopicContentChanges,
   useMindMapStore,
 } from '../stores/mindmap-store';
+import { type MindMapStructure, treeExtrasOf } from './structure';
 import { setPriorityMarker, toggleMarker } from './topic-content';
 
 /*
@@ -35,15 +36,32 @@ import { setPriorityMarker, toggleMarker } from './topic-content';
 const store = () => useMindMapStore.getState();
 const newId = () => crypto.randomUUID();
 
-let cached: { topics: Readonly<Record<string, MindMapTopic>>; tree: MindMapTree } | null = null;
+let cached: {
+  topics: Readonly<Record<string, MindMapTopic>>;
+  structure: MindMapStructure;
+  tree: MindMapTree;
+} | null = null;
 
-/** The attached tree of the store's topics (sizes do not matter for structure edits), cached per topics state. */
+/**
+ * The tree of the store's topics with their boundaries, summaries and relationships (sizes do not matter for structure
+ * edits): the attached tree with summary topics, and the floating subtrees. Cached per topics and structure state.
+ */
 export function structureTree(): MindMapTree | null {
-  const { topics, session } = store();
+  const { topics, session, relationships, boundaries, summaries } = store();
   if (!session || !topics[session.boardId]) return null;
-  if (cached?.topics !== topics) {
+  if (
+    cached?.topics !== topics ||
+    cached.structure.relationships !== relationships ||
+    cached.structure.boundaries !== boundaries ||
+    cached.structure.summaries !== summaries
+  ) {
+    const structure = { relationships, boundaries, summaries };
     const nodes = Object.values(topics).map((t) => ({ ...t, width: 0, height: 0 }));
-    cached = { topics, tree: buildTree(nodes, session.boardId) };
+    cached = {
+      topics,
+      structure,
+      tree: buildTree(nodes, session.boardId, treeExtrasOf(structure)),
+    };
   }
   return cached.tree;
 }

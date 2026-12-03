@@ -8,7 +8,7 @@ import type { MapLayout } from '../model/use-layout';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { fakeCanvasContext, relationship } from '../test-fixtures';
 import { RelationshipLayer } from './relationship-layer';
-import { structureTestMap, WHOLE_MAP } from './structure-test-map';
+import { seedStructureTestMap, WHOLE_MAP } from '../structure-test-map';
 
 function draw(map: MapLayout): Konva.Stage {
   render(
@@ -29,7 +29,7 @@ describe('RelationshipLayer', () => {
   afterEach(cleanup);
 
   it('draws each relationship as a curved arrow in the theme accent, with its label at the middle', () => {
-    const map = structureTestMap();
+    const map = seedStructureTestMap();
     const stage = draw(map);
     const curve = map.layout.relationships[0]!;
     const line = stage.findOne<Konva.Arrow>('.relationship-line')!;
@@ -48,7 +48,7 @@ describe('RelationshipLayer', () => {
   });
 
   it('draws arrowheads as configured and no label when it is empty', () => {
-    const map = structureTestMap({
+    const map = seedStructureTestMap({
       structure: {
         relationships: {
           r: relationship('r', 'a1', 'f', { startArrow: 'ARROW', endArrow: 'NONE' }),
@@ -63,20 +63,28 @@ describe('RelationshipLayer', () => {
   });
 
   it('draws a relationship to a topic hidden by folding dashed', () => {
-    const map = structureTestMap({ collapsed: ['a'] });
+    const map = seedStructureTestMap({ collapsed: ['a'] });
     const line = draw(map).findOne<Konva.Arrow>('.relationship-line')!;
     expect(line.dash().length).toBeGreaterThan(0);
   });
 
+  it('scales the curve width with the map line width setting', () => {
+    const normal = draw(seedStructureTestMap()).findOne<Konva.Arrow>('.relationship-line')!;
+    expect(normal.strokeWidth()).toBe(2);
+    cleanup();
+    const thick = draw(seedStructureTestMap({ appearance: { lineWidth: 'THICK' } }));
+    expect(thick.findOne<Konva.Arrow>('.relationship-line')!.strokeWidth()).toBeCloseTo(3.2);
+  });
+
   it('highlights the selected relationship', () => {
-    const map = structureTestMap();
+    const map = seedStructureTestMap();
     useMindMapStore.setState({ structureSelection: { kind: 'relationships', id: 'r' } });
     const line = draw(map).findOne<Konva.Arrow>('.relationship-line')!;
     expect(line.stroke()).toBe(MAP_COLORS.selection);
   });
 
   it('culls relationships outside the view', () => {
-    const map = structureTestMap();
+    const map = seedStructureTestMap();
     render(
       <Stage width={400} height={400}>
         <Layer>

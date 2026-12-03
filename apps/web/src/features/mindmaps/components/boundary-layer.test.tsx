@@ -8,7 +8,7 @@ import type { MapLayout } from '../model/use-layout';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { boundary, fakeCanvasContext } from '../test-fixtures';
 import { BoundaryLayer } from './boundary-layer';
-import { structureTestMap, WHOLE_MAP } from './structure-test-map';
+import { seedStructureTestMap, WHOLE_MAP } from '../structure-test-map';
 
 function draw(map: MapLayout): Konva.Stage {
   render(
@@ -29,7 +29,7 @@ describe('BoundaryLayer', () => {
   afterEach(cleanup);
 
   it('draws the boundary outline around its members with the title at the top edge', () => {
-    const map = structureTestMap();
+    const map = seedStructureTestMap();
     const stage = draw(map);
     const geometry = map.layout.boundaries[0]!;
     const outline = stage.findOne<Konva.Rect>('.boundary-outline')!;
@@ -49,7 +49,9 @@ describe('BoundaryLayer', () => {
   });
 
   it('draws no title for an untitled boundary and highlights the selected one', () => {
-    const map = structureTestMap({ structure: { boundaries: { g: boundary('g', 'a', ['a1']) } } });
+    const map = seedStructureTestMap({
+      structure: { boundaries: { g: boundary('g', 'a', ['a1']) } },
+    });
     useMindMapStore.setState({ structureSelection: { kind: 'boundaries', id: 'g' } });
     const stage = draw(map);
     expect(stage.findOne('.boundary-title')).toBeUndefined();

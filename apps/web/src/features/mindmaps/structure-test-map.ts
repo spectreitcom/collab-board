@@ -1,16 +1,28 @@
 import type { MindMapTopic } from '@board/contracts';
 
-import type { MindMapStructure } from '../model/structure';
-import { computeMapLayout, DEFAULT_APPEARANCE, type MapLayout } from '../model/use-layout';
-import { useMindMapStore } from '../stores/mindmap-store';
-import { BOARD, boundary, relationship, SESSION, summary, topic } from '../test-fixtures';
+import type { MindMapStructure } from './model/structure';
+import {
+  computeMapLayout,
+  DEFAULT_APPEARANCE,
+  type MapAppearance,
+  type MapLayout,
+} from './model/use-layout';
+import { useMindMapStore } from './stores/mindmap-store';
+import { BOARD, boundary, relationship, SESSION, summary, topic } from './test-fixtures';
 
 /**
  * Test map for the structure layers: Central → Alpha (A1, A2, summary topic Sum over A1..A2), Beta (B1); a floating
- * topic Loose; a relationship A1 → Loose labelled "depends on", a boundary "Group" over A1..A2. Put into the store.
+ * topic Loose; a relationship A1 → Loose labelled "depends on", a boundary "Group" over A1..A2.
+ *
+ * Side effect: seeds the global mind map store with these topics and structure objects (selection cleared), so layer
+ * components reading the store match the returned layout.
  */
-export function structureTestMap(
-  options: { collapsed?: readonly string[]; structure?: Partial<MindMapStructure> } = {},
+export function seedStructureTestMap(
+  options: {
+    collapsed?: readonly string[];
+    structure?: Partial<MindMapStructure>;
+    appearance?: Partial<MapAppearance>;
+  } = {},
 ): MapLayout {
   const list: MindMapTopic[] = [
     topic(BOARD, null, 'a0', { title: 'Central' }),
@@ -42,7 +54,7 @@ export function structureTestMap(
     topics,
     BOARD,
     new Set(options.collapsed ?? []),
-    DEFAULT_APPEARANCE,
+    { ...DEFAULT_APPEARANCE, ...options.appearance },
     () => undefined,
     structure,
   )!;

@@ -10,7 +10,7 @@ import { BOARD, fakeCanvasContext, SESSION, topic, uuid } from '../test-fixtures
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { BranchLine, MapView } from './map-view';
-import { structureTestMap } from './structure-test-map';
+import { seedStructureTestMap } from '../structure-test-map';
 
 const MAIN = uuid(1);
 const SUB = uuid(2);
@@ -235,7 +235,7 @@ describe('MapView structure', () => {
     stage.getLayers().indexOf(stage.findOne(selector)!.getLayer()!);
 
   it('draws boundaries under the topics, relationships above the branch lines, floating and summary topics', () => {
-    const map = structureTestMap();
+    const map = seedStructureTestMap();
     useMapViewportStore.setState({ viewport: { x: 500, y: 350, zoom: 1 } });
     render(<MapView map={map} />);
     const stage = Konva.stages.at(-1)!;
@@ -251,7 +251,7 @@ describe('MapView structure', () => {
   });
 
   it('selects a relationship or a boundary by click, also on a read-only map', () => {
-    const map = structureTestMap();
+    const map = seedStructureTestMap();
     useMindMapStore.setState({ session: { ...SESSION, canEdit: false } });
     render(<MapView map={map} />);
     const stage = Konva.stages.at(-1)!;

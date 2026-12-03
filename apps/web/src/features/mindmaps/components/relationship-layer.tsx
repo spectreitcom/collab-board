@@ -1,4 +1,5 @@
 import { type Rect, rectsIntersect } from '@board/canvas-engine';
+import { LINE_WIDTH_SCALE } from '@board/mindmap-engine';
 import { memo } from 'react';
 import { Arrow, Group } from 'react-konva';
 
@@ -8,8 +9,10 @@ import type { MapLayout } from '../model/use-layout';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { StructureText } from './structure-text';
 
+/** Curve width at the `NORMAL` line width setting (scaled with the map's `lineWidth`, like branch lines). */
 const LINE_WIDTH = 2;
-const SELECTED_LINE_WIDTH = 3;
+/** Extra width of the selected curve. */
+const SELECTED_EXTRA_WIDTH = 1;
 /** Dash of a relationship whose end is hidden by folding (drawn to the nearest visible ancestor). */
 const HIDDEN_END_DASH = [8, 6];
 const POINTER_SIZE = 10;
@@ -34,6 +37,7 @@ export const RelationshipLayer = memo(function RelationshipLayer({
     s.structureSelection?.kind === 'relationships' ? s.structureSelection.id : null,
   );
   const textColor = map.theme.levels.sub.textColor;
+  const width = LINE_WIDTH * LINE_WIDTH_SCALE[map.appearance.lineWidth];
   return (
     <>
       {map.layout.relationships.map((curve) => {
@@ -49,7 +53,7 @@ export const RelationshipLayer = memo(function RelationshipLayer({
               bezier
               stroke={color}
               fill={color}
-              strokeWidth={isSelected ? SELECTED_LINE_WIDTH : LINE_WIDTH}
+              strokeWidth={isSelected ? width + SELECTED_EXTRA_WIDTH : width}
               hitStrokeWidth={HIT_WIDTH}
               lineCap="round"
               {...(curve.dashed ? { dash: HIDDEN_END_DASH } : {})}
