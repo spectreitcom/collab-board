@@ -4,12 +4,19 @@ import {
   branchIndexOf,
   buildTree,
   childrenOf,
+  componentRootOf,
   depthOf,
   isAncestor,
+  isFloatingRoot,
+  isSummaryTopic,
   parentOf,
+  rangesOf,
+  summaryTopicsOf,
   visibleTree,
 } from './tree.js';
 import type { TopicNode } from './types.js';
+
+const ZERO = { dx: 0, dy: 0 };
 
 function node(id: string, parentId: string | null, orderKey: string): TopicNode {
   return { id, parentId, orderKey, side: null, width: 100, height: 40 };
@@ -93,5 +100,108 @@ describe('branchIndexOf', () => {
     expect(branchIndexOf(tree, 'root')).toBeNull();
     expect(branchIndexOf(tree, 'floating')).toBeNull();
     expect(branchIndexOf(tree, 'orphan')).toBeNull();
+  });
+});
+
+describe('buildTree with structure (summaries, floating topics, relationships)', () => {
+  const structured: TopicNode[] = [
+    node('root', null, 'a0'),
+    node('a', 'root', 'a0'),
+    node('b', 'root', 'a1'),
+    node('c', 'root', 'a2'),
+    node('b1', 'b', 'a0'),
+    { ...node('sum', 'root', 'a0'), summaryId: 's1' },
+    node('sumChild', 'sum', 'a0'),
+    { ...node('stray', 'root', 'a0'), summaryId: 'unknown' },
+    { ...node('f2', null, 'a1'), floatingPosition: { x: 0, y: 900 } },
+    { ...node('f1', null, 'a0'), floatingPosition: { x: 900, y: 0 } },
+    node('f1a', 'f1', 'a0'),
+    node('noPosition', null, 'a0'),
+  ];
+  const tree = buildTree(structured, 'root', {
+    ranges: [
+      { id: 's1', kind: 'SUMMARY', parentTopicId: 'root', memberIds: ['a', 'b'], topicId: 'sum' },
+      { id: 'bd', kind: 'BOUNDARY', parentTopicId: 'root', memberIds: ['b', 'c'] },
+      { id: 'gone', kind: 'BOUNDARY', parentTopicId: 'missing', memberIds: ['x'] },
+    ],
+    relationships: [
+      { id: 'r1', fromTopicId: 'b1', toTopicId: 'f1a', controls: [ZERO, ZERO] },
+      { id: 'r2', fromTopicId: 'a', toTopicId: 'nope', controls: [ZERO, ZERO] },
+    ],
+  });
+
+  it('keeps summary topics out of the ordinary children but in the tree', () => {
+    expect(childrenOf(tree, 'root')).toEqual(['a', 'b', 'c']);
+    expect(tree.nodes.has('sum')).toBe(true);
+    expect(childrenOf(tree, 'sum')).toEqual(['sumChild']);
+    expect(isSummaryTopic(tree, 'sum')).toBe(true);
+    expect(isSummaryTopic(tree, 'a')).toBe(false);
+    expect(summaryTopicsOf(tree, 'root')).toEqual(['sum']);
+    expect(parentOf(tree, 'sum')).toBe('root');
+  });
+
+  it('leaves out a summary topic without its summary', () => {
+    expect(tree.nodes.has('stray')).toBe(false);
+  });
+
+  it('keeps the ranges of parents in the tree, sorted by id per parent', () => {
+    expect([...tree.ranges.keys()].sort()).toEqual(['bd', 's1']);
+    expect(tree.ranges.get('s1')).toEqual({
+      id: 's1',
+      kind: 'SUMMARY',
+      parentTopicId: 'root',
+      memberIds: ['a', 'b'],
+      topicId: 'sum',
+    });
+    expect(tree.ranges.get('bd')!.topicId).toBeNull();
+    expect(rangesOf(tree, 'root')).toEqual(['bd', 's1']);
+  });
+
+  it('makes floating topics with a position extra roots of their own subtrees', () => {
+    expect(tree.floating).toEqual(['f1', 'f2']);
+    expect(childrenOf(tree, 'f1')).toEqual(['f1a']);
+    expect(parentOf(tree, 'f1')).toBeNull();
+    expect(isFloatingRoot(tree, 'f1')).toBe(true);
+    expect(isFloatingRoot(tree, 'root')).toBe(false);
+    expect(componentRootOf(tree, 'f1a')).toBe('f1');
+    expect(componentRootOf(tree, 'b1')).toBe('root');
+    expect(tree.nodes.has('noPosition')).toBe(false);
+    expect(branchIndexOf(tree, 'f1a')).toBeNull();
+  });
+
+  it('keeps relationships whose endpoints are both in the tree', () => {
+    expect(tree.relationships).toEqual([
+      { id: 'r1', from: 'b1', to: 'f1a', controls: [ZERO, ZERO], dashed: false },
+    ]);
+  });
+
+  it('gives a root summary topic no branch index', () => {
+    expect(branchIndexOf(tree, 'sum')).toBeNull();
+  });
+
+  it('visibleTree hides the summary, its topic and ranges of a collapsed parent', () => {
+    const visible = visibleTree(tree, new Set(['root']));
+    expect([...visible.nodes.keys()].sort()).toEqual(['f1', 'f1a', 'f2', 'root']);
+    expect(visible.ranges.size).toBe(0);
+    expect(visible.floating).toEqual(['f1', 'f2']);
+    // b1 is hidden: the relationship is drawn dashed from its nearest visible ancestor.
+    expect(visible.relationships).toEqual([
+      { id: 'r1', from: 'root', to: 'f1a', controls: [ZERO, ZERO], dashed: true },
+    ]);
+  });
+
+  it('visibleTree keeps summaries of a parent whose member is collapsed', () => {
+    const visible = visibleTree(tree, new Set(['b', 'sum']));
+    expect(visible.ranges.size).toBe(2);
+    expect(visible.nodes.has('sum')).toBe(true);
+    expect(visible.nodes.has('sumChild')).toBe(false);
+    expect(visible.relationships[0]).toMatchObject({ from: 'b', to: 'f1a', dashed: true });
+  });
+
+  it('visibleTree drops a relationship whose ends fold into the same topic', () => {
+    const local = buildTree(structured, 'root', {
+      relationships: [{ id: 'r', fromTopicId: 'b1', toTopicId: 'b', controls: [ZERO, ZERO] }],
+    });
+    expect(visibleTree(local, new Set(['b'])).relationships).toEqual([]);
   });
 });

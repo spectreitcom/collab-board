@@ -1,4 +1,12 @@
-import { childrenOf, depthOf, isAncestor, parentOf } from './tree.js';
+import {
+  childrenOf,
+  componentRootOf,
+  depthOf,
+  isAncestor,
+  isSummaryTopic,
+  parentOf,
+  rangesOf,
+} from './tree.js';
 import type { BoxDirection, MindMapLayoutResult, MindMapTree, TopicBox } from './types.js';
 
 export type NavigationDirection = 'up' | 'down' | 'left' | 'right';
@@ -27,6 +35,10 @@ const centreY = (box: TopicBox) => box.y + box.height / 2;
  * current one (of the same level). The root's keys lead to its children on that side. In the indented `TREE`
  * layout, Up/Down go to the previous/next box vertically, Right to the first child and Left to the parent. Stays on
  * `from` when there is nowhere to go.
+ *
+ * Summaries: outwards from the last member of a summary (when it has no children that way) enters the summary topic;
+ * back from the summary topic returns to that member. Summary topics are never perpendicular neighbours of ordinary
+ * topics, and the perpendicular keys stay inside one tree (the main one or a floating one).
  */
 export function navigate(
   tree: MindMapTree,
@@ -38,10 +50,114 @@ export function navigate(
   if (!box) return from;
   if (box.side === 'INDENT') return navigateIndented(tree, layout, from, box, dir) ?? from;
   if (from === tree.rootId) return middleMostChild(tree, layout, from, box, GROWTH_OF[dir]) ?? from;
-  if (GROWTH_OF[dir] === box.side)
-    return middleMostChild(tree, layout, from, box, box.side) ?? from;
-  if (dir === BACK_KEY[box.side]) return parentOf(tree, from) ?? from;
+  if (GROWTH_OF[dir] === box.side) {
+    return (
+      middleMostChild(tree, layout, from, box, box.side) ??
+      summaryAfter(tree, layout, from, box) ??
+      from
+    );
+  }
+  if (dir === BACK_KEY[box.side]) return backFrom(tree, layout, from) ?? from;
   return nearestAcross(tree, layout, from, box, dir) ?? from;
+}
+
+/** The parent, or for a summary topic the last displayed member of its summary. */
+function backFrom(tree: MindMapTree, layout: MindMapLayoutResult, from: string): string | null {
+  if (!isSummaryTopic(tree, from)) return parentOf(tree, from);
+  const range = tree.ranges.get(tree.nodes.get(from)!.summaryId!)!;
+  const side = layout.boxes.get(from)!.side;
+  const siblings = displayedSiblings(tree, layout, range.parentTopicId, side);
+  const members = new Set(range.memberIds);
+  for (let i = siblings.length - 1; i >= 0; i--) if (members.has(siblings[i]!)) return siblings[i]!;
+  return range.parentTopicId;
+}
+
+/** Ordinary children of `parentId` laid out growing towards `side`, in order. */
+function displayedSiblings(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  parentId: string,
+  side: BoxDirection,
+): string[] {
+  return childrenOf(tree, parentId).filter((id) => layout.boxes.get(id)?.side === side);
+}
+
+/** The summary topic `from` is the last member of (the innermost summary when several end there). */
+function summaryAfter(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  from: string,
+  box: TopicBox,
+): string | null {
+  const parentId = parentOf(tree, from);
+  if (parentId === null || isSummaryTopic(tree, from)) return null;
+  const siblings = displayedSiblings(tree, layout, parentId, box.side);
+  const index = siblings.indexOf(from);
+  let best: string | null = null;
+  let bestLength = Infinity;
+  for (const rangeId of rangesOf(tree, parentId)) {
+    const range = tree.ranges.get(rangeId)!;
+    if (range.topicId === null || layout.boxes.get(range.topicId)?.side !== box.side) continue;
+    const members = new Set(range.memberIds);
+    let first = -1;
+    let last = -1;
+    siblings.forEach((id, i) => {
+      if (!members.has(id)) return;
+      if (first < 0) first = i;
+      last = i;
+    });
+    if (last === index && last - first < bestLength) {
+      best = range.topicId;
+      bestLength = last - first;
+    }
+  }
+  return best;
+}
+
+/** Whether `candidate` may be a spatial neighbour of `from`: same tree, and no summary topic for ordinary topics. */
+function neighbourAllowed(tree: MindMapTree, from: string, candidate: string): boolean {
+  if (isSummaryTopic(tree, candidate) && !isSummaryTopic(tree, from)) return false;
+  return componentRootOf(tree, candidate) === componentRootOf(tree, from);
+}
+
+const centreOf = (box: TopicBox) => ({ x: centreX(box), y: centreY(box) });
+
+/**
+ * `Mod+Arrow`: the nearest floating topic whose centre lies in `dir` from `from`'s (from a floating subtree the
+ * map's root counts too). Stays on `from` when there is none.
+ */
+export function navigateFloating(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  from: string,
+  dir: NavigationDirection,
+): string {
+  const box = layout.boxes.get(from);
+  if (!box) return from;
+  const own = componentRootOf(tree, from);
+  const origin = centreOf(box);
+  let best = from;
+  let bestDistance = Infinity;
+  for (const id of [tree.rootId, ...tree.floating]) {
+    const candidate = layout.boxes.get(id);
+    if (id === own || !candidate) continue;
+    const { x, y } = centreOf(candidate);
+    const delta =
+      dir === 'right'
+        ? x - origin.x
+        : dir === 'left'
+          ? origin.x - x
+          : dir === 'down'
+            ? y - origin.y
+            : origin.y - y;
+    if (delta <= 0) continue;
+    const distance = Math.hypot(x - origin.x, y - origin.y);
+    if (distance < bestDistance) {
+      best = id;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 function navigateIndented(
@@ -53,9 +169,12 @@ function navigateIndented(
 ): string | null {
   switch (dir) {
     case 'right':
-      return childrenOf(tree, from).find((id) => layout.boxes.has(id)) ?? null;
+      return (
+        childrenOf(tree, from).find((id) => layout.boxes.has(id)) ??
+        summaryAfter(tree, layout, from, box)
+      );
     case 'left':
-      return parentOf(tree, from);
+      return backFrom(tree, layout, from);
     case 'up':
     case 'down': {
       // Indented boxes never share a row, so the nearest top edge in that direction is the neighbour.
@@ -63,6 +182,7 @@ function navigateIndented(
       let best: string | null = null;
       let bestDelta = Infinity;
       for (const [id, candidate] of layout.boxes) {
+        if (!neighbourAllowed(tree, from, id)) continue;
         const delta = (candidate.y - box.y) * sign;
         if (delta > 0 && delta < bestDelta) {
           best = id;
@@ -119,6 +239,7 @@ function nearestAcross(
   let bestKey: readonly number[] = [Infinity];
   for (const [id, candidate] of layout.boxes) {
     if (id === from || candidate.side !== box.side) continue;
+    if (!neighbourAllowed(tree, from, id)) continue;
     if (isAncestor(tree, id, from) || isAncestor(tree, from, id)) continue;
     const delta = (along(candidate) - along(box)) * sign;
     if (delta <= 0) continue;

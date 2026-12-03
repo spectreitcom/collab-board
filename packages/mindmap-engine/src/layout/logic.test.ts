@@ -55,6 +55,7 @@ describe('layoutLogicRight', () => {
 });
 
 describe('shapeSubtree memoisation', () => {
+  const g = (sibling: number) => ({ sibling, level: 56 });
   const nodes = [
     node('r', null, 'a0', 100, 40),
     node('a', 'r', 'a0', 80, 20),
@@ -65,13 +66,13 @@ describe('shapeSubtree memoisation', () => {
 
   it('reuses unchanged subtrees and recomputes the dirty path only', () => {
     const cache = new ShapeCache();
-    const before = shapeSubtree(buildTree(nodes, 'r'), 'r', 'HORIZONTAL', 12, cache);
+    const before = shapeSubtree(buildTree(nodes, 'r'), 'r', 'HORIZONTAL', g(12), cache);
     cache.commit();
     const after = shapeSubtree(
       buildTree([...nodes, node('a2', 'a', 'a1', 80, 20)], 'r'),
       'r',
       'HORIZONTAL',
-      12,
+      g(12),
       cache,
     );
     cache.commit();
@@ -84,21 +85,24 @@ describe('shapeSubtree memoisation', () => {
 
   it('recomputes a subtree when a size changes', () => {
     const cache = new ShapeCache();
-    const before = shapeSubtree(buildTree(nodes, 'r'), 'r', 'HORIZONTAL', 12, cache);
+    const before = shapeSubtree(buildTree(nodes, 'r'), 'r', 'HORIZONTAL', g(12), cache);
     cache.commit();
     const resized = nodes.map((n) => (n.id === 'b1' ? { ...n, height: 99 } : n));
-    const after = shapeSubtree(buildTree(resized, 'r'), 'r', 'HORIZONTAL', 12, cache);
+    const after = shapeSubtree(buildTree(resized, 'r'), 'r', 'HORIZONTAL', g(12), cache);
     expect(after.children[1]).not.toBe(before.children[1]);
     expect(after.children[0]).toBe(before.children[0]);
   });
 
-  it('keeps separate shapes per axis and sibling gap', () => {
+  it('keeps separate shapes per axis and gap', () => {
     const cache = new ShapeCache();
     const tree = buildTree(nodes, 'r');
-    const horizontal = shapeSubtree(tree, 'r', 'HORIZONTAL', 12, cache);
-    expect(shapeSubtree(tree, 'r', 'VERTICAL', 12, cache)).not.toBe(horizontal);
-    expect(shapeSubtree(tree, 'r', 'HORIZONTAL', 20, cache)).not.toBe(horizontal);
-    expect(shapeSubtree(tree, 'r', 'HORIZONTAL', 12, cache)).toBe(horizontal);
+    const horizontal = shapeSubtree(tree, 'r', 'HORIZONTAL', g(12), cache);
+    expect(shapeSubtree(tree, 'r', 'VERTICAL', g(12), cache)).not.toBe(horizontal);
+    expect(shapeSubtree(tree, 'r', 'HORIZONTAL', g(20), cache)).not.toBe(horizontal);
+    expect(shapeSubtree(tree, 'r', 'HORIZONTAL', { sibling: 12, level: 99 }, cache)).not.toBe(
+      horizontal,
+    );
+    expect(shapeSubtree(tree, 'r', 'HORIZONTAL', g(12), cache)).toBe(horizontal);
   });
 
   it('handles a 10 000-deep chain without recursion', () => {

@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  addBoundary,
   addChild,
   addSibling,
+  addSummary,
+  attach,
+  detach,
   indent,
   insertParent,
   moveAmongSiblings,
@@ -378,5 +382,145 @@ describe('tied and long order keys', () => {
     expect(removeTopics(tree, ['R1']).select).toBe('R2');
     expect(removeTopics(tree, ['R2']).select).toBe('R1');
     expect(removeTopics(tree, ['L1']).select).toBe('R2');
+  });
+});
+
+/** root → A(A1, A2, A3), B; summary S (topic Stopic) over A1..A2; floating F(F1). */
+function structured(): MindMapTree {
+  return buildTree(
+    [
+      node('root', null, 'a0'),
+      node('A', 'root', 'a0', 'RIGHT'),
+      node('B', 'root', 'a1', 'LEFT'),
+      node('A1', 'A', 'a0'),
+      node('A2', 'A', 'a1'),
+      node('A3', 'A', 'a2'),
+      { ...node('Stopic', 'A', 'a0'), summaryId: 'S' },
+      { ...node('F', null, 'a0'), floatingPosition: { x: 500, y: 500 } },
+      node('F1', 'F', 'a0'),
+    ],
+    'root',
+    {
+      ranges: [
+        {
+          id: 'S',
+          kind: 'SUMMARY',
+          parentTopicId: 'A',
+          memberIds: ['A1', 'A2'],
+          topicId: 'Stopic',
+        },
+      ],
+    },
+  );
+}
+
+describe('addBoundary / addSummary', () => {
+  it('expands the selection to its min..max span', () => {
+    expect(addBoundary(structured(), ['A3', 'A1'], 'bd')).toEqual({
+      ranges: {
+        add: [{ id: 'bd', kind: 'BOUNDARY', parentTopicId: 'A', memberIds: ['A1', 'A2', 'A3'] }],
+      },
+      select: 'A3',
+      edit: false,
+    });
+  });
+
+  it('adds a summary with its summary topic and starts editing it', () => {
+    const edit = addSummary(structured(), ['A2', 'A3'], 'sum', 'topic')!;
+    expect(edit.ranges).toEqual({
+      add: [
+        {
+          id: 'sum',
+          kind: 'SUMMARY',
+          parentTopicId: 'A',
+          memberIds: ['A2', 'A3'],
+          topicId: 'topic',
+        },
+      ],
+    });
+    expect(edit.add).toEqual([
+      { id: 'topic', parentId: 'A', orderKey: 'a0', side: null, title: '', summaryId: 'sum' },
+    ]);
+    expect(edit).toMatchObject({ select: 'topic', edit: true });
+  });
+
+  it('gives a summary over root children the side of its first member', () => {
+    const edit = addSummary(structured(), ['B'], 'sum', 'topic')!;
+    expect(edit.add![0]).toMatchObject({ parentId: 'root', side: 'LEFT' });
+  });
+
+  it('returns null for non-siblings, the root, summary topics, floating topics and empty selections', () => {
+    const tree = structured();
+    expect(addSummary(tree, ['A1', 'B'], 'sum', 'topic')).toBeNull();
+    expect(addBoundary(tree, ['A1', 'B'], 'bd')).toBeNull();
+    expect(addSummary(tree, ['root'], 'sum', 'topic')).toBeNull();
+    expect(addBoundary(tree, ['A1', 'Stopic'], 'bd')).toBeNull();
+    expect(addBoundary(tree, ['F'], 'bd')).toBeNull();
+    expect(addBoundary(tree, ['F1'], 'bd')).not.toBeNull();
+    expect(addBoundary(tree, [], 'bd')).toBeNull();
+    expect(addBoundary(tree, ['nope'], 'bd')).toBeNull();
+  });
+});
+
+describe('structure edits with summary and floating topics', () => {
+  it('moveTo returns null for the root, cycles and summary topics', () => {
+    const tree = structured();
+    expect(moveTo(tree, 'root', { parentId: 'A', index: 0 })).toBeNull();
+    expect(moveTo(tree, 'A', { parentId: 'A1', index: 0 })).toBeNull();
+    expect(moveTo(tree, 'Stopic', { parentId: 'B', index: 0 })).toBeNull();
+    expect(moveTo(tree, 'F', { parentId: 'F1', index: 0 })).toBeNull();
+  });
+
+  it('detaches a topic into a floating topic at a position', () => {
+    expect(detach(structured(), 'A3', { x: 10, y: 20 })).toEqual({
+      move: [
+        {
+          id: 'A3',
+          parentId: null,
+          orderKey: 'a2',
+          side: null,
+          floatingPosition: { x: 10, y: 20 },
+        },
+      ],
+      select: 'A3',
+      edit: false,
+    });
+  });
+
+  it('does not detach the root, summary topics, floating topics or unknown ids', () => {
+    const tree = structured();
+    for (const id of ['root', 'Stopic', 'F', 'nope'])
+      expect(detach(tree, id, { x: 0, y: 0 })).toBeNull();
+  });
+
+  it('attaches a floating topic under a parent and clears its position', () => {
+    const edit = attach(structured(), 'F', 'root', 0)!;
+    expect(edit.move![0]).toMatchObject({ id: 'F', parentId: 'root', floatingPosition: null });
+    expect(edit.move![0]!.side).toBe('LEFT');
+    expect(attach(structured(), 'A1', 'B', 0)).toBeNull();
+    expect(attach(structured(), 'F', 'F1', 0)).toBeNull();
+  });
+
+  it('leaves summary topics alone in sibling edits', () => {
+    const tree = structured();
+    const noopEdit = { select: 'Stopic', edit: false };
+    expect(addSibling(tree, 'Stopic', ids('n'), 'after')).toEqual(noopEdit);
+    expect(insertParent(tree, 'Stopic', ids('n'))).toEqual(noopEdit);
+    expect(moveAmongSiblings(tree, 'Stopic', 1)).toEqual(noopEdit);
+    expect(indent(tree, 'Stopic')).toEqual(noopEdit);
+    expect(outdent(tree, 'Stopic')).toEqual(noopEdit);
+    expect(removeTopicKeepChildren(tree, 'Stopic')).toEqual(noopEdit);
+  });
+
+  it('does not outdent the children of a floating topic', () => {
+    expect(outdent(structured(), 'F1')).toEqual({ select: 'F1', edit: false });
+  });
+
+  it('selects the root after removing a floating topic and the parent after removing a summary topic', () => {
+    expect(removeTopics(structured(), ['F'])).toMatchObject({ remove: ['F'], select: 'root' });
+    expect(removeTopics(structured(), ['Stopic'])).toMatchObject({
+      remove: ['Stopic'],
+      select: 'A',
+    });
   });
 });

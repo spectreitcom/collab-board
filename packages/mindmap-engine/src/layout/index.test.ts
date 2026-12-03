@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildTree, childrenOf, visibleTree } from '../tree.js';
+import { buildTree, childrenOf, summaryTopicsOf, visibleTree } from '../tree.js';
 import type {
   MindMapLayoutKind,
   MindMapLayoutResult,
   MindMapTree,
+  RangeInput,
+  Rect,
   TopicBox,
   TopicNode,
 } from '../types.js';
@@ -422,4 +424,188 @@ describe.skipIf(Boolean(process.env.CI_SLOW))('layoutMindMap performance', () =>
     }
     expect(total / runs).toBeLessThan(16);
   });
+});
+
+/**
+ * Random summaries and boundaries over `nodes` (some nested or overlapping). Summary topics are extra nodes, a few
+ * with children of their own.
+ */
+function randomStructure(
+  nodes: readonly TopicNode[],
+  seed: number,
+): { nodes: TopicNode[]; ranges: RangeInput[] } {
+  const random = prng(seed);
+  const int = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
+  const tree = buildTree(nodes, 't0000');
+  const parents = [...tree.nodes.keys()].filter((id) => childrenOf(tree, id).length >= 2);
+  const extra: TopicNode[] = [];
+  const ranges: RangeInput[] = [];
+  for (let i = 0; i < Math.min(parents.length * 2, 60); i++) {
+    const parentId = parents[int(0, parents.length - 1)]!;
+    const siblings = childrenOf(tree, parentId);
+    const start = int(0, siblings.length - 1);
+    const end = int(start, Math.min(siblings.length - 1, start + 3));
+    const memberIds = siblings.slice(start, end + 1);
+    if (random() < 0.5) {
+      ranges.push({ id: `bd${i}`, kind: 'BOUNDARY', parentTopicId: parentId, memberIds });
+      continue;
+    }
+    const topicId = `sum${i}`;
+    extra.push({
+      id: topicId,
+      parentId,
+      orderKey: 'a0',
+      side: null,
+      width: int(20, 300),
+      height: int(20, random() < 0.3 ? 900 : 100),
+      summaryId: `s${i}`,
+    });
+    for (let c = 0; c < int(0, 2); c++) {
+      extra.push({
+        id: `${topicId}c${c}`,
+        parentId: topicId,
+        orderKey: `a${c}`,
+        side: null,
+        width: int(20, 200),
+        height: int(20, 200),
+      });
+    }
+    ranges.push({ id: `s${i}`, kind: 'SUMMARY', parentTopicId: parentId, memberIds, topicId });
+  }
+  return { nodes: [...nodes, ...extra], ranges };
+}
+
+/** Union of the boxes of `id` and everything below it (ordinary children and summary topics). */
+function subtreeBox(tree: MindMapTree, boxes: ReadonlyMap<string, TopicBox>, id: string): Rect {
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const stack = [id];
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const box = boxes.get(current);
+    if (!box) continue;
+    minX = Math.min(minX, box.x);
+    minY = Math.min(minY, box.y);
+    maxX = Math.max(maxX, box.x + box.width);
+    maxY = Math.max(maxY, box.y + box.height);
+    stack.push(...childrenOf(tree, current), ...summaryTopicsOf(tree, current));
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+const contains = (outer: Rect, inner: Rect) =>
+  outer.x <= inner.x &&
+  outer.y <= inner.y &&
+  outer.x + outer.width >= inner.x + inner.width &&
+  outer.y + outer.height >= inner.y + inner.height;
+
+/** Distance along `side` from the origin: how far out a rect reaches, and where it starts. */
+function along(rect: Rect, side: TopicBox['side']): { near: number; far: number } {
+  switch (side) {
+    case 'RIGHT':
+    case 'INDENT':
+      return { near: rect.x, far: rect.x + rect.width };
+    case 'LEFT':
+      return { near: -(rect.x + rect.width), far: -rect.x };
+    case 'DOWN':
+      return { near: rect.y, far: rect.y + rect.height };
+  }
+}
+
+describe('layoutMindMap with summaries and boundaries', () => {
+  const cases = [
+    { count: 30, seed: 21 },
+    { count: 300, seed: 22 },
+    { count: 300, seed: 23, tallBox: true },
+  ];
+  for (const layout of LAYOUTS) {
+    for (const { count, seed, tallBox } of cases) {
+      it(`${layout}: ${count} topics (seed ${seed}) — no overlap, brackets beyond members, boundaries contain members`, () => {
+        const input = randomStructure(randomNodes(count, seed, tallBox), seed);
+        const tree = buildTree(input.nodes, 't0000', { ranges: input.ranges });
+        const result = layoutMindMap(tree, layout);
+
+        expect(result.boxes.size).toBe(tree.nodes.size);
+        const summaryTopics = [...tree.ranges.values()].filter((r) => r.topicId !== null).length;
+        expect(summaryTopics).toBeGreaterThan(0);
+        expect(result.connectors).toHaveLength(tree.nodes.size - 1 - summaryTopics);
+        expect(result.connectors.some((c) => tree.nodes.get(c.to)!.summaryId)).toBe(false);
+        expectNoOverlap(result);
+
+        for (const range of tree.ranges.values()) {
+          // MAP: a range over root children covers the side of its first member.
+          const firstSide = result.boxes.get(range.memberIds[0]!)!.side;
+          const members = range.memberIds
+            .filter((id) => result.boxes.get(id)!.side === firstSide)
+            .map((id) => subtreeBox(tree, result.boxes, id));
+          if (range.kind === 'BOUNDARY') {
+            const boundary = result.boundaries.find((b) => b.id === range.id)!;
+            for (const member of members) expect(contains(boundary.rect, member)).toBe(true);
+            continue;
+          }
+          const summaryBox = result.boxes.get(range.topicId!)!;
+          for (const member of members) {
+            expect(along(summaryBox, summaryBox.side).near).toBeGreaterThanOrEqual(
+              along(member, summaryBox.side).far + 24 - 1e-9,
+            );
+          }
+          expect(result.summaries.find((s) => s.id === range.id)!.bracket.length).toBeGreaterThan(
+            0,
+          );
+        }
+        expect(result.boundaries).toHaveLength(
+          [...tree.ranges.values()].filter((r) => r.kind === 'BOUNDARY').length,
+        );
+        for (const rect of [...result.boxes.values(), ...result.boundaries.map((b) => b.rect)]) {
+          expect(contains(result.bounds, rect)).toBe(true);
+        }
+
+        const again = layoutMindMap(
+          buildTree(input.nodes, 't0000', { ranges: input.ranges }),
+          layout,
+        );
+        expect(again).toEqual(result);
+        expect(layoutWithCache(tree, layout, {}, new ShapeCache())).toEqual(result);
+      });
+    }
+  }
+});
+
+describe('layoutMindMap floating topics', () => {
+  const nodes: TopicNode[] = [
+    ...randomNodes(200, 31),
+    {
+      id: 'f',
+      parentId: null,
+      orderKey: 'a0',
+      side: null,
+      width: 120,
+      height: 40,
+      floatingPosition: { x: 100_000, y: -50_000 },
+    },
+    { id: 'f1', parentId: 'f', orderKey: 'a0', side: null, width: 80, height: 30 },
+    { id: 'f2', parentId: 'f', orderKey: 'a1', side: null, width: 80, height: 30 },
+  ];
+  const tree = buildTree(nodes, 't0000');
+
+  for (const layout of LAYOUTS) {
+    it(`${layout}: a far-away floating subtree sits at its position and never overlaps the main tree`, () => {
+      const result = layoutMindMap(tree, layout);
+      const box = result.boxes.get('f')!;
+      expect(box.x + box.width / 2).toBeCloseTo(100_000);
+      expect(box.y + box.height / 2).toBeCloseTo(-50_000);
+      const direction = layout === 'ORG_DOWN' ? 'DOWN' : 'RIGHT';
+      for (const id of ['f', 'f1', 'f2']) expect(result.boxes.get(id)!.side).toBe(direction);
+      if (direction === 'RIGHT')
+        expect(result.boxes.get('f1')!.x).toBeGreaterThan(box.x + box.width);
+      else expect(result.boxes.get('f1')!.y).toBeGreaterThan(box.y + box.height);
+      expectNoOverlap(result);
+      // Branch connectors inside the floating subtree, none to the floating topic itself.
+      expect(result.connectors.filter((c) => c.from === 'f')).toHaveLength(2);
+      expect(result.connectors.some((c) => c.to === 'f')).toBe(false);
+      expect(contains(result.bounds, box)).toBe(true);
+    });
+  }
 });

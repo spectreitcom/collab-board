@@ -1,4 +1,5 @@
 import type {
+  BoundaryGeometry,
   BranchConnector,
   LayoutOptions,
   LineStyle,
@@ -9,9 +10,11 @@ import type {
   TopicBox,
 } from '../types.js';
 import { connectorPath } from './connectors.js';
-import { type Gaps, ShapeCache, layoutLogicLeft, layoutLogicRight } from './logic.js';
+import { type Gaps, ShapeCache, layoutLogicLeft, layoutLogicRight, placeTree } from './logic.js';
 import { layoutMap } from './map.js';
 import { layoutOrgDown } from './org.js';
+import { rangeGeometry } from './ranges.js';
+import { relationshipGeometry } from './relationships.js';
 import { layoutTree } from './tree.js';
 
 export const DEFAULT_LAYOUT_OPTIONS = {
@@ -39,8 +42,9 @@ const LAYOUTS: Record<
 const sharedCache = new ShapeCache();
 
 /**
- * Lays out the (visible) tree. Deterministic: the same input gives the same output, and a subtree's shape depends
- * only on that subtree. The root's centre is at (0, 0).
+ * Lays out the (visible) tree: topic boxes, branch connectors, boundaries, summary brackets and relationship curves.
+ * Deterministic: the same input gives the same output, and a subtree's shape depends only on that subtree. The root's
+ * centre is at (0, 0); floating subtrees are placed at their positions.
  */
 export function layoutMindMap(
   tree: MindMapTree,
@@ -57,15 +61,48 @@ export function layoutWithCache(
   options: LayoutOptions,
   cache: ShapeCache,
 ): MindMapLayoutResult {
-  const { layout: run, stacking } = LAYOUTS[layout];
-  const gaps: Gaps = {
+  const boxes = LAYOUTS[layout].layout(tree, gapsOf(layout, options), cache);
+  placeFloating(tree, layout, options, cache, boxes);
+  cache.commit();
+  const lineStyle = options.lineStyle ?? DEFAULT_LAYOUT_OPTIONS.lineStyle;
+  const { boundaries, summaries } = rangeGeometry(tree, boxes, layout === 'MAP');
+  return {
+    boxes,
+    connectors: connectorsOf(tree, boxes, lineStyle),
+    boundaries,
+    summaries,
+    relationships: relationshipGeometry(tree, boxes),
+    bounds: boundsOf(boxes, boundaries),
+  };
+}
+
+function gapsOf(layout: MindMapLayoutKind, options: LayoutOptions): Gaps {
+  const { stacking } = LAYOUTS[layout];
+  return {
     sibling: options[stacking] ?? DEFAULT_LAYOUT_OPTIONS[stacking],
     level: options.levelGap?.[layout] ?? DEFAULT_LAYOUT_OPTIONS.levelGap[layout],
   };
-  const boxes = run(tree, gaps, cache);
-  cache.commit();
-  const lineStyle = options.lineStyle ?? DEFAULT_LAYOUT_OPTIONS.lineStyle;
-  return { boxes, connectors: connectorsOf(tree, boxes, lineStyle), bounds: boundsOf(boxes) };
+}
+
+/**
+ * Floating subtrees: a `LOGIC_RIGHT` tree (an `ORG_DOWN` one in `ORG_DOWN`) with the floating topic's centre at its
+ * `floatingPosition`, relative to the root's centre (the origin). Overlap with the main tree is the user's choice.
+ */
+function placeFloating(
+  tree: MindMapTree,
+  layout: MindMapLayoutKind,
+  options: LayoutOptions,
+  cache: ShapeCache,
+  boxes: Map<string, TopicBox>,
+): void {
+  if (tree.floating.length === 0) return;
+  const kind = layout === 'ORG_DOWN' ? 'ORG_DOWN' : 'LOGIC_RIGHT';
+  const gaps = gapsOf(kind, options);
+  for (const id of tree.floating) {
+    const centre = tree.nodes.get(id)!.floatingPosition ?? { x: 0, y: 0 };
+    if (kind === 'ORG_DOWN') placeTree(tree, id, 'VERTICAL', 'DOWN', gaps, cache, centre, boxes);
+    else placeTree(tree, id, 'HORIZONTAL', 'RIGHT', gaps, cache, centre, boxes);
+  }
 }
 
 function connectorsOf(
@@ -75,8 +112,10 @@ function connectorsOf(
 ): BranchConnector[] {
   const connectors: BranchConnector[] = [];
   for (const [id, box] of boxes) {
-    if (id === tree.rootId) continue;
-    const parentId = tree.nodes.get(id)!.parentId!;
+    const node = tree.nodes.get(id)!;
+    // The roots (main and floating) have no parent; summary topics hang from a bracket instead.
+    const parentId = node.parentId;
+    if (id === tree.rootId || parentId === null || (node.summaryId ?? null) !== null) continue;
     connectors.push({
       from: parentId,
       to: id,
@@ -87,12 +126,15 @@ function connectorsOf(
   return connectors;
 }
 
-function boundsOf(boxes: ReadonlyMap<string, TopicBox>): Rect {
+function boundsOf(
+  boxes: ReadonlyMap<string, TopicBox>,
+  boundaries: readonly BoundaryGeometry[],
+): Rect {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const box of boxes.values()) {
+  for (const box of [...boxes.values(), ...boundaries.map((boundary) => boundary.rect)]) {
     minX = Math.min(minX, box.x);
     minY = Math.min(minY, box.y);
     maxX = Math.max(maxX, box.x + box.width);

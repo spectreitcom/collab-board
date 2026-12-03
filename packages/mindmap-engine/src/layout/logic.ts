@@ -1,5 +1,6 @@
-import { childrenOf } from '../tree.js';
-import type { BoxDirection, MindMapTree, TopicBox } from '../types.js';
+import { childrenOf, summaryTopicsOf } from '../tree.js';
+import type { BoxDirection, MapPoint, MindMapTree, TopicBox } from '../types.js';
+import { type SummaryBand, stackBands, summaryBandsOf } from './ranges.js';
 
 /**
  * Tidy-tree core shared by every layout. A subtree is laid out once, bottom-up, in abstract coordinates:
@@ -9,8 +10,11 @@ import type { BoxDirection, MindMapTree, TopicBox } from '../types.js';
  * gaps (or the topic's own size, if larger), and the topic is centred on its children's span. Sibling bands never
  * intersect and children always start past their parent on the main axis, so boxes cannot overlap.
  *
- * Shapes are memoised on a content key (id, sizes, child shapes), so after an edit only the dirty path to the root
- * is recomputed. Placement (abstract → boxes) is a cheap top-down pass.
+ * Summaries (see `stackBands` in `ranges.ts`) turn their span of children into one band at least as wide as the
+ * summary subtree, which sits past the members on the main axis.
+ *
+ * Shapes are memoised on a content key (id, sizes, child shapes, summary spans, gaps), so after an edit only the dirty
+ * path to the root is recomputed. Placement (abstract → boxes) is a cheap top-down pass.
  */
 
 /** `HORIZONTAL`: children grow along x (logic chart, map). `VERTICAL`: children grow along y (org chart). */
@@ -43,9 +47,14 @@ export interface SubtreeShape {
   readonly extent: number;
   /** Where the topic starts inside the band. */
   readonly offset: number;
+  /** Length of the whole subtree along the main axis, from the topic's near edge. */
+  readonly reach: number;
+  /** Ordinary children in order, then the summary topics placed by this topic. */
   readonly children: readonly SubtreeShape[];
   /** Where each child's band starts inside this band. */
   readonly childOffsets: readonly number[];
+  /** Each child's distance along the main axis past where ordinary children start (0 for ordinary children). */
+  readonly childMains: readonly number[];
   /** Cache identity; parents key on it. */
   readonly serial: number;
 }
@@ -88,12 +97,12 @@ export function stackShapes(
   return { span, offsets };
 }
 
-/** Shape of the subtree under `rootId`. Iterative (post-order), so depth is unbounded. */
+/** Shape of the subtree under `rootId` (summary topics included). Iterative (post-order), so depth is unbounded. */
 export function shapeSubtree(
   tree: MindMapTree,
   rootId: string,
   mode: ShapeMode,
-  siblingGap: number,
+  gaps: Gaps,
   cache: ShapeCache,
 ): SubtreeShape {
   // Pre-order: every topic precedes its descendants, so walking it backwards visits children first.
@@ -102,10 +111,10 @@ export function shapeSubtree(
   while (stack.length > 0) {
     const id = stack.pop()!;
     order.push(id);
-    stack.push(...childrenOf(tree, id));
+    stack.push(...childrenOf(tree, id), ...summaryTopicsOf(tree, id));
   }
 
-  const prefix = `${mode}:${siblingGap}`;
+  const prefix = `${mode}:${gaps.sibling}:${gaps.level}`;
   const build = mode === 'INDENTED' ? buildIndentedShape : buildShape;
   const shapes = new Map<string, SubtreeShape>();
   for (let i = order.length - 1; i >= 0; i--) {
@@ -113,14 +122,33 @@ export function shapeSubtree(
     const node = tree.nodes.get(id)!;
     const main = mode === 'VERTICAL' ? node.height : node.width;
     const cross = mode === 'VERTICAL' ? node.width : node.height;
-    const children = childrenOf(tree, id).map((child) => shapes.get(child)!);
-    const key = `${prefix}|${id}|${main}|${cross}|${children.map((child) => child.serial).join(',')}`;
+    const childIds = childrenOf(tree, id);
+    const children = childIds.map((child) => shapes.get(child)!);
+    const summaries = summaryBandsOf(tree, id, childIds, (topicId) => shapes.get(topicId)!);
+    const key =
+      `${prefix}|${id}|${main}|${cross}|${children.map((child) => child.serial).join(',')}` +
+      `|${summaries.map((band) => `${band.start}-${band.end}-${band.shape.serial}`).join(',')}`;
     shapes.set(
       id,
-      cache.lookup(key, (serial) => build(id, main, cross, children, siblingGap, serial)),
+      cache.lookup(key, (serial) => build(id, main, cross, children, summaries, gaps, serial)),
     );
   }
   return shapes.get(rootId)!;
+}
+
+function leafShape(id: string, main: number, cross: number, serial: number): SubtreeShape {
+  return {
+    id,
+    main,
+    cross,
+    extent: cross,
+    offset: 0,
+    reach: main,
+    children: [],
+    childOffsets: [],
+    childMains: [],
+    serial,
+  };
 }
 
 function buildShape(
@@ -128,13 +156,12 @@ function buildShape(
   main: number,
   cross: number,
   children: readonly SubtreeShape[],
-  siblingGap: number,
+  summaries: readonly SummaryBand[],
+  gaps: Gaps,
   serial: number,
 ): SubtreeShape {
-  if (children.length === 0) {
-    return { id, main, cross, extent: cross, offset: 0, children, childOffsets: [], serial };
-  }
-  const { span, offsets } = stackShapes(children, siblingGap);
+  if (children.length === 0) return leafShape(id, main, cross, serial);
+  const { span, offsets, mains, reach } = stackBands(children, summaries, gaps.sibling);
   const extent = Math.max(cross, span);
   const childStart = (extent - span) / 2;
   return {
@@ -143,8 +170,10 @@ function buildShape(
     cross,
     extent,
     offset: (extent - cross) / 2,
-    children,
+    reach: main + gaps.level + reach,
+    children: [...children, ...summaries.map((band) => band.shape)],
     childOffsets: offsets.map((offset) => offset + childStart),
+    childMains: mains,
     serial,
   };
 }
@@ -155,22 +184,24 @@ function buildIndentedShape(
   main: number,
   cross: number,
   children: readonly SubtreeShape[],
-  siblingGap: number,
+  summaries: readonly SummaryBand[],
+  gaps: Gaps,
   serial: number,
 ): SubtreeShape {
-  if (children.length === 0) {
-    return { id, main, cross, extent: cross, offset: 0, children, childOffsets: [], serial };
-  }
-  const { span, offsets } = stackShapes(children, siblingGap);
-  const childStart = cross + siblingGap;
+  if (children.length === 0) return leafShape(id, main, cross, serial);
+  const { span, offsets, mains, reach } = stackBands(children, summaries, gaps.sibling);
+  const childStart = cross + gaps.sibling;
   return {
     id,
     main,
     cross,
     extent: childStart + span,
     offset: 0,
-    children,
+    // Children start one indent (`gaps.level`) right of the topic's left edge.
+    reach: Math.max(main, gaps.level + reach),
+    children: [...children, ...summaries.map((band) => band.shape)],
     childOffsets: offsets.map((offset) => offset + childStart),
+    childMains: mains,
     serial,
   };
 }
@@ -198,7 +229,7 @@ export function placeSubtree(
     for (let i = current.children.length - 1; i >= 0; i--) {
       stack.push({
         shape: current.children[i]!,
-        main: childMain,
+        main: childMain + current.childMains[i]!,
         band: band + current.childOffsets[i]!,
       });
     }
@@ -254,15 +285,32 @@ export function layoutSingleTree(
   gaps: Gaps,
   cache: ShapeCache,
 ): Map<string, TopicBox> {
-  const shape = shapeSubtree(tree, tree.rootId, axis, gaps.sibling, cache);
   const boxes = new Map<string, TopicBox>();
+  placeTree(tree, tree.rootId, axis, direction, gaps, cache, { x: 0, y: 0 }, boxes);
+  return boxes;
+}
+
+/** Lays out the tidy tree under `rootId` with that topic's centre at `centre` (the main tree or a floating one). */
+export function placeTree(
+  tree: MindMapTree,
+  rootId: string,
+  axis: GrowthAxis,
+  direction: TidyDirection,
+  gaps: Gaps,
+  cache: ShapeCache,
+  centre: MapPoint,
+  out: Map<string, TopicBox>,
+): void {
+  const shape = shapeSubtree(tree, rootId, axis, gaps, cache);
+  // `LEFT` mirrors the main coordinate on x (see `toBox`).
+  const mainCentre = axis === 'VERTICAL' ? centre.y : direction === 'LEFT' ? -centre.x : centre.x;
+  const crossCentre = axis === 'VERTICAL' ? centre.x : centre.y;
   placeSubtree(
     shape,
-    -shape.main / 2,
-    -(shape.offset + shape.cross / 2),
+    mainCentre - shape.main / 2,
+    crossCentre - (shape.offset + shape.cross / 2),
     direction,
     gaps.level,
-    boxes,
+    out,
   );
-  return boxes;
 }

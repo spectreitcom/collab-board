@@ -13,21 +13,93 @@ export type LineStyle = 'CURVED' | 'STRAIGHT' | 'ELBOW';
  */
 export type BoxDirection = 'LEFT' | 'RIGHT' | 'DOWN' | 'INDENT';
 
+/** A point in map coordinates (structurally equal to `MapPoint` of `@board/contracts`). */
+export interface MapPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** Offset of a relationship control point from its end point (`ControlOffset` of `@board/contracts`). */
+export interface ControlOffset {
+  readonly dx: number;
+  readonly dy: number;
+}
+
 /** A topic as the engine sees it. Sizes are measured by the web app; the engine never touches the DOM. */
 export interface TopicNode {
   readonly id: string;
+  /** `null` for the root and floating topics. */
   readonly parentId: string | null;
   readonly orderKey: string;
   readonly side: TopicSide | null;
   readonly width: number;
   readonly height: number;
+  /** Set on a summary topic: the summary it belongs to. Summary topics are not ordinary children of their parent. */
+  readonly summaryId?: string | null;
+  /** Set on a floating topic (`parentId: null`, not the root): its centre, relative to the root's centre. */
+  readonly floatingPosition?: MapPoint | null;
 }
 
-/** The attached topic tree: the root and every topic reachable from it, children sorted by `(orderKey, id)`. */
+export type RangeKind = 'BOUNDARY' | 'SUMMARY';
+
+/** A boundary or summary as stored: sibling topics of one parent (normalised to a contiguous run by the server). */
+export interface RangeInput {
+  readonly id: string;
+  readonly kind: RangeKind;
+  readonly parentTopicId: string;
+  readonly memberIds: readonly string[];
+  /** Summaries: the summary topic. */
+  readonly topicId?: string | null;
+}
+
+/** A relationship as stored (geometry only; label and arrows are drawn by the web app). */
+export interface RelationshipInput {
+  readonly id: string;
+  readonly fromTopicId: string;
+  readonly toTopicId: string;
+  readonly controls: readonly [ControlOffset, ControlOffset];
+}
+
+/** Structure besides the topics that `buildTree` takes in. */
+export interface TreeExtras {
+  readonly ranges?: readonly RangeInput[];
+  readonly relationships?: readonly RelationshipInput[];
+}
+
+/** A range whose parent is in the tree. */
+export interface TreeRange {
+  readonly id: string;
+  readonly kind: RangeKind;
+  readonly parentTopicId: string;
+  readonly memberIds: readonly string[];
+  /** The summary topic, when it is in the tree (always `null` for boundaries). */
+  readonly topicId: string | null;
+}
+
+/** A relationship between two topics of the tree, with its ends resolved to displayed topics. */
+export interface TreeRelationship {
+  readonly id: string;
+  readonly from: string;
+  readonly to: string;
+  readonly controls: readonly [ControlOffset, ControlOffset];
+  /** An end is hidden by folding and was replaced by its nearest visible ancestor. */
+  readonly dashed: boolean;
+}
+
+/**
+ * The topic tree: the root, the floating topics and every topic reachable from them. `children` holds the ordinary
+ * children sorted by `(orderKey, id)`; summary topics are reached through their range (`TreeRange.topicId`).
+ */
 export interface MindMapTree {
   readonly rootId: string;
   readonly nodes: ReadonlyMap<string, TopicNode>;
   readonly children: ReadonlyMap<string, readonly string[]>;
+  /** Floating topics (roots of their own subtrees), sorted by `(orderKey, id)`. */
+  readonly floating: readonly string[];
+  readonly ranges: ReadonlyMap<string, TreeRange>;
+  /** Range ids per parent topic, sorted by id. */
+  readonly rangesByParent: ReadonlyMap<string, readonly string[]>;
+  readonly relationships: readonly TreeRelationship[];
 }
 
 export interface Rect {
@@ -53,10 +125,37 @@ export interface BranchConnector {
   readonly lineStyle: LineStyle;
 }
 
+export interface BoundaryGeometry {
+  readonly id: string;
+  /** Union of the member subtrees' boxes plus a padding of 8 (drawn with rounded corners). */
+  readonly rect: Rect;
+  /** Where the title goes: the middle of the rect's top edge. */
+  readonly titleAnchor: MapPoint;
+}
+
+export interface SummaryGeometry {
+  readonly id: string;
+  /** Bracket polyline `[x, y, …]` along the summarised span, its tip pointing at the summary topic. */
+  readonly bracket: number[];
+}
+
+export interface RelationshipGeometry {
+  readonly id: string;
+  /** Cubic Bézier `[x1, y1, c1x, c1y, c2x, c2y, x2, y2]`. */
+  readonly points: number[];
+  /** Midpoint of the curve. */
+  readonly labelAt: MapPoint;
+  /** An end is hidden by folding and drawn at its nearest visible ancestor. */
+  readonly dashed: boolean;
+}
+
 export interface MindMapLayoutResult {
   readonly boxes: Map<string, TopicBox>;
   readonly connectors: BranchConnector[];
-  /** Union of all boxes. */
+  readonly boundaries: BoundaryGeometry[];
+  readonly summaries: SummaryGeometry[];
+  readonly relationships: RelationshipGeometry[];
+  /** Union of all boxes and boundaries. */
   readonly bounds: Rect;
 }
 

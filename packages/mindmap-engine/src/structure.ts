@@ -1,6 +1,13 @@
 import { keyBetween, keysBetween } from './ordering.js';
-import { childrenOf, isAncestor, parentOf } from './tree.js';
-import type { MindMapLayoutKind, MindMapTree, TopicSide } from './types.js';
+import { childrenOf, isAncestor, isFloatingRoot, isSummaryTopic, parentOf } from './tree.js';
+import type {
+  MapPoint,
+  MindMapLayoutKind,
+  MindMapTree,
+  RangeInput,
+  RelationshipInput,
+  TopicSide,
+} from './types.js';
 
 /** A new topic. Titles of new topics are empty; the UI starts editing it (`TreeEdit.edit`). */
 export interface TreeEditAdd {
@@ -9,13 +16,24 @@ export interface TreeEditAdd {
   readonly orderKey: string;
   readonly side: TopicSide | null;
   readonly title: string;
+  /** Set on a new summary topic. */
+  readonly summaryId?: string;
 }
 
 export interface TreeEditMove {
   readonly id: string;
-  readonly parentId: string;
+  /** `null` detaches the topic into a floating topic (`floatingPosition` set). */
+  readonly parentId: string | null;
   readonly orderKey: string;
   readonly side: TopicSide | null;
+  /** Present when it changes: the position of a detached topic, `null` for a floating topic being attached. */
+  readonly floatingPosition?: MapPoint | null;
+}
+
+/** Ranges (boundaries, summaries) or relationships created or removed by an edit. */
+export interface TreeEditList<T> {
+  readonly add?: readonly T[];
+  readonly remove?: readonly string[];
 }
 
 /** The result of a structure edit: what the web store applies, then selects. Pure data; the server is not asked. */
@@ -23,6 +41,8 @@ export interface TreeEdit {
   readonly add?: readonly TreeEditAdd[];
   readonly move?: readonly TreeEditMove[];
   readonly remove?: readonly string[];
+  readonly ranges?: TreeEditList<RangeInput>;
+  readonly relationships?: TreeEditList<RelationshipInput>;
   readonly select: string;
   /** Whether the UI starts editing the selected topic (true for creation). */
   readonly edit: boolean;
@@ -166,6 +186,7 @@ export function addSibling(
   newId: () => string,
   where: 'after' | 'before',
 ): TreeEdit {
+  if (isSummaryTopic(tree, id)) return noop(id);
   const parentId = parentOf(tree, id);
   if (parentId === null) return addChild(tree, id, newId);
   const node = tree.nodes.get(id)!;
@@ -192,7 +213,7 @@ export function addSibling(
 /** The new topic takes `id`'s place (parent, position, side) and `id` becomes its only child. No-op on the root. */
 export function insertParent(tree: MindMapTree, id: string, newId: () => string): TreeEdit {
   const node = tree.nodes.get(id)!;
-  if (id === tree.rootId || node.parentId === null) return noop(id);
+  if (id === tree.rootId || node.parentId === null || isSummaryTopic(tree, id)) return noop(id);
   const topicId = newId();
   return {
     add: [
@@ -234,7 +255,7 @@ export function moveAmongSiblings(
   layout?: MindMapLayoutKind,
 ): TreeEdit {
   const parentId = parentOf(tree, id);
-  if (parentId === null) return noop(id);
+  if (parentId === null || isSummaryTopic(tree, id)) return noop(id);
   const group = siblingGroup(tree, id, parentId, layout);
   const target = group[group.indexOf(id) + dir];
   if (target === undefined) return noop(id);
@@ -251,7 +272,7 @@ export function moveAmongSiblings(
 /** `id` becomes the last child of its previous sibling. No-op without one. */
 export function indent(tree: MindMapTree, id: string, layout?: MindMapLayoutKind): TreeEdit {
   const parentId = parentOf(tree, id);
-  if (parentId === null) return noop(id);
+  if (parentId === null || isSummaryTopic(tree, id)) return noop(id);
   const group = siblingGroup(tree, id, parentId, layout);
   const previous = group[group.indexOf(id) - 1];
   if (previous === undefined) return noop(id);
@@ -263,12 +284,16 @@ export function indent(tree: MindMapTree, id: string, layout?: MindMapLayoutKind
   };
 }
 
-/** `id` becomes the sibling after its parent. No-op for root children and the root. */
+/**
+ * `id` becomes the sibling after its parent. No-op for the root, root children, children of floating topics and
+ * summary topics.
+ */
 export function outdent(tree: MindMapTree, id: string): TreeEdit {
   const parentId = parentOf(tree, id);
-  if (parentId === null || parentId === tree.rootId) return noop(id);
+  if (parentId === null || parentId === tree.rootId || isSummaryTopic(tree, id)) return noop(id);
   const parent = tree.nodes.get(parentId)!;
-  const grandParentId = parent.parentId!;
+  const grandParentId = parent.parentId;
+  if (grandParentId === null) return noop(id);
   const { keys, rekeyed } = assignKeys(
     tree,
     insertAfter(childrenOf(tree, grandParentId), parentId, [id]),
@@ -289,10 +314,14 @@ export function outdent(tree: MindMapTree, id: string): TreeEdit {
   };
 }
 
-/** Drag and drop. `null` for the root, an unknown target, the topic itself or one of its descendants. */
+/**
+ * Drag and drop. `null` for the root, a summary topic, an unknown target, the topic itself or one of its
+ * descendants. A floating topic moved under a parent is attached (its position cleared).
+ */
 export function moveTo(tree: MindMapTree, id: string, target: MoveTarget): TreeEdit | null {
   const node = tree.nodes.get(id);
   if (!node || id === tree.rootId || !tree.nodes.has(target.parentId)) return null;
+  if (isSummaryTopic(tree, id)) return null;
   if (target.parentId === id || isAncestor(tree, id, target.parentId)) return null;
 
   const siblings = childrenOf(tree, target.parentId).filter((sibling) => sibling !== id);
@@ -304,10 +333,122 @@ export function moveTo(tree: MindMapTree, id: string, target: MoveTarget): TreeE
   );
   const current = node.parentId === tree.rootId ? node.side : null;
   const side = sideFor(tree, target.parentId, target.side ?? current ?? lighterSide(tree, id));
+  const attached = node.parentId === null ? { floatingPosition: null } : {};
   return {
-    move: [{ id, parentId: target.parentId, orderKey: keys.get(id)!, side }, ...rekeyed],
+    move: [
+      { id, parentId: target.parentId, orderKey: keys.get(id)!, side, ...attached },
+      ...rekeyed,
+    ],
     select: id,
     edit: false,
+  };
+}
+
+/**
+ * Turns an attached topic (with its subtree) into a floating topic centred at `position` (relative to the root's
+ * centre). `null` for the root, summary topics, floating topics and unknown ids.
+ */
+export function detach(tree: MindMapTree, id: string, position: MapPoint): TreeEdit | null {
+  const node = tree.nodes.get(id);
+  if (!node || id === tree.rootId || node.parentId === null || isSummaryTopic(tree, id))
+    return null;
+  return {
+    move: [{ id, parentId: null, orderKey: node.orderKey, side: null, floatingPosition: position }],
+    select: id,
+    edit: false,
+  };
+}
+
+/** Attaches a floating topic under `parentId` at `index` (see `moveTo`). `null` for other topics and cycles. */
+export function attach(
+  tree: MindMapTree,
+  id: string,
+  parentId: string,
+  index: number,
+): TreeEdit | null {
+  if (!isFloatingRoot(tree, id)) return null;
+  return moveTo(tree, id, { parentId, index });
+}
+
+/** Members a range may have (`MAX_RANGE_MEMBERS` of `@board/contracts`). */
+export const MAX_RANGE_MEMBERS = 500;
+
+/**
+ * The selected siblings' span: the ordinary children of their one parent from the first to the last selected.
+ * `null` unless every id is an ordinary child of the same parent, or when the span exceeds the range limit.
+ */
+function selectedSpan(
+  tree: MindMapTree,
+  selection: readonly string[],
+): { parentId: string; memberIds: string[] } | null {
+  const first = selection[0];
+  if (first === undefined) return null;
+  const parentId = parentOf(tree, first);
+  if (parentId === null) return null;
+  const siblings = childrenOf(tree, parentId);
+  let start = Infinity;
+  let end = -1;
+  for (const id of selection) {
+    const index = siblings.indexOf(id);
+    if (index < 0) return null; // another parent, a summary topic or unknown
+    start = Math.min(start, index);
+    end = Math.max(end, index);
+  }
+  if (end - start + 1 > MAX_RANGE_MEMBERS) return null;
+  return { parentId, memberIds: siblings.slice(start, end + 1) };
+}
+
+/** A boundary around the selected siblings' span. `null` unless they are siblings of one parent. */
+export function addBoundary(
+  tree: MindMapTree,
+  selection: readonly string[],
+  newId: string,
+): TreeEdit | null {
+  const span = selectedSpan(tree, selection);
+  if (!span) return null;
+  return {
+    ranges: {
+      add: [
+        { id: newId, kind: 'BOUNDARY', parentTopicId: span.parentId, memberIds: span.memberIds },
+      ],
+    },
+    select: selection[0]!,
+    edit: false,
+  };
+}
+
+/**
+ * A summary over the selected siblings' span, with its (empty) summary topic, which the UI starts editing. `null`
+ * unless they are siblings of one parent.
+ */
+export function addSummary(
+  tree: MindMapTree,
+  selection: readonly string[],
+  newId: string,
+  newTopicId: string,
+): TreeEdit | null {
+  const span = selectedSpan(tree, selection);
+  if (!span) return null;
+  const { parentId, memberIds } = span;
+  return {
+    add: [
+      {
+        id: newTopicId,
+        parentId,
+        // Summary topics are not ordered among the children; any valid key will do.
+        orderKey: keyBetween(null, null),
+        side: parentId === tree.rootId ? (tree.nodes.get(memberIds[0]!)!.side ?? 'RIGHT') : null,
+        title: '',
+        summaryId: newId,
+      },
+    ],
+    ranges: {
+      add: [
+        { id: newId, kind: 'SUMMARY', parentTopicId: parentId, memberIds, topicId: newTopicId },
+      ],
+    },
+    select: newTopicId,
+    edit: true,
   };
 }
 
@@ -321,7 +462,9 @@ function selectionAfterRemoval(
   removed: ReadonlySet<string>,
   layout?: MindMapLayoutKind,
 ): string {
-  const parentId = parentOf(tree, id)!;
+  const parentId = parentOf(tree, id);
+  if (parentId === null) return tree.rootId; // a floating topic
+  if (isSummaryTopic(tree, id)) return parentId;
   const survives = (sibling: string) => !removed.has(sibling);
   const pick = (list: readonly string[]) => {
     const index = list.indexOf(id);
@@ -362,7 +505,8 @@ export function removeTopicKeepChildren(
   layout?: MindMapLayoutKind,
 ): TreeEdit {
   const node = tree.nodes.get(id);
-  if (!node || id === tree.rootId || node.parentId === null) return noop(id);
+  if (!node || id === tree.rootId || node.parentId === null || isSummaryTopic(tree, id))
+    return noop(id);
   const children = childrenOf(tree, id);
   if (children.length === 0) return removeTopics(tree, [id], layout);
 

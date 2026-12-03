@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { layoutMindMap } from './layout/index.js';
-import { navigate } from './navigation.js';
+import { navigate, navigateFloating } from './navigation.js';
 import { buildTree } from './tree.js';
 import type { MindMapLayoutKind, MindMapTree, TopicNode, TopicSide } from './types.js';
 
@@ -163,5 +163,72 @@ describe('navigate across levels', () => {
 
   it.each(rows)('%s: %#: %s %s -> %s', (kind, tree, from, dir, to) => {
     expect(navigate(tree, layoutMindMap(tree, kind), from, dir)).toBe(to);
+  });
+});
+
+describe('navigate with summaries and floating topics', () => {
+  // r → a, b, c; summary s1 (topic s) over b..c; floating f (right of the map) and g (left of it).
+  const structured = buildTree(
+    [
+      node('r', null, 'a0'),
+      node('a', 'r', 'a0'),
+      node('b', 'r', 'a1'),
+      node('c', 'r', 'a2'),
+      node('b1', 'b', 'a0'),
+      { ...node('s', 'r', 'a0'), summaryId: 's1' },
+      { ...node('f', null, 'a0'), floatingPosition: { x: 2_000, y: 50 } },
+      node('f1', 'f', 'a0'),
+      { ...node('g', null, 'a1'), floatingPosition: { x: -2_000, y: 0 } },
+    ],
+    'r',
+    {
+      ranges: [
+        { id: 's1', kind: 'SUMMARY', parentTopicId: 'r', memberIds: ['b', 'c'], topicId: 's' },
+      ],
+    },
+  );
+
+  const goS = (kind: MindMapLayoutKind, from: string, dir: 'up' | 'down' | 'left' | 'right') =>
+    navigate(structured, layoutMindMap(structured, kind), from, dir);
+
+  it('enters the summary topic outwards from the last member', () => {
+    expect(goS('LOGIC_RIGHT', 'c', 'right')).toBe('s');
+    expect(goS('ORG_DOWN', 'c', 'down')).toBe('s');
+    expect(goS('TREE', 'c', 'right')).toBe('s');
+  });
+
+  it('prefers the children of a member, and other members do not enter the summary', () => {
+    expect(goS('LOGIC_RIGHT', 'b', 'right')).toBe('b1');
+    expect(goS('LOGIC_RIGHT', 'a', 'right')).toBe('a');
+  });
+
+  it('goes back from the summary topic to the last member', () => {
+    expect(goS('LOGIC_RIGHT', 's', 'left')).toBe('c');
+    expect(goS('ORG_DOWN', 's', 'up')).toBe('c');
+    expect(goS('TREE', 's', 'left')).toBe('c');
+  });
+
+  it('keeps summary topics and floating topics out of the ordinary neighbours', () => {
+    expect(goS('LOGIC_RIGHT', 'a', 'down')).toBe('b');
+    expect(goS('LOGIC_RIGHT', 'b', 'down')).toBe('c');
+    expect(goS('LOGIC_RIGHT', 'c', 'down')).toBe('c');
+    expect(goS('TREE', 'c', 'down')).toBe('c');
+    expect(goS('LOGIC_RIGHT', 'f1', 'up')).toBe('f1');
+    expect(goS('LOGIC_RIGHT', 'r', 'right')).toBe('b');
+  });
+
+  it('moves inside a floating subtree like in the main tree', () => {
+    expect(goS('LOGIC_RIGHT', 'f', 'right')).toBe('f1');
+    expect(goS('LOGIC_RIGHT', 'f1', 'left')).toBe('f');
+    expect(goS('LOGIC_RIGHT', 'f', 'left')).toBe('f');
+  });
+
+  it('Mod+Arrow reaches the nearest floating topic in that direction', () => {
+    const layout = layoutMindMap(structured, 'MAP');
+    expect(navigateFloating(structured, layout, 'r', 'right')).toBe('f');
+    expect(navigateFloating(structured, layout, 'r', 'left')).toBe('g');
+    expect(navigateFloating(structured, layout, 'r', 'up')).toBe('r');
+    expect(navigateFloating(structured, layout, 'f1', 'left')).toBe('r');
+    expect(navigateFloating(structured, layout, 'g', 'right')).toBe('r');
   });
 });
