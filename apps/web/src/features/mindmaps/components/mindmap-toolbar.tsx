@@ -24,6 +24,7 @@ import {
 import { type MindMapView, useMindMapStore } from '../stores/mindmap-store';
 import { useSidePanelStore } from '../stores/side-panel-store';
 import { useStructureToolStore } from '../stores/structure-tool-store';
+import { MindMapMoreMenu } from './mindmap-more-menu';
 import { MindMapSaveStatus } from './mindmap-save-status';
 
 const VIEWS: readonly { value: MindMapView; label: string }[] = [
@@ -33,7 +34,8 @@ const VIEWS: readonly { value: MindMapView; label: string }[] = [
 
 /**
  * Header of the mind map editor (spec "Screen sketch"): back link, board name, the Map / Outline toggle, the layout
- * and theme, the side panel toggle, the shortcuts button, Board settings (details, sharing, members) and the save state.
+ * and theme, the side panel toggle, the shortcuts button, Board settings (details, sharing, members), the `⋯` menu
+ * (Export) and the save state.
  */
 export function MindMapToolbar({
   board,
@@ -143,6 +145,7 @@ export function MindMapToolbar({
           <Settings className="size-4" aria-hidden />
           Board settings
         </Link>
+        <MindMapMoreMenu boardName={board.name} />
       </div>
     </header>
   );

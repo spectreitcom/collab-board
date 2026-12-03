@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { exportFileName } from '~/lib/download';
+
 import { createConnectorElement, createElement } from '../model/element-model';
 import { resetEditorStores, useCanvasStore, useSelectionStore } from '../stores';
-import { exportBounds, exportElements, exportFileName } from './export-png';
+import { exportBounds, exportElements } from './export-png';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
 const USER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';

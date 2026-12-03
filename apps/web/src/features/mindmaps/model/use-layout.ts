@@ -46,6 +46,22 @@ export type MapAppearance = Pick<
 
 export const DEFAULT_APPEARANCE: MapAppearance = { layout: 'MAP', ...DEFAULT_MAP_APPEARANCE };
 
+/** The drawing settings of the map's settings (defaults while they are not loaded). */
+export function mapAppearanceOf(settings: MindMapSettings | null): MapAppearance {
+  if (!settings) return DEFAULT_APPEARANCE;
+  return {
+    layout: settings.layout,
+    theme: settings.theme,
+    branchColoring: settings.branchColoring,
+    lineStyle: settings.lineStyle,
+    spacing: settings.spacing,
+    lineWidth: settings.lineWidth,
+    taperedBranches: settings.taperedBranches,
+    fontFamily: settings.fontFamily,
+    backgroundPattern: settings.backgroundPattern,
+  };
+}
+
 /** Natural size of a topic image by asset id (undefined: not known yet, null: missing). */
 export type ImageSizeLookup = (assetId: string) => ImageSize;
 

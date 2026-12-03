@@ -32,15 +32,19 @@ export const RelationshipLayer = memo(function RelationshipLayer({
   map,
   view,
   preview = null,
+  highlightSelection = true,
 }: {
   map: MapLayout;
   view: Rect;
   preview?: HandleDrag | null;
+  /** False: the selected relationship is drawn like the others (exports). */
+  highlightSelection?: boolean;
 }) {
   const relationships = useMindMapStore((s) => s.relationships);
-  const selected = useMindMapStore((s) =>
+  const storeSelected = useMindMapStore((s) =>
     s.structureSelection?.kind === 'relationships' ? s.structureSelection.id : null,
   );
+  const selected = highlightSelection ? storeSelected : null;
   const textColor = map.theme.levels.sub.textColor;
   const width = LINE_WIDTH * LINE_WIDTH_SCALE[map.appearance.lineWidth];
   return (

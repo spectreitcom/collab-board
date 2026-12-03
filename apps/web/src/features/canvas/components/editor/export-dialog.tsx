@@ -12,12 +12,9 @@ import { Label } from '@board/ui/components/label';
 import { Download } from 'lucide-react';
 import { useId, useState } from 'react';
 
-import {
-  downloadBlob,
-  exportFileName,
-  exportPng,
-  type PngExportOptions,
-} from '../../export/export-png';
+import { downloadBlob, exportFileName } from '~/lib/download';
+
+import { exportPng, type PngExportOptions } from '../../export/export-png';
 import { useCanvasStore, useSelectionStore } from '../../stores';
 
 const SCALES = [1, 2, 3] as const;

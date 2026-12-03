@@ -17,20 +17,24 @@ const HIT_WIDTH = 10;
 /**
  * Boundary outlines of the layout (spec MM3): a dashed rounded rectangle in the theme accent over a light tint, with
  * the title on a chip at the middle of the top edge. Boundaries outside `view` are culled. A click on the outline or the
- * title selects it (`name="boundary"`, read by the map pointer); the selected one is highlighted. Drawn under
- * everything else.
+ * title selects it (`name="boundary"`, read by the map pointer); the selected one is highlighted (unless
+ * `highlightSelection` is off). Drawn under everything else.
  */
 export const BoundaryLayer = memo(function BoundaryLayer({
   map,
   view,
+  highlightSelection = true,
 }: {
   map: MapLayout;
   view: Rect;
+  /** False: the selected boundary is drawn like the others (exports). */
+  highlightSelection?: boolean;
 }) {
   const boundaries = useMindMapStore((s) => s.boundaries);
-  const selected = useMindMapStore((s) =>
+  const storeSelected = useMindMapStore((s) =>
     s.structureSelection?.kind === 'boundaries' ? s.structureSelection.id : null,
   );
+  const selected = highlightSelection ? storeSelected : null;
   return (
     <>
       {map.layout.boundaries.map(({ id, rect, titleAnchor }) => {

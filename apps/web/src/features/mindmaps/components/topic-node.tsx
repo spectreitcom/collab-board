@@ -2,7 +2,7 @@ import type { MarkerId, MindMapTopic } from '@board/contracts';
 import { type BoxDirection, type ResolvedStyle } from '@board/mindmap-engine';
 import { markerImage } from '@board/ui/lib/marker-image';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useContext, useEffect, useMemo, useState } from 'react';
 import { Circle, Ellipse, Group, Image as KonvaImage, Line, Path, Rect, Text } from 'react-konva';
 
 import { useAssetImage } from '~/lib/assets/asset-image';
@@ -17,6 +17,7 @@ import {
 } from '../model/measure-topic';
 import { shapeOutline } from '../model/topic-shapes';
 import { cornerRadiusOf, MAP_COLORS } from '../model/topic-theme';
+import { MissingTopicImagesContext } from './missing-topic-images';
 
 /** Radius of the fold badge and the "+" handle (world units). */
 const CONTROL_RADIUS = 10;
@@ -226,14 +227,15 @@ function MarkerGlyph({ id, x, y }: { id: MarkerId; x: number; y: number }) {
 /** The topic image at its stored width; a grey box (with a broken-image icon when missing) until it loads. */
 function TopicImage({ assetId, box }: { assetId: string; box: Box }) {
   const asset = useAssetImage(assetId);
-  if (asset.status === 'ready') {
+  const missing = useContext(MissingTopicImagesContext).has(assetId);
+  if (asset.status === 'ready' && !missing) {
     return <KonvaImage name="topic-image" image={asset.image} {...box} listening={false} />;
   }
   const icon = Math.min(24, box.width, box.height);
   return (
     <Group x={box.x} y={box.y} listening={false}>
       <Rect width={box.width} height={box.height} fill="#e2e8f0" cornerRadius={4} />
-      {asset.status === 'error' ? (
+      {asset.status === 'error' || missing ? (
         <Path
           name="broken-image"
           data={ICON_PATHS.brokenImage}

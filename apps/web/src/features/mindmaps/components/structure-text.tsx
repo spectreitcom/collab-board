@@ -1,11 +1,7 @@
 import { Group, Rect, Text } from 'react-konva';
 
-import { konvaFontStyle, layoutTitleText } from '../model/measure-topic';
-import {
-  STRUCTURE_TEXT_MAX_WIDTH,
-  STRUCTURE_TEXT_PADDING,
-  structureTextFont,
-} from '../model/structure-text';
+import { konvaFontStyle } from '../model/measure-topic';
+import { STRUCTURE_TEXT_PADDING, structureTextLayout } from '../model/structure-text';
 
 const PADDING = STRUCTURE_TEXT_PADDING;
 
@@ -33,10 +29,7 @@ export function StructureText({
   colors: StructureTextColors;
 }) {
   if (text === '') return null;
-  const font = structureTextFont(fontStack);
-  const layout = layoutTitleText(text, font, STRUCTURE_TEXT_MAX_WIDTH);
-  const width = layout.width + PADDING.x * 2;
-  const height = layout.height + PADDING.y * 2;
+  const { font, lines, textWidth, width, height } = structureTextLayout(text, fontStack);
   return (
     <Group x={at.x - width / 2} y={at.y - height / 2}>
       <Rect
@@ -52,8 +45,8 @@ export function StructureText({
         // One extra pixel (half on each side): Konva would otherwise wrap a line measured exactly at the width.
         x={PADDING.x - 0.5}
         y={PADDING.y}
-        width={layout.width + 1}
-        text={layout.lines.join('\n')}
+        width={textWidth + 1}
+        text={lines.join('\n')}
         wrap="none"
         align="center"
         fontFamily={font.family}

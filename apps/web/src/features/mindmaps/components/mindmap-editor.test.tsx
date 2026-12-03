@@ -149,6 +149,23 @@ describe('MindMapEditor', () => {
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
   });
 
+  it('opens the export from the More menu, on read-only maps too', () => {
+    renderEditor({ canEdit: false });
+    const more = screen.getByRole('button', { name: 'More' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(more);
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Export…' }), { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(more);
+
+    fireEvent.click(more);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Export…' }));
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Export' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Download PNG' })).toBeTruthy();
+  });
+
   it('starts editing in a focused field before a dead key returns, so the composition lands there', () => {
     renderEditor();
     fireEvent.keyDown(window, { key: 'Dead', code: 'BracketLeft' });
