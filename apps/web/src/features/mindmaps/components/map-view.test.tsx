@@ -4,11 +4,12 @@ import Konva from 'konva';
 import { Layer, Stage } from 'react-konva';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { branchLineBounds } from '../model/branch-line';
 import { computeMapLayout, DEFAULT_APPEARANCE, type MapLayout } from '../model/use-layout';
 import { BOARD, fakeCanvasContext, topic, uuid } from '../test-fixtures';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
-import { BranchLine, branchLineBounds, MapView } from './map-view';
+import { BranchLine, MapView } from './map-view';
 
 const MAIN = uuid(1);
 const SUB = uuid(2);
