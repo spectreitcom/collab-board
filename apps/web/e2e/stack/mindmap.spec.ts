@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { expect, type Page, test } from '@playwright/test';
 
 import { createBoard, createWorkspace, login, open, register, uniqueEmail } from './helpers';
@@ -457,6 +459,7 @@ interface SnapshotTopic {
   parentId: string | null;
   summaryId: string | null;
   floatingPosition: { x: number; y: number } | null;
+  image: { assetId: string } | null;
 }
 interface Snapshot {
   topics: SnapshotTopic[];
@@ -831,4 +834,307 @@ test('whiteboard still opens canvas editor', async ({ page }) => {
   await createBoard(page, 'Plain whiteboard');
   await expect(page.getByTestId('board-canvas').locator('canvas').first()).toBeVisible();
   await expect(page.getByTestId('mindmap-canvas')).toHaveCount(0);
+});
+
+/*
+ * MM4: clipboard, duplicate, export and focus. The clipboard tests use the real keyboard path: Mod + C / V are left to
+ * the browser, which fires the copy / paste events the editor handles (headless Chromium has its own clipboard per
+ * browser, so parallel workers do not share it).
+ */
+test.describe('views and exchange', () => {
+  test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
+
+  test('pasting an indented outline adds three levels under the selected topic', async ({
+    page,
+  }) => {
+    await openNewMindMap(page, 'Pasted outline');
+    await page.keyboard.type('Trip');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+    await page.evaluate(() =>
+      navigator.clipboard.writeText(
+        ['Travel', '  Tickets', '    Train', '    Bus', '  Hotel', 'Packing'].join('\n'),
+      ),
+    );
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+    const expected = [
+      '1 Trip',
+      '2 Travel',
+      '3 Tickets',
+      '4 Train',
+      '4 Bus',
+      '3 Hotel',
+      '2 Packing',
+    ];
+    await showOutline(page);
+    await expect.poll(() => outline(page)).toEqual(expected);
+    await expect(async () => {
+      const map = await snapshot(page);
+      const parentOf = (title: string) =>
+        map.topics.find((t) => t.id === map.topics.find((c) => c.title === title)?.parentId)?.title;
+      expect(['Travel', 'Tickets', 'Train', 'Bus', 'Hotel', 'Packing'].map(parentOf)).toEqual([
+        'Trip',
+        'Travel',
+        'Tickets',
+        'Tickets',
+        'Travel',
+        'Trip',
+      ]);
+    }).toPass();
+
+    // One paste is one undo step.
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(() => outline(page)).toEqual(['1 Trip']);
+  });
+
+  test('a branch copied on one map is pasted on another with its boundary', async ({ page }) => {
+    const { workspaceId } = await openNewMindMap(page, 'Source map');
+    await writePlan(page);
+    // A boundary around Budget travels only in the mind-map clipboard type, not in the Markdown text.
+    await page.mouse.click((await mapPoint(page, 'Budget')).x, (await mapPoint(page, 'Budget')).y);
+    await page.keyboard.press('ControlOrMeta+Shift+b');
+    await expect.poll(async () => (await structureNodes(page, '.boundary-outline')).length).toBe(1);
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+    const risks = await mapPoint(page, 'Risks');
+    await page.mouse.click(risks.x, risks.y);
+    await page.keyboard.press('ControlOrMeta+c');
+    await expect
+      .poll(() => page.evaluate(() => navigator.clipboard.readText()))
+      .toContain('Budget');
+
+    await open(page, `/workspaces/${workspaceId}`);
+    await createMindMap(page, 'Target map');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+    await showOutline(page);
+    await expect.poll(() => outline(page)).toEqual(['1 Central Topic', '2 Risks', '3 Budget']);
+    await expect(async () => {
+      const map = await snapshot(page);
+      expect(map.boundaries.map((b) => b.memberIds)).toEqual([[topicId(map, 'Budget')]]);
+      expect(map.topics.find((t) => t.title === 'Risks')?.parentId).toBe(
+        topicId(map, 'Central Topic'),
+      );
+    }).toPass();
+
+    await page.reload();
+    await page.locator('html[data-hydrated="true"]').waitFor();
+    await expect.poll(async () => (await structureNodes(page, '.boundary-outline')).length).toBe(1);
+  });
+
+  test('a pasted image is kept on the same map and dropped with a notice on another one', async ({
+    page,
+  }) => {
+    const { workspaceId } = await openNewMindMap(page, 'Image source');
+    await page.keyboard.type('Pictures');
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('Photo');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+    await page.getByRole('button', { name: 'Side panel' }).click();
+    await page
+      .getByRole('complementary', { name: 'Topic panel' })
+      .getByLabel('Image file')
+      .setInputFiles({
+        name: 'diagram.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(PNG_BASE64, 'base64'),
+      });
+    await expect.poll(() => topicNodeCount(page, 'Photo', '.topic-image')).toBe(1);
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+    // Same map: Mod + D keeps the image (the asset belongs to this board). The click brings the keyboard back from
+    // the side panel to the map.
+    const photo = await mapPoint(page, 'Photo');
+    await page.mouse.click(photo.x, photo.y);
+    await page.keyboard.press('ControlOrMeta+c');
+    await page.keyboard.press('ControlOrMeta+d');
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+    await expect(async () => {
+      const map = await snapshot(page);
+      expect(map.topics.filter((t) => t.title === 'Photo' && t.image !== null)).toHaveLength(2);
+    }).toPass();
+
+    // Another map: the copy arrives without the image, and the user is told.
+    await open(page, `/workspaces/${workspaceId}`);
+    await createMindMap(page, 'Image target');
+    await page.keyboard.press('ControlOrMeta+v');
+    await expect(page.getByTestId('history-notice')).toContainText('Images were not copied');
+    await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+    await expect(async () => {
+      const map = await snapshot(page);
+      const photo = map.topics.find((t) => t.title === 'Photo');
+      expect(photo?.parentId).toBe(topicId(map, 'Central Topic'));
+      expect(photo?.image).toBeNull();
+    }).toPass();
+  });
+
+  test('cut, paste, duplicate and the context menu copy and paste topics', async ({ page }) => {
+    await openNewMindMap(page, 'Clipboard map');
+    await writePlan(page);
+    const click = async (title: string, button: 'left' | 'right' = 'left') => {
+      const point = await mapPoint(page, title);
+      await page.mouse.click(point.x, point.y, { button });
+    };
+    const saved = async (expected: string[]) => {
+      await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+      await expect.poll(() => serverTitles(page, boardId)).toEqual([...expected].sort());
+    };
+    const boardId = new URL(page.url()).pathname.split('/boards/')[1]!;
+
+    // Mod + X moves Budget to the clipboard; Mod + V on Goal puts it back there.
+    await click('Budget');
+    await page.keyboard.press('ControlOrMeta+x');
+    await saved(['Plan', 'Goal', 'Risks']);
+    await click('Goal');
+    await page.keyboard.press('ControlOrMeta+v');
+    await saved(['Plan', 'Goal', 'Risks', 'Budget']);
+
+    // The context menu's Copy and Paste (execCommand and the async Clipboard API).
+    await click('Risks', 'right');
+    const menu = page.getByRole('menu', { name: 'Topic actions' });
+    await menu.getByRole('menuitem', { name: 'Copy' }).click();
+    await expect(menu).toBeHidden();
+    await click('Goal', 'right');
+    await menu.getByRole('menuitem', { name: 'Paste' }).click();
+    await saved(['Plan', 'Goal', 'Risks', 'Budget', 'Risks']);
+
+    // Mod + D duplicates Budget right after it.
+    await click('Budget');
+    await page.keyboard.press('ControlOrMeta+d');
+    await saved(['Plan', 'Goal', 'Risks', 'Budget', 'Risks', 'Budget']);
+    expect(new URL(page.url()).pathname).toBe(`/boards/${boardId}`);
+
+    await showOutline(page);
+    await expect
+      .poll(() => outline(page))
+      .toEqual(['1 Plan', '2 Goal', '3 Budget', '3 Budget', '3 Risks', '2 Risks']);
+    await page.reload();
+    await page.locator('html[data-hydrated="true"]').waitFor();
+    await showOutline(page);
+    await expect
+      .poll(() => outline(page))
+      .toEqual(['1 Plan', '2 Goal', '3 Budget', '3 Budget', '3 Risks', '2 Risks']);
+  });
+});
+
+test('duplicating a mind map copies its topics', async ({ page }) => {
+  const { url } = await openNewMindMap(page, 'Original map');
+  await writePlan(page);
+  const sourceId = new URL(url).pathname.split('/boards/')[1]!;
+  await expect
+    .poll(() => serverTitles(page, sourceId))
+    .toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
+
+  await page.getByRole('link', { name: 'Board settings' }).click();
+  await page.getByRole('button', { name: 'Duplicate' }).click();
+  await expect(page).not.toHaveURL(new RegExp(`/boards/${sourceId}`));
+  await expect(page).toHaveURL(/\/boards\/[^/]+$/);
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  const copyId = new URL(page.url()).pathname.split('/boards/')[1]!;
+  expect(copyId).not.toBe(sourceId);
+
+  await expect(page.getByTestId('mindmap-canvas').locator('canvas').first()).toBeVisible();
+  await showOutline(page);
+  await expect.poll(() => outline(page)).toEqual(PLAN);
+  expect(await serverTitles(page, copyId)).toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
+
+  // The copy is independent: editing it leaves the original as it was.
+  await treeItem(page, 'Goal').locator(':scope > [data-outline-row]').click();
+  await page.keyboard.press('Delete');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  await expect.poll(() => serverTitles(page, copyId)).toEqual(['Budget', 'Plan', 'Risks']);
+  expect(await serverTitles(page, sourceId)).toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
+});
+
+test('exports the map as Markdown', async ({ page }) => {
+  await openNewMindMap(page, 'Exported map');
+  // The central topic keeps its default title; Tab adds a child.
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Goal');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Step');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Export…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Export' });
+  await dialog.getByRole('radio', { name: 'Markdown' }).check();
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download Markdown' }).click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('Exported map.md');
+  const markdown = await readFile(await file.path(), 'utf8');
+  expect(markdown).toContain('# Central Topic');
+  expect(markdown).toContain('## Goal');
+  expect(markdown).toContain('### Step');
+  await expect(dialog).toBeHidden();
+
+  // PNG of the same map: a real image of the drawn map.
+  await page.getByRole('button', { name: 'More' }).click();
+  await page.getByRole('menuitem', { name: 'Export…' }).click();
+  await dialog.getByRole('radio', { name: 'PNG' }).check();
+  await dialog.getByLabel('Resolution').selectOption('2');
+  const image = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Download PNG' }).click();
+  const pngFile = await image;
+  expect(pngFile.suggestedFilename()).toBe('Exported map.png');
+  const png = await readFile(await pngFile.path());
+  expect(png.subarray(1, 4).toString('ascii')).toBe('PNG');
+  const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+  // Three topics in a row at 2×: wider than tall, and at least the topics' size.
+  expect(width).toBeGreaterThan(height);
+  expect(height).toBeGreaterThan(100);
+});
+
+test('focus on a branch shows the breadcrumb and Escape returns to the whole map', async ({
+  page,
+}) => {
+  await openNewMindMap(page, 'Focused map');
+  await writePlan(page);
+
+  const risks = await mapPoint(page, 'Risks');
+  await page.mouse.click(risks.x, risks.y);
+  await page.keyboard.press('ControlOrMeta+Shift+f');
+  const path = page.getByRole('navigation', { name: 'Focus path' });
+  await expect(path).toBeVisible();
+  await expect(path.getByRole('listitem')).toHaveText(['Plan', 'Risks']);
+  await expect(path.getByRole('button', { name: 'Risks' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+  // Only the focused branch is drawn.
+  await expect.poll(() => topicNodeCount(page, 'Goal', '.topic-shape')).toBe(-1);
+  await expect.poll(() => topicNodeCount(page, 'Budget', '.topic-shape')).toBe(1);
+
+  // Enter on the focus topic adds a child, not a sibling outside the focus.
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Topic title' })).toBeFocused();
+  await page.keyboard.type('Delay');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  // Zen hides the toolbar and the breadcrumb; the first Escape leaves zen, the next one the focus.
+  await page.keyboard.press('ControlOrMeta+Shift+.');
+  await expect(page.getByRole('link', { name: 'Board settings' })).toBeHidden();
+  await expect(path).toHaveCount(0);
+  // Moving the pointer to the top edge shows the Exit zen button.
+  await page.mouse.move(300, 200);
+  await page.mouse.move(300, 3, { steps: 5 });
+  await expect(page.getByRole('button', { name: 'Exit zen' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('link', { name: 'Board settings' })).toBeVisible();
+  await expect(path).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(path).toHaveCount(0);
+  await expect.poll(() => topicNodeCount(page, 'Goal', '.topic-shape')).toBe(1);
+  await showOutline(page);
+  await expect
+    .poll(() => outline(page))
+    .toEqual(['1 Plan', '2 Goal', '2 Risks', '3 Budget', '3 Delay']);
 });
