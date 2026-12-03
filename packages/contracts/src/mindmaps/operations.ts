@@ -5,8 +5,12 @@ import { ClientIdSchema, MAX_OPERATIONS_PAGE, OrderKeySchema } from '../canvas/o
 import { ErrorResponseSchema } from '../common/errors.js';
 import { IdSchema, RevisionSchema } from '../common/ids.js';
 import {
+  BackgroundPatternSchema,
   BranchColoringSchema,
   LineStyleSchema,
+  MapFontFamilySchema,
+  MapLineWidthSchema,
+  MapSpacingSchema,
   MindMapLayoutSchema,
   ThemeIdSchema,
   TopicSideSchema,
@@ -62,6 +66,11 @@ export const MapChangesSchema = z
     theme: ThemeIdSchema,
     branchColoring: BranchColoringSchema,
     lineStyle: LineStyleSchema,
+    spacing: MapSpacingSchema,
+    lineWidth: MapLineWidthSchema,
+    taperedBranches: z.boolean(),
+    fontFamily: MapFontFamilySchema,
+    backgroundPattern: BackgroundPatternSchema,
   })
   .partial()
   .refine((changes) => Object.keys(changes).length > 0, { message: 'No changes' });

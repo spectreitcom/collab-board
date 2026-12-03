@@ -139,6 +139,11 @@ export function SidePanel({ map }: { map: MapLayout | null }) {
         theme: settings.theme,
         branchColoring: settings.branchColoring,
         lineStyle: settings.lineStyle,
+        spacing: settings.spacing,
+        lineWidth: settings.lineWidth,
+        taperedBranches: settings.taperedBranches,
+        fontFamily: settings.fontFamily,
+        backgroundPattern: settings.backgroundPattern,
       }
     : DEFAULT_APPEARANCE;
 

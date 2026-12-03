@@ -1,9 +1,14 @@
-import { resolveTopicStyle, THEMES } from '@board/mindmap-engine';
+import {
+  NO_INHERITED_LINE,
+  resolveTopicStyle,
+  THEMES,
+  type TopicStyleOverride,
+} from '@board/mindmap-engine';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { BOARD, topic } from '../test-fixtures';
 import { layoutTopic, layoutTopicTitle, measureTopic, TOPIC_MAX_WIDTH } from './measure-topic';
-import { TOPIC_STYLES } from './topic-theme';
+import { FONT_STACKS, TOPIC_FONT_FAMILY, TOPIC_STYLES } from './topic-theme';
 
 /** jsdom has no canvas: a fake 2D context where every character is 8 px wide. */
 const GLYPH = 8;
@@ -53,7 +58,18 @@ describe('measureTopic', () => {
   });
 });
 
-const sub = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', {});
+const subStyle = (override: TopicStyleOverride = {}) =>
+  resolveTopicStyle({
+    theme: THEMES.default,
+    level: 'sub',
+    depth: 2,
+    branchIndex: null,
+    branchColoring: 'NONE',
+    lineWidthScale: 1,
+    override,
+    inheritedLine: NO_INHERITED_LINE,
+  });
+const sub = subStyle();
 const idea = (extra: Parameters<typeof topic>[3] = {}) =>
   topic('a', BOARD, 'a0', { title: 'Idea', ...extra });
 
@@ -94,12 +110,72 @@ describe('measureTopic with content', () => {
   });
 
   it('follows font size, bold and italic', () => {
-    const big = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', { fontSize: 32 });
+    const big = subStyle({ fontSize: 32 });
     expect(measureTopic(idea(), big).height).toBeGreaterThan(measureTopic(idea(), sub).height);
-    const styled = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', {
+    const styled = subStyle({
       bold: true,
       italic: true,
     });
     expect(layoutTopic(idea(), styled).font).toMatchObject({ bold: true, italic: true });
+  });
+
+  it('measures in the map font family (SANS by default)', () => {
+    expect(FONT_STACKS.SANS).toBe(TOPIC_FONT_FAMILY);
+    expect(layoutTopic(idea(), sub).font.family).toBe(FONT_STACKS.SANS);
+    const serif = layoutTopic(idea(), sub, null, 'SERIF');
+    expect(serif.font.family).toBe(FONT_STACKS.SERIF);
+    expect(serif).not.toBe(layoutTopic(idea(), sub, null, 'SANS'));
+  });
+
+  it('keeps the ELLIPSE box of earlier versions (content × √2 plus padding)', () => {
+    const ellipse = subStyle({ shape: 'ELLIPSE' });
+    const rect = layoutTopic(idea(), subStyle({ shape: 'RECT' }));
+    const box = layoutTopic(idea(), ellipse);
+    const contentWidth = rect.width - 2 * Math.round(ellipse.fontSize * 0.75);
+    expect(box.width).toBe(
+      Math.ceil(contentWidth * Math.SQRT2 + 2 * Math.round(ellipse.fontSize * 0.75)),
+    );
+  });
+
+  it('enlarges the box of the new shapes and keeps the content centred', () => {
+    const rect = layoutTopic(idea(), subStyle({ shape: 'RECT' }));
+    for (const shape of ['DIAMOND', 'HEXAGON', 'CAPSULE', 'PARALLELOGRAM', 'CLOUD'] as const) {
+      const box = layoutTopic(idea(), subStyle({ shape }));
+      expect(box.width, shape).toBeGreaterThan(rect.width);
+      expect(box.title.x + box.title.width / 2).toBeCloseTo(box.width / 2);
+    }
+  });
+
+  describe('text alignment in a box wider than the title', () => {
+    const withImage = idea({ image: { assetId: BOARD, width: 200 } });
+    const size = { width: 400, height: 100 };
+
+    it('LEFT and RIGHT give the title the content width, so it starts / ends at the content edges', () => {
+      const centre = layoutTopic(withImage, sub, size);
+      const image = centre.image!;
+      expect(centre.title.width).toBe(4 * GLYPH);
+      expect(centre.title.x).toBeGreaterThan(image.x);
+
+      for (const textAlign of ['LEFT', 'RIGHT'] as const) {
+        const box = layoutTopic(withImage, subStyle({ textAlign }), size);
+        expect(box.width, textAlign).toBe(centre.width);
+        expect(box.title.x, textAlign).toBe(image.x);
+        expect(box.title.x + box.title.width, textAlign).toBe(image.x + image.width);
+        expect(box.lines).toEqual(centre.lines);
+      }
+    });
+
+    it('LEFT / RIGHT keep markers at the content start and indicators at its end', () => {
+      const box = layoutTopic(
+        idea({ image: { assetId: BOARD, width: 200 }, markers: ['priority-1'], note: 'n' }),
+        subStyle({ textAlign: 'LEFT' }),
+        size,
+      );
+      const image = box.image!;
+      expect(box.markers[0]!.x).toBe(image.x);
+      expect(box.title.x).toBe(image.x + 20);
+      expect(box.indicators[0]!.x + 16).toBe(image.x + image.width);
+      expect(box.title.x + box.title.width + 4).toBe(box.indicators[0]!.x);
+    });
   });
 });

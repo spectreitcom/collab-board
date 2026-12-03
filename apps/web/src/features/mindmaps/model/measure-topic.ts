@@ -1,7 +1,14 @@
-import type { MindMapTopic } from '@board/contracts';
+import type { MapFontFamily, MindMapTopic } from '@board/contracts';
 import type { ResolvedStyle } from '@board/mindmap-engine';
 
-import { TOPIC_FONT_FAMILY, type TopicLevel, TOPIC_STYLES, topicFont } from './topic-theme';
+import { shapeBox } from './topic-shapes';
+import {
+  FONT_STACKS,
+  TOPIC_FONT_FAMILY,
+  type TopicLevel,
+  TOPIC_STYLES,
+  topicFont,
+} from './topic-theme';
 
 /** Widest topic box (px, padding included); longer titles wrap at word boundaries, long words inside the word. */
 export const TOPIC_MAX_WIDTH = 320;
@@ -142,20 +149,26 @@ export interface TopicFont {
   readonly lineHeight: number;
   readonly bold: boolean;
   readonly italic: boolean;
+  /** CSS font stack (`FONT_STACKS` of the map's font family). */
+  readonly family: string;
 }
 
-export function topicFontOf(style: Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic'>): TopicFont {
+export function topicFontOf(
+  style: Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic'>,
+  family: string = TOPIC_FONT_FAMILY,
+): TopicFont {
   return {
     size: style.fontSize,
     lineHeight: Math.round(style.fontSize * 1.3),
     bold: style.bold,
     italic: style.italic,
+    family,
   };
 }
 
 /** CSS / canvas font shorthand. */
 export function cssFont(font: TopicFont): string {
-  return `${font.italic ? 'italic ' : ''}${font.bold ? 'bold' : 'normal'} ${font.size}px ${TOPIC_FONT_FAMILY}`;
+  return `${font.italic ? 'italic ' : ''}${font.bold ? 'bold' : 'normal'} ${font.size}px ${font.family}`;
 }
 
 /** Konva `fontStyle` of a font. */
@@ -227,7 +240,8 @@ export type TopicContent = Pick<
   MindMapTopic,
   'title' | 'note' | 'markers' | 'labels' | 'hyperlink' | 'image'
 >;
-export type TopicContentStyle = Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic' | 'shape'>;
+export type TopicContentStyle = Pick<ResolvedStyle, 'fontSize' | 'bold' | 'italic' | 'shape'> &
+  Partial<Pick<ResolvedStyle, 'textAlign'>>;
 /** Natural size of the topic image, when it is known (loaded). */
 export type ImageSize = { width: number; height: number } | null | undefined;
 
@@ -237,15 +251,13 @@ const contentCache = new Map<string, TopicContentLayout>();
 function layoutLabels(
   labels: readonly string[],
   maxWidth: number,
+  family: string,
 ): {
   chips: { text: string; x: number; row: number; width: number }[];
   width: number;
   rows: number;
 } {
-  const measure = measurer(
-    `normal ${LABEL_CHIP.fontSize}px ${TOPIC_FONT_FAMILY}`,
-    LABEL_CHIP.fontSize,
-  );
+  const measure = measurer(`normal ${LABEL_CHIP.fontSize}px ${family}`, LABEL_CHIP.fontSize);
   const chips: { text: string; x: number; row: number; width: number }[] = [];
   let x = 0;
   let row = 0;
@@ -265,13 +277,16 @@ function layoutLabels(
 
 /**
  * Layout of a topic box with its content, top to bottom: the image (at its stored width), the row of markers, title
- * and note / link indicators, then the label chips — each centred. `ELLIPSE` boxes are enlarged so the content fits
- * inside the ellipse. `TopicNode` draws exactly this layout.
+ * and note / link indicators, then the label chips — each centred, in the map's font family. With `LEFT` / `RIGHT`
+ * text alignment the row spans the whole content width instead (markers at its start, indicators at its end, the title
+ * area between them), so the title moves even when the image or the labels are wider than it. The box is enlarged per
+ * shape so the content fits inside the outline (`shapeBox`). `TopicNode` draws exactly this layout.
  */
 export function layoutTopic(
   topic: TopicContent,
   style: TopicContentStyle,
   imageSize?: ImageSize,
+  fontFamily: MapFontFamily = 'SANS',
 ): TopicContentLayout {
   const key = JSON.stringify([
     topic.title,
@@ -285,16 +300,21 @@ export function layoutTopic(
     style.bold,
     style.italic,
     style.shape,
+    style.textAlign ?? 'CENTER',
+    fontFamily,
   ]);
-  return cached(contentCache, key, () => computeTopicLayout(topic, style, imageSize));
+  return cached(contentCache, key, () =>
+    computeTopicLayout(topic, style, imageSize, FONT_STACKS[fontFamily]),
+  );
 }
 
 function computeTopicLayout(
   topic: TopicContent,
   style: TopicContentStyle,
   imageSize: ImageSize,
+  family: string,
 ): TopicContentLayout {
-  const font = topicFontOf(style);
+  const font = topicFontOf(style, family);
   const padding = topicPadding(font.size);
   const markersWidth = topic.markers.length * (MARKER_SIZE + MARKER_GAP);
   const kinds = [
@@ -325,6 +345,7 @@ function computeTopicLayout(
   const labels = layoutLabels(
     topic.labels,
     Math.max(rowWidth, image?.width ?? 0, TOPIC_MAX_WIDTH - padding.x * 2),
+    family,
   );
   const labelsHeight =
     labels.rows > 0 ? labels.rows * LABEL_CHIP.height + (labels.rows - 1) * LABEL_CHIP.gap : 0;
@@ -334,16 +355,19 @@ function computeTopicLayout(
     (image ? image.height + CONTENT_GAP : 0) +
     rowHeight +
     (labelsHeight > 0 ? CONTENT_GAP + labelsHeight : 0);
-  // An ellipse through the corners of the content box has semi-axes √2 times larger.
-  const scale = style.shape === 'ELLIPSE' ? Math.SQRT2 : 1;
-  const width = Math.ceil(contentWidth * scale + padding.x * 2);
-  const height = Math.ceil(contentHeight * scale + padding.y * 2);
-  const left = (width - contentWidth) / 2;
-  let y = (height - contentHeight) / 2;
+  const {
+    width,
+    height,
+    contentX: left,
+    contentY,
+  } = shapeBox(style.shape, contentWidth, contentHeight, padding);
+  let y = contentY;
 
   const imageBox = image ? { x: (width - image.width) / 2, y, ...image } : null;
   if (image) y += image.height + CONTENT_GAP;
-  const rowLeft = (width - rowWidth) / 2;
+  // A centred row is as wide as its content; an aligned one spans the content width (the box size is the same).
+  const aligned = style.textAlign === 'LEFT' || style.textAlign === 'RIGHT';
+  const rowLeft = aligned ? left : (width - rowWidth) / 2;
   const iconY = y + (rowHeight - MARKER_SIZE) / 2;
   const markers = topic.markers.map((id, i) => ({
     id,
@@ -353,7 +377,7 @@ function computeTopicLayout(
   const title = {
     x: rowLeft + markersWidth,
     y: y + (rowHeight - text.height) / 2,
-    width: text.width,
+    width: aligned ? contentWidth - markersWidth - indicatorsWidth : text.width,
     height: text.height,
   };
   const indicators = kinds.map((kind, i) => ({
@@ -391,13 +415,15 @@ export function measureTopic(
   topic: TopicContent,
   style: TopicContentStyle,
   imageSize?: ImageSize,
+  fontFamily?: MapFontFamily,
 ): { width: number; height: number };
 export function measureTopic(
   topic: string | TopicContent,
   style: TopicLevel | TopicContentStyle,
   imageSize?: ImageSize,
+  fontFamily?: MapFontFamily,
 ): { width: number; height: number } {
   if (typeof topic === 'string') return layoutTopicTitle(topic, style as TopicLevel);
-  const { width, height } = layoutTopic(topic, style as TopicContentStyle, imageSize);
+  const { width, height } = layoutTopic(topic, style as TopicContentStyle, imageSize, fontFamily);
   return { width, height };
 }

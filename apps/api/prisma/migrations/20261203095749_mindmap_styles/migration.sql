@@ -1,0 +1,6 @@
+-- AlterTable
+ALTER TABLE "mind_maps" ADD COLUMN     "background_pattern" VARCHAR(16) NOT NULL DEFAULT 'NONE',
+ADD COLUMN     "font_family" VARCHAR(16) NOT NULL DEFAULT 'SANS',
+ADD COLUMN     "line_width" VARCHAR(16) NOT NULL DEFAULT 'NORMAL',
+ADD COLUMN     "spacing" VARCHAR(16) NOT NULL DEFAULT 'NORMAL',
+ADD COLUMN     "tapered_branches" BOOLEAN NOT NULL DEFAULT false;

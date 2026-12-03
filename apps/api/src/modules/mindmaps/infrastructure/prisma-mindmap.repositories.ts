@@ -1,6 +1,10 @@
 import type {
+  BackgroundPattern,
   BranchColoring,
   LineStyle,
+  MapFontFamily,
+  MapLineWidth,
+  MapSpacing,
   MarkerId,
   RelationshipArrow,
   RelationshipControls,
@@ -111,11 +115,16 @@ export class PrismaMindMapRepository implements MindMapRepository {
         theme: string;
         branch_coloring: string;
         line_style: string;
+        spacing: string;
+        line_width: string;
+        tapered_branches: boolean;
+        font_family: string;
+        background_pattern: string;
         version: number;
         updated_at: Date;
       }[]
     >`
-      SELECT revision, layout, theme, branch_coloring, line_style, version, updated_at FROM mind_maps WHERE board_id = ${boardId}::uuid FOR UPDATE`;
+      SELECT revision, layout, theme, branch_coloring, line_style, spacing, line_width, tapered_branches, font_family, background_pattern, version, updated_at FROM mind_maps WHERE board_id = ${boardId}::uuid FOR UPDATE`;
     const row = rows[0];
     if (!row) throw new Error(`Mind map of board ${boardId} could not be locked`);
     // Every later operation relies on the root; a map without one must never be committed to.
@@ -130,6 +139,11 @@ export class PrismaMindMapRepository implements MindMapRepository {
       theme: row.theme as ThemeId,
       branchColoring: row.branch_coloring as BranchColoring,
       lineStyle: row.line_style as LineStyle,
+      spacing: row.spacing as MapSpacing,
+      lineWidth: row.line_width as MapLineWidth,
+      taperedBranches: row.tapered_branches,
+      fontFamily: row.font_family as MapFontFamily,
+      backgroundPattern: row.background_pattern as BackgroundPattern,
       version: row.version,
       updatedAt: row.updated_at,
     });

@@ -1,4 +1,13 @@
-import type { BranchColoring, LineStyle, MapChanges, ThemeId } from '@board/contracts';
+import type {
+  BackgroundPattern,
+  BranchColoring,
+  LineStyle,
+  MapChanges,
+  MapFontFamily,
+  MapLineWidth,
+  MapSpacing,
+  ThemeId,
+} from '@board/contracts';
 
 import { AggregateRoot } from '../../../shared/domain';
 import { MindMapVersionConflictException } from './mindmap.exceptions';
@@ -11,6 +20,11 @@ export interface MindMapProps {
   theme: ThemeId;
   branchColoring: BranchColoring;
   lineStyle: LineStyle;
+  spacing: MapSpacing;
+  lineWidth: MapLineWidth;
+  taperedBranches: boolean;
+  fontFamily: MapFontFamily;
+  backgroundPattern: BackgroundPattern;
   /** Optimistic-concurrency version of the settings. */
   version: number;
   /** Board-level mind map revision (advanced by every committed batch). */
@@ -31,6 +45,11 @@ export class MindMap extends AggregateRoot<string> {
       theme: 'default',
       branchColoring: 'NONE',
       lineStyle: 'CURVED',
+      spacing: 'NORMAL',
+      lineWidth: 'NORMAL',
+      taperedBranches: false,
+      fontFamily: 'SANS',
+      backgroundPattern: 'NONE',
       version: 1,
       revision: 0n,
       updatedAt: now,
@@ -55,6 +74,21 @@ export class MindMap extends AggregateRoot<string> {
   }
   get lineStyle(): LineStyle {
     return this.props.lineStyle;
+  }
+  get spacing(): MapSpacing {
+    return this.props.spacing;
+  }
+  get lineWidth(): MapLineWidth {
+    return this.props.lineWidth;
+  }
+  get taperedBranches(): boolean {
+    return this.props.taperedBranches;
+  }
+  get fontFamily(): MapFontFamily {
+    return this.props.fontFamily;
+  }
+  get backgroundPattern(): BackgroundPattern {
+    return this.props.backgroundPattern;
   }
   get version(): number {
     return this.props.version;

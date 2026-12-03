@@ -4,19 +4,28 @@
 /// Mind map settings and the revision counter. Created lazily by the first commit (together with the root topic,
 /// whose id equals the board id); locked per commit (`SELECT … FOR UPDATE`) to serialize revisions of one board.
 model MindMap {
-  boardId        String   @id @map("board_id") @db.Uuid
-  revision       BigInt   @default(0)
+  boardId           String   @id @map("board_id") @db.Uuid
+  revision          BigInt   @default(0)
   /// MAP | LOGIC_RIGHT | ORG_DOWN
-  layout         String   @default("MAP") @db.VarChar(16)
+  layout            String   @default("MAP") @db.VarChar(16)
   /// Optimistic concurrency of the settings.
-  version        Int      @default(1)
-  /// default | dark | minimal | colourful | business
-  theme          String   @default("default") @db.VarChar(16)
-  /// NONE | RAINBOW
-  branchColoring String   @default("NONE") @map("branch_coloring") @db.VarChar(16)
+  version           Int      @default(1)
+  /// default | dark | minimal | colourful | business | pastel | midnight | graphite | forest | ocean | sunset | contrast
+  theme             String   @default("default") @db.VarChar(16)
+  /// NONE | RAINBOW | MONO | LEVEL | RAINBOW_FILL
+  branchColoring    String   @default("NONE") @map("branch_coloring") @db.VarChar(16)
   /// CURVED | STRAIGHT | ELBOW
-  lineStyle      String   @default("CURVED") @map("line_style") @db.VarChar(16)
-  updatedAt      DateTime @map("updated_at") @db.Timestamptz(3)
+  lineStyle         String   @default("CURVED") @map("line_style") @db.VarChar(16)
+  /// COMPACT | NORMAL | SPACIOUS
+  spacing           String   @default("NORMAL") @db.VarChar(16)
+  /// THIN | NORMAL | THICK
+  lineWidth         String   @default("NORMAL") @map("line_width") @db.VarChar(16)
+  taperedBranches   Boolean  @default(false) @map("tapered_branches")
+  /// SANS | SERIF | MONO | HANDWRITTEN
+  fontFamily        String   @default("SANS") @map("font_family") @db.VarChar(16)
+  /// NONE | DOTS | GRID
+  backgroundPattern String   @default("NONE") @map("background_pattern") @db.VarChar(16)
+  updatedAt         DateTime @map("updated_at") @db.Timestamptz(3)
 
   board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
 
@@ -41,7 +50,7 @@ model MindMapTopic {
   hyperlink String?   @db.VarChar(2048)
   /// { assetId, width }
   image     Json?
-  /// Style overrides (fill, shape, borderColor, textColor, fontSize, bold, italic); replaced as a whole.
+  /// Style overrides (fill, shape, borderColor, textColor, fontSize, bold, italic, borderWidth, borderStyle, textAlign, underline, strikethrough, lineColor, lineWidth); replaced as a whole.
   style     Json      @default("{}")
   /// Set on the topic of a summary (mind_map_ranges.id, kind SUMMARY).
   summaryId String?   @map("summary_id") @db.Uuid

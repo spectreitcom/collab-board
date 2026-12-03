@@ -85,7 +85,19 @@ export interface MindMapJournalResult {
   /** Settings fields before MM2 (layout, version) only; older rows are completed with defaults when read. */
   settings:
     | (Pick<MindMapProps, 'layout' | 'version'> &
-        Partial<Pick<MindMapProps, 'theme' | 'branchColoring' | 'lineStyle'>>)
+        Partial<
+          Pick<
+            MindMapProps,
+            | 'theme'
+            | 'branchColoring'
+            | 'lineStyle'
+            | 'spacing'
+            | 'lineWidth'
+            | 'taperedBranches'
+            | 'fontFamily'
+            | 'backgroundPattern'
+          >
+        >)
     | null;
   resolutions: JournalResolution[];
 }

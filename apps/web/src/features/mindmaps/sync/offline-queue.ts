@@ -81,8 +81,9 @@ function committed(transaction: IDBTransaction): Promise<void> {
 }
 
 /**
- * Queues saved by editors before topic content and map appearance existed (MM1) lack those fields, and queues of MM2
- * editors lack `summaryId` / `floatingPosition` on topics; they get the defaults (what the server stores for such
+ * Queues saved by editors before topic content and map appearance existed (MM1), or before the map style settings
+ * (MM2: spacing, line width, tapered branches, font, background pattern), lack those fields, and queues of MM2 editors
+ * lack `summaryId` / `floatingPosition` on topics; they get the defaults (what the server stores for such maps and
  * topics), so the editor draws them and the diff sends only real changes. Structure records missing in older queues
  * mean nothing changed there.
  */

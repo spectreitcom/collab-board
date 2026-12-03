@@ -79,6 +79,11 @@ export function toSettingsView(map: MindMap): MindMapSettings {
     theme: map.theme,
     branchColoring: map.branchColoring,
     lineStyle: map.lineStyle,
+    spacing: map.spacing,
+    lineWidth: map.lineWidth,
+    taperedBranches: map.taperedBranches,
+    fontFamily: map.fontFamily,
+    backgroundPattern: map.backgroundPattern,
     version: map.version,
   });
 }

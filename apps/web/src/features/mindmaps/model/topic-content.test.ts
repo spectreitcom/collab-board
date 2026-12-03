@@ -1,8 +1,8 @@
-import type { MindMapTopic } from '@board/contracts';
+import { DEFAULT_MAP_APPEARANCE, type MindMapTopic } from '@board/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { BOARD, topic, uuid } from '../test-fixtures';
-import { contentChanges, setPriorityMarker, toggleMarker } from './topic-content';
+import { contentChanges, setPriorityMarker, settingsChanges, toggleMarker } from './topic-content';
 
 describe('toggleMarker', () => {
   it('adds a marker and removes it when toggled again', () => {
@@ -36,5 +36,27 @@ describe('contentChanges', () => {
     const { note, markers, ...legacy } = { ...base, title: 'New' };
     void [note, markers];
     expect(Object.keys(contentChanges(base, legacy as MindMapTopic))).toEqual(['title']);
+  });
+});
+
+describe('settingsChanges', () => {
+  it('reports the map style settings that differ', () => {
+    const base = { layout: 'MAP' as const, ...DEFAULT_MAP_APPEARANCE, version: 1 };
+    expect(
+      settingsChanges(base, {
+        ...base,
+        spacing: 'SPACIOUS',
+        lineWidth: 'THIN',
+        taperedBranches: true,
+        fontFamily: 'HANDWRITTEN',
+        backgroundPattern: 'GRID',
+      }),
+    ).toEqual({
+      spacing: 'SPACIOUS',
+      lineWidth: 'THIN',
+      taperedBranches: true,
+      fontFamily: 'HANDWRITTEN',
+      backgroundPattern: 'GRID',
+    });
   });
 });

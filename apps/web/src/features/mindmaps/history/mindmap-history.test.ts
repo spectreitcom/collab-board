@@ -130,6 +130,16 @@ describe('MindMapHistory', () => {
     expect(store().settings?.theme).toBe('dark');
   });
 
+  it('undoes a spacing change back to NORMAL', () => {
+    store().updateSettings({ spacing: 'COMPACT', fontFamily: 'SERIF' });
+    expect(store().settings).toMatchObject({ spacing: 'COMPACT', fontFamily: 'SERIF' });
+
+    history.undo();
+    expect(store().settings).toMatchObject({ spacing: 'NORMAL', fontFamily: 'SANS' });
+    history.redo();
+    expect(store().settings).toMatchObject({ spacing: 'COMPACT', fontFamily: 'SERIF' });
+  });
+
   it('blocks undoing a style change someone else overwrote', () => {
     store().updateTopics(['a'], { style: { bold: true } });
     store().applyAuthoritative([

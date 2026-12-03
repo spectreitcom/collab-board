@@ -41,6 +41,9 @@ export {
 export { DEFAULT_LAYOUT_OPTIONS, layoutMindMap } from './layout/index.js';
 export { connectorPath } from './layout/connectors.js';
 export { BOUNDARY_PADDING, BRACKET_GAP } from './layout/ranges.js';
+export type { MapSpacing, SpacingLayoutOptions } from './spacing.js';
+export { MAP_SPACINGS, SPACING_SCALE, spacingLayoutOptions } from './spacing.js';
+export { taperedOutline } from './tapered.js';
 export type { MoveTarget, TreeEdit, TreeEditAdd, TreeEditList, TreeEditMove } from './structure.js';
 export {
   addBoundary,
@@ -64,12 +67,28 @@ export type { SearchableTopic } from './search.js';
 export { searchTopics } from './search.js';
 export type {
   BranchColoring,
+  InheritedLine,
+  MapLineWidth,
   ResolvedStyle,
+  ResolveTopicStyleInput,
   Theme,
   ThemeId,
   ThemeLevel,
   ThemeLevelStyle,
+  TopicBorderStyle,
   TopicShape,
   TopicStyleOverride,
+  TopicTextAlign,
 } from './themes.js';
-export { contrastRatio, resolveTopicStyle, THEME_IDS, THEME_LEVELS, THEMES } from './themes.js';
+export {
+  BRANCH_COLORINGS,
+  contrastRatio,
+  LINE_WIDTH_SCALE,
+  MAP_LINE_WIDTHS,
+  NO_INHERITED_LINE,
+  readableTextOn,
+  resolveTopicStyle,
+  THEME_IDS,
+  THEME_LEVELS,
+  THEMES,
+} from './themes.js';
