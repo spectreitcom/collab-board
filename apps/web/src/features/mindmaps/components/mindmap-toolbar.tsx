@@ -2,7 +2,7 @@ import type { Board, MindMapLayout, ThemeId } from '@board/contracts';
 import { Select } from '@board/ui/components/select';
 import { cn } from '@board/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
-import { ChevronLeft, Keyboard, PanelRight, Share2 } from 'lucide-react';
+import { ChevronLeft, Keyboard, PanelRight, Settings } from 'lucide-react';
 
 import { LAYOUT_OPTIONS, THEME_OPTIONS } from '../model/map-options';
 import { updateMapSettings } from '../model/mindmap-commands';
@@ -17,7 +17,7 @@ const VIEWS: readonly { value: MindMapView; label: string }[] = [
 
 /**
  * Header of the mind map editor (spec "Screen sketch"): back link, board name, the Map / Outline toggle, the layout
- * and theme, the side panel toggle, the shortcuts button, Share (board settings) and the save state.
+ * and theme, the side panel toggle, the shortcuts button, Board settings (details, sharing, members) and the save state.
  */
 export function MindMapToolbar({
   board,
@@ -124,8 +124,8 @@ export function MindMapToolbar({
           params={{ boardId: board.id }}
           className="flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
         >
-          <Share2 className="size-4" aria-hidden />
-          Share
+          <Settings className="size-4" aria-hidden />
+          Board settings
         </Link>
       </div>
     </header>
