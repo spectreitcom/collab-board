@@ -12,12 +12,15 @@ import type {
 /** A new topic. Titles of new topics are empty; the UI starts editing it (`TreeEdit.edit`). */
 export interface TreeEditAdd {
   readonly id: string;
-  readonly parentId: string;
+  /** `null` for a new floating topic (`floatingPosition` set). */
+  readonly parentId: string | null;
   readonly orderKey: string;
   readonly side: TopicSide | null;
   readonly title: string;
   /** Set on a new summary topic. */
   readonly summaryId?: string;
+  /** Set on a new floating topic: its centre, relative to the root's centre. */
+  readonly floatingPosition?: MapPoint;
 }
 
 export interface TreeEditMove {
@@ -368,6 +371,36 @@ export function attach(
 ): TreeEdit | null {
   if (!isFloatingRoot(tree, id)) return null;
   return moveTo(tree, id, { parentId, index });
+}
+
+/** A new, empty floating topic centred at `position` (relative to the root's centre), ordered after the others. */
+export function addFloating(tree: MindMapTree, newId: string, position: MapPoint): TreeEdit {
+  const last = tree.floating.at(-1);
+  return {
+    add: [
+      {
+        id: newId,
+        parentId: null,
+        orderKey: keyBetween(orderKeyOf(tree, last), null),
+        side: null,
+        title: '',
+        floatingPosition: { x: position.x, y: position.y },
+      },
+    ],
+    select: newId,
+    edit: true,
+  };
+}
+
+/** Moves a floating topic (with its subtree) to `position`. `null` for every other topic. */
+export function moveFloating(tree: MindMapTree, id: string, position: MapPoint): TreeEdit | null {
+  if (!isFloatingRoot(tree, id)) return null;
+  const node = tree.nodes.get(id)!;
+  return {
+    move: [{ id, parentId: null, orderKey: node.orderKey, side: null, floatingPosition: position }],
+    select: id,
+    edit: false,
+  };
 }
 
 /** Members a range may have (`MAX_RANGE_MEMBERS` of `@board/contracts`). */

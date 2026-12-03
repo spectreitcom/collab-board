@@ -48,6 +48,7 @@ export type { MoveTarget, TreeEdit, TreeEditAdd, TreeEditList, TreeEditMove } fr
 export {
   addBoundary,
   addChild,
+  addFloating,
   addSibling,
   addSummary,
   attach,
@@ -56,6 +57,7 @@ export {
   indent,
   insertParent,
   moveAmongSiblings,
+  moveFloating,
   moveTo,
   outdent,
   removeTopicKeepChildren,

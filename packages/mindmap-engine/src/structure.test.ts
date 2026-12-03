@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addBoundary,
   addChild,
+  addFloating,
   addSibling,
   addSummary,
   attach,
@@ -10,6 +11,7 @@ import {
   indent,
   insertParent,
   moveAmongSiblings,
+  moveFloating,
   moveTo,
   outdent,
   removeTopicKeepChildren,
@@ -511,6 +513,36 @@ describe('structure edits with summary and floating topics', () => {
     expect(edit.move![0]!.side).toBe('LEFT');
     expect(attach(structured(), 'A1', 'B', 0)).toBeNull();
     expect(attach(structured(), 'F', 'F1', 0)).toBeNull();
+  });
+
+  it('adds an empty floating topic at a position after the other floating topics, and edits it', () => {
+    expect(addFloating(structured(), 'N', { x: -30, y: 40 })).toEqual({
+      add: [
+        {
+          id: 'N',
+          parentId: null,
+          orderKey: 'a1',
+          side: null,
+          title: '',
+          floatingPosition: { x: -30, y: 40 },
+        },
+      ],
+      select: 'N',
+      edit: true,
+    });
+    expect(addFloating(fixture(), 'N', { x: 0, y: 0 }).add![0]!.orderKey).toBe('a0');
+  });
+
+  it('moves a floating topic to a new position; null for other topics', () => {
+    expect(moveFloating(structured(), 'F', { x: 1, y: 2 })).toEqual({
+      move: [
+        { id: 'F', parentId: null, orderKey: 'a0', side: null, floatingPosition: { x: 1, y: 2 } },
+      ],
+      select: 'F',
+      edit: false,
+    });
+    for (const id of ['root', 'A1', 'F1', 'Stopic', 'nope'])
+      expect(moveFloating(structured(), id, { x: 0, y: 0 })).toBeNull();
   });
 
   it('leaves summary topics alone in sibling edits', () => {
