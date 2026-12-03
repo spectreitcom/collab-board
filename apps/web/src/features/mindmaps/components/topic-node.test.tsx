@@ -1,3 +1,4 @@
+import type { TopicStyle } from '@board/contracts';
 import {
   NO_INHERITED_LINE,
   resolveTopicStyle,
@@ -34,7 +35,8 @@ const styleOf = (override: TopicStyleOverride = {}) =>
 
 function renderTopic(
   options: {
-    override?: TopicStyleOverride;
+    /** The topic's own style (resolved over the default theme). */
+    override?: TopicStyle;
     image?: boolean;
     side?: 'RIGHT' | 'INDENT';
     hiddenCount?: number;
@@ -44,6 +46,7 @@ function renderTopic(
   const style = styleOf(options.override);
   const withImage = topic('a', BOARD, 'a0', {
     title: 'Topic',
+    style: options.override ?? {},
     ...(options.image === false ? {} : { image: { assetId: BOARD, width: 180 } }),
   });
   const content = layoutTopic(withImage, style, null, 'MONO');
@@ -146,6 +149,61 @@ describe('TopicNode', () => {
       expect(line.getClassName()).toBe('Line');
       expect(line.closed()).toBe(true);
       expect(line.points()).toEqual(shapeOutline(shape, content.width, content.height).points);
+    },
+  );
+
+  it.each(['DIAMOND', 'HEXAGON', 'PARALLELOGRAM', 'CLOUD'] as const)(
+    'a %s takes pointer events over its whole box, corners included',
+    (shape) => {
+      const { stage, content } = renderTopic({ image: false, override: { shape } });
+      const hit = stage.findOne<Konva.Rect>('.topic-hit-area')!;
+      expect(hit.getClassName()).toBe('Rect');
+      expect(hit.fill()).toBe('transparent');
+      expect(hit.listening()).toBe(true);
+      expect([hit.x(), hit.y(), hit.width(), hit.height()]).toEqual([
+        0,
+        0,
+        content.width,
+        content.height,
+      ]);
+      // It is the topic's own child, below the outline.
+      expect(hit.getParent()!.name()).toBe('topic');
+      expect(hit.zIndex()).toBeLessThan(stage.findOne('.topic-shape')!.zIndex());
+    },
+  );
+
+  it('UNDERLINE keeps the 2 px minimum of old maps, but an explicit border width is drawn as set', () => {
+    const underline = (override: TopicStyle) => {
+      const { stage } = renderTopic({
+        image: false,
+        override: { shape: 'UNDERLINE', ...override },
+      });
+      const line = stage.findOne<Konva.Line>('.topic-underline')!;
+      cleanup();
+      return line.strokeEnabled() ? line.strokeWidth() : 0;
+    };
+    // The theme border (1.5 px) on an old map: as before MM2b.
+    expect(underline({})).toBe(2);
+    expect(underline({ borderWidth: 1 })).toBe(1);
+    expect(underline({ borderWidth: 4 })).toBe(4);
+    expect(underline({ borderWidth: 0 })).toBe(0);
+  });
+
+  it.each([
+    ['LEFT', 'left'],
+    ['RIGHT', 'right'],
+  ] as const)(
+    'aligns a one-line title %s at the content edge when the image is wider',
+    (textAlign, align) => {
+      const { stage, content } = renderTopic({ override: { textAlign } });
+      const image = content.image!;
+      const title = stage.findOne<Konva.Text>('.topic-title')!;
+      expect(title.align()).toBe(align);
+      expect(content.lines).toHaveLength(1);
+      expect(title.x()).toBeLessThanOrEqual(image.x);
+      expect(title.x() + title.width()).toBeGreaterThanOrEqual(image.x + image.width);
+      expect(Math.abs(title.x() - image.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(title.x() + title.width() - (image.x + image.width))).toBeLessThanOrEqual(1);
     },
   );
 

@@ -78,8 +78,14 @@ const stopGesture = (event: KonvaEventObject<PointerEvent>) => {
   event.cancelBubble = true;
 };
 
-/** The underline of an `UNDERLINE` topic is never thinner than before MM2b (2 px). */
+/** The underline of an `UNDERLINE` topic with the theme border width is never thinner than before MM2b (2 px). */
 const UNDERLINE_MIN_WIDTH = 2;
+
+/** Width of an `UNDERLINE` topic's line: the 2 px minimum applies only to the theme width, not to a topic's own. */
+function underlineWidth(style: ResolvedStyle, ownBorderWidth: number | undefined): number {
+  if (ownBorderWidth !== undefined || style.borderWidth <= 0) return style.borderWidth;
+  return Math.max(UNDERLINE_MIN_WIDTH, style.borderWidth);
+}
 
 /** Stroke props of a border: `borderWidth` 0 draws none; dashes scale with the width. */
 function borderStroke(style: ResolvedStyle, width = style.borderWidth) {
@@ -106,10 +112,13 @@ function textDecorationOf(style: ResolvedStyle): string {
 /** The box background for the style's shape (transparent shapes still take pointer events). */
 function TopicShape({
   style,
+  ownBorderWidth,
   width,
   height,
 }: {
   style: ResolvedStyle;
+  /** The topic's own border width override (`undefined`: the theme's). */
+  ownBorderWidth: number | undefined;
   width: number;
   height: number;
 }) {
@@ -135,11 +144,9 @@ function TopicShape({
         <>
           <Rect name="topic-shape" width={width} height={height} fill="transparent" />
           <Line
+            name="topic-underline"
             points={[0, height, width, height]}
-            {...borderStroke(
-              style,
-              style.borderWidth > 0 ? Math.max(UNDERLINE_MIN_WIDTH, style.borderWidth) : 0,
-            )}
+            {...borderStroke(style, underlineWidth(style, ownBorderWidth))}
             listening={false}
           />
         </>
@@ -150,20 +157,24 @@ function TopicShape({
     case 'HEXAGON':
     case 'PARALLELOGRAM':
       return (
-        <Line
-          name="topic-shape"
-          points={[...outline.points]}
-          closed
-          fill={style.fill}
-          lineJoin="round"
-          {...borderStroke(style)}
-        />
+        <>
+          {/* The whole box takes pointer events, corners included, like the other shapes. */}
+          <Rect name="topic-hit-area" width={width} height={height} fill="transparent" />
+          <Line
+            name="topic-shape"
+            points={[...outline.points]}
+            closed
+            fill={style.fill}
+            lineJoin="round"
+            {...borderStroke(style)}
+          />
+        </>
       );
     case 'CLOUD':
       return (
         <>
           {/* The whole box takes pointer events, like the other shapes. */}
-          <Rect width={width} height={height} fill="transparent" />
+          <Rect name="topic-hit-area" width={width} height={height} fill="transparent" />
           <Path
             name="topic-shape"
             data={outline.path ?? ''}
@@ -282,7 +293,12 @@ export const TopicNode = memo(function TopicNode({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
     >
-      <TopicShape style={style} width={width} height={height} />
+      <TopicShape
+        style={style}
+        ownBorderWidth={topic.style.borderWidth}
+        width={width}
+        height={height}
+      />
       {selected ? (
         <Rect
           x={-3}
