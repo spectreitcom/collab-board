@@ -47,6 +47,9 @@ export function snapshot(topics: MindMapTopic[] = []): MindMapSnapshot {
     revision: '1',
     settings: { layout: 'MAP', ...DEFAULT_MAP_APPEARANCE, version: 1 },
     topics: [topic(BOARD, null, 'a0', { title: 'Central' }), ...topics],
+    relationships: [],
+    boundaries: [],
+    summaries: [],
   };
 }
 

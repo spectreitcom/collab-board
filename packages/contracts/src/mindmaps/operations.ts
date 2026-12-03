@@ -13,6 +13,17 @@ import {
 } from '../enums/mindmap.js';
 import { TopicMarkersSchema } from './markers.js';
 import {
+  BoundaryTitleSchema,
+  MapPointSchema,
+  MindMapBoundarySchema,
+  MindMapRelationshipSchema,
+  MindMapSummarySchema,
+  RangeMemberIdsSchema,
+  RelationshipArrowSchema,
+  RelationshipControlsSchema,
+  RelationshipLabelSchema,
+} from './structure.js';
+import {
   MindMapSettingsSchema,
   MindMapTopicSchema,
   TOPIC_TITLE_MAX_LENGTH,
@@ -72,14 +83,24 @@ export const UpdateTopicOperationSchema = z.strictObject({
   payload: z.strictObject({ changes: TopicChangesSchema }),
 });
 
+/**
+ * `parentId: null` + `floatingPosition` detaches (or repositions) a floating topic; a parent attaches it.
+ * `floatingPosition` defaults to `null` so MM2 payloads keep parsing.
+ */
 export const MoveTopicOperationSchema = z.strictObject({
   type: z.literal('MOVE_TOPIC'),
   ...ExistingTopic,
-  payload: z.strictObject({
-    parentId: IdSchema.nullable(),
-    orderKey: OrderKeySchema,
-    side: TopicSideSchema.nullable(),
-  }),
+  payload: z
+    .strictObject({
+      parentId: IdSchema.nullable(),
+      orderKey: OrderKeySchema,
+      side: TopicSideSchema.nullable(),
+      floatingPosition: MapPointSchema.nullable().default(null),
+    })
+    .refine((payload) => payload.floatingPosition === null || payload.parentId === null, {
+      message: 'A floating position needs parentId null',
+      path: ['floatingPosition'],
+    }),
 });
 
 export const DeleteTopicOperationSchema = z.strictObject({
@@ -100,6 +121,126 @@ export const UpdateMapOperationSchema = z.strictObject({
   payload: z.strictObject({ changes: MapChangesSchema }),
 });
 
+const ExistingRelationship = { relationshipId: IdSchema, expectedVersion: VersionSchema };
+const ExistingBoundary = { boundaryId: IdSchema, expectedVersion: VersionSchema };
+const ExistingSummary = { summaryId: IdSchema, expectedVersion: VersionSchema };
+const hasChanges = (changes: object): boolean => Object.keys(changes).length > 0;
+
+export const RelationshipChangesSchema = z
+  .strictObject({
+    label: RelationshipLabelSchema,
+    controls: RelationshipControlsSchema,
+    startArrow: RelationshipArrowSchema,
+    endArrow: RelationshipArrowSchema,
+  })
+  .partial()
+  .refine(hasChanges, { message: 'No changes' });
+
+export const BoundaryChangesSchema = z
+  .strictObject({ title: BoundaryTitleSchema, memberIds: RangeMemberIdsSchema })
+  .partial()
+  .refine(hasChanges, { message: 'No changes' });
+
+export const SummaryChangesSchema = z
+  .strictObject({ memberIds: RangeMemberIdsSchema })
+  .refine(hasChanges, { message: 'No changes' });
+
+export const AddRelationshipOperationSchema = z.strictObject({
+  type: z.literal('ADD_RELATIONSHIP'),
+  relationshipId: IdSchema,
+  payload: z
+    .strictObject({
+      fromTopicId: IdSchema,
+      toTopicId: IdSchema,
+      label: RelationshipLabelSchema,
+      controls: RelationshipControlsSchema,
+      startArrow: RelationshipArrowSchema,
+      endArrow: RelationshipArrowSchema,
+    })
+    .refine((payload) => payload.fromTopicId !== payload.toTopicId, {
+      message: 'A relationship needs two different topics',
+      path: ['toTopicId'],
+    }),
+});
+
+export const UpdateRelationshipOperationSchema = z.strictObject({
+  type: z.literal('UPDATE_RELATIONSHIP'),
+  ...ExistingRelationship,
+  payload: z.strictObject({ changes: RelationshipChangesSchema }),
+});
+
+export const DeleteRelationshipOperationSchema = z.strictObject({
+  type: z.literal('DELETE_RELATIONSHIP'),
+  ...ExistingRelationship,
+  payload: z.strictObject({}),
+});
+
+export const RestoreRelationshipOperationSchema = z.strictObject({
+  type: z.literal('RESTORE_RELATIONSHIP'),
+  ...ExistingRelationship,
+  payload: z.strictObject({}),
+});
+
+export const AddBoundaryOperationSchema = z.strictObject({
+  type: z.literal('ADD_BOUNDARY'),
+  boundaryId: IdSchema,
+  payload: z.strictObject({
+    parentTopicId: IdSchema,
+    memberIds: RangeMemberIdsSchema,
+    title: BoundaryTitleSchema,
+  }),
+});
+
+export const UpdateBoundaryOperationSchema = z.strictObject({
+  type: z.literal('UPDATE_BOUNDARY'),
+  ...ExistingBoundary,
+  payload: z.strictObject({ changes: BoundaryChangesSchema }),
+});
+
+export const DeleteBoundaryOperationSchema = z.strictObject({
+  type: z.literal('DELETE_BOUNDARY'),
+  ...ExistingBoundary,
+  payload: z.strictObject({}),
+});
+
+export const RestoreBoundaryOperationSchema = z.strictObject({
+  type: z.literal('RESTORE_BOUNDARY'),
+  ...ExistingBoundary,
+  payload: z.strictObject({}),
+});
+
+/** Also creates the summary topic `topicId` (with `title`). */
+export const AddSummaryOperationSchema = z.strictObject({
+  type: z.literal('ADD_SUMMARY'),
+  summaryId: IdSchema,
+  payload: z.strictObject({
+    parentTopicId: IdSchema,
+    memberIds: RangeMemberIdsSchema,
+    topicId: IdSchema,
+    title: TitleSchema,
+  }),
+});
+
+export const UpdateSummaryOperationSchema = z.strictObject({
+  type: z.literal('UPDATE_SUMMARY'),
+  ...ExistingSummary,
+  payload: z.strictObject({ changes: SummaryChangesSchema }),
+});
+
+/** Also deletes the summary topic subtree. */
+export const DeleteSummaryOperationSchema = z.strictObject({
+  type: z.literal('DELETE_SUMMARY'),
+  ...ExistingSummary,
+  payload: z.strictObject({}),
+});
+
+/** Also restores the summary topic only; its descendants are restored by their own `RESTORE_TOPIC`. */
+export const RestoreSummaryOperationSchema = z.strictObject({
+  type: z.literal('RESTORE_SUMMARY'),
+  ...ExistingSummary,
+  payload: z.strictObject({}),
+});
+
 export const MindMapOperationSchema = z.discriminatedUnion('type', [
   AddTopicOperationSchema,
   UpdateTopicOperationSchema,
@@ -107,6 +248,18 @@ export const MindMapOperationSchema = z.discriminatedUnion('type', [
   DeleteTopicOperationSchema,
   RestoreTopicOperationSchema,
   UpdateMapOperationSchema,
+  AddRelationshipOperationSchema,
+  UpdateRelationshipOperationSchema,
+  DeleteRelationshipOperationSchema,
+  RestoreRelationshipOperationSchema,
+  AddBoundaryOperationSchema,
+  UpdateBoundaryOperationSchema,
+  DeleteBoundaryOperationSchema,
+  RestoreBoundaryOperationSchema,
+  AddSummaryOperationSchema,
+  UpdateSummaryOperationSchema,
+  DeleteSummaryOperationSchema,
+  RestoreSummaryOperationSchema,
 ]);
 export type MindMapOperation = z.infer<typeof MindMapOperationSchema>;
 export type MindMapOperationType = MindMapOperation['type'];
@@ -121,19 +274,34 @@ export const MindMapOperationRequestSchema = z.strictObject({
 });
 export type MindMapOperationRequest = z.infer<typeof MindMapOperationRequestSchema>;
 
-/** The server adjusted a topic: it was reattached to another parent or its move was rejected. */
-export const TopicResolutionSchema = z.object({
-  topicId: IdSchema,
-  kind: z.enum(['REATTACHED', 'MOVE_REJECTED']),
-  parentId: IdSchema.nullable(),
-});
+/**
+ * The server adjusted something while applying a batch: a topic was reattached or its move rejected, a relationship
+ * lost an endpoint and was dropped, or a boundary/summary range was normalised (members removed or merged).
+ */
+export const TopicResolutionSchema = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('REATTACHED'),
+    topicId: IdSchema,
+    parentId: IdSchema.nullable(),
+  }),
+  z.object({
+    kind: z.literal('MOVE_REJECTED'),
+    topicId: IdSchema,
+    parentId: IdSchema.nullable(),
+  }),
+  z.object({ kind: z.literal('RELATIONSHIP_DROPPED'), relationshipId: IdSchema }),
+  z.object({ kind: z.literal('RANGE_NORMALISED'), rangeId: IdSchema }),
+]);
 export type TopicResolution = z.infer<typeof TopicResolutionSchema>;
 
-/** Result of a committed batch. `topics` holds every changed topic, soft-deleted ones included. */
+/** Result of a committed batch. Holds every changed topic, relationship, boundary and summary, soft-deleted ones included. */
 export const MindMapOperationResultSchema = z.object({
   operationId: IdSchema,
   revision: RevisionSchema,
   topics: z.array(MindMapTopicSchema),
+  relationships: z.array(MindMapRelationshipSchema).default([]),
+  boundaries: z.array(MindMapBoundarySchema).default([]),
+  summaries: z.array(MindMapSummarySchema).default([]),
   settings: MindMapSettingsSchema.nullable(),
   resolutions: z.array(TopicResolutionSchema),
   duplicate: z.boolean(),
@@ -147,6 +315,9 @@ export const CommittedMindMapOperationSchema = z.object({
   clientId: ClientIdSchema,
   operations: z.array(MindMapOperationSchema),
   topics: z.array(MindMapTopicSchema),
+  relationships: z.array(MindMapRelationshipSchema).default([]),
+  boundaries: z.array(MindMapBoundarySchema).default([]),
+  summaries: z.array(MindMapSummarySchema).default([]),
   settings: MindMapSettingsSchema.nullable(),
   createdAt: z.iso.datetime(),
 });
@@ -168,9 +339,17 @@ export type MindMapChangesResponse = z.infer<typeof MindMapChangesResponseSchema
 
 /** Authoritative state of a target whose expected version did not match (null: it does not exist). */
 export const MindMapConflictSchema = z.object({
-  target: z.enum(['TOPIC', 'MAP']),
+  target: z.enum(['TOPIC', 'MAP', 'RELATIONSHIP', 'BOUNDARY', 'SUMMARY']),
   id: IdSchema,
-  current: z.union([MindMapTopicSchema, MindMapSettingsSchema]).nullable(),
+  current: z
+    .union([
+      MindMapTopicSchema,
+      MindMapSettingsSchema,
+      MindMapRelationshipSchema,
+      MindMapBoundarySchema,
+      MindMapSummarySchema,
+    ])
+    .nullable(),
 });
 export type MindMapConflict = z.infer<typeof MindMapConflictSchema>;
 

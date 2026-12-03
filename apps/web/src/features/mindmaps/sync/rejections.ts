@@ -58,6 +58,20 @@ export function rejectedTitle(
     case 'DELETE_TOPIC':
     case 'RESTORE_TOPIC':
       return local?.title ?? '';
+    // Structure operations carry no topic title (they are not sent by the web client yet).
+    case 'ADD_RELATIONSHIP':
+    case 'UPDATE_RELATIONSHIP':
+    case 'DELETE_RELATIONSHIP':
+    case 'RESTORE_RELATIONSHIP':
+    case 'ADD_BOUNDARY':
+    case 'UPDATE_BOUNDARY':
+    case 'DELETE_BOUNDARY':
+    case 'RESTORE_BOUNDARY':
+    case 'ADD_SUMMARY':
+    case 'UPDATE_SUMMARY':
+    case 'DELETE_SUMMARY':
+    case 'RESTORE_SUMMARY':
+      return '';
   }
 }
 

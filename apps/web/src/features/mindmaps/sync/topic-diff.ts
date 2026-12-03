@@ -66,7 +66,7 @@ export function diffTopic(
         type: 'MOVE_TOPIC',
         topicId,
         expectedVersion,
-        payload: { parentId, orderKey, side },
+        payload: { parentId, orderKey, side, floatingPosition: null },
       },
       partial: edited,
     };

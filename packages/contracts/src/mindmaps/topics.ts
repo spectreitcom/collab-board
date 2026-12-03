@@ -12,6 +12,12 @@ import {
   TopicSideSchema,
 } from '../enums/mindmap.js';
 import { TopicMarkersSchema } from './markers.js';
+import {
+  MapPointSchema,
+  MindMapBoundarySchema,
+  MindMapRelationshipSchema,
+  MindMapSummarySchema,
+} from './structure.js';
 
 export const TOPIC_TITLE_MAX_LENGTH = 2000;
 export const MAX_TOPICS_PER_MAP = 10000;
@@ -55,35 +61,58 @@ export const TopicStyleSchema = z.strictObject({
 });
 export type TopicStyle = z.infer<typeof TopicStyleSchema>;
 
-/** A mind map topic. The root topic has `id === boardId`. The title may be empty (the UI shows a placeholder). */
-export const MindMapTopicSchema = z.object({
-  id: IdSchema,
-  boardId: IdSchema,
-  parentId: IdSchema.nullable(),
-  orderKey: OrderKeySchema,
-  side: TopicSideSchema.nullable(),
-  title: z.string().max(TOPIC_TITLE_MAX_LENGTH),
-  note: TopicNoteSchema.default(''),
-  markers: TopicMarkersSchema.default([]),
-  labels: TopicLabelsSchema.default([]),
-  hyperlink: WebUrlSchema.nullable().default(null),
-  image: TopicImageSchema.nullable().default(null),
-  style: TopicStyleSchema.default({}),
-  version: z.number().int().min(1),
-  createdBy: IdSchema,
-  updatedBy: IdSchema,
-  createdAt: z.iso.datetime(),
-  updatedAt: z.iso.datetime(),
-  deletedAt: z.iso.datetime().nullable(),
-});
+/**
+ * A mind map topic. The root topic has `id === boardId`. Floating topics have no parent and a `floatingPosition`.
+ * The title may be empty (the UI shows a placeholder).
+ */
+export const MindMapTopicSchema = z
+  .object({
+    id: IdSchema,
+    boardId: IdSchema,
+    parentId: IdSchema.nullable(),
+    orderKey: OrderKeySchema,
+    side: TopicSideSchema.nullable(),
+    title: z.string().max(TOPIC_TITLE_MAX_LENGTH),
+    note: TopicNoteSchema.default(''),
+    markers: TopicMarkersSchema.default([]),
+    labels: TopicLabelsSchema.default([]),
+    hyperlink: WebUrlSchema.nullable().default(null),
+    image: TopicImageSchema.nullable().default(null),
+    style: TopicStyleSchema.default({}),
+    summaryId: IdSchema.nullable().default(null),
+    floatingPosition: MapPointSchema.nullable().default(null),
+    version: z.number().int().min(1),
+    createdBy: IdSchema,
+    updatedBy: IdSchema,
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+    deletedAt: z.iso.datetime().nullable(),
+  })
+  .refine(
+    (topic) =>
+      (topic.floatingPosition !== null) === (topic.parentId === null && topic.id !== topic.boardId),
+    {
+      message: 'floatingPosition is set exactly for parentless non-root topics',
+      path: ['floatingPosition'],
+    },
+  );
 export type MindMapTopic = z.infer<typeof MindMapTopicSchema>;
 
 /** Content fields of a new, empty topic (what the schema defaults produce). */
 export function emptyTopicContent(): Pick<
   MindMapTopic,
-  'note' | 'markers' | 'labels' | 'hyperlink' | 'image' | 'style'
+  'note' | 'markers' | 'labels' | 'hyperlink' | 'image' | 'style' | 'summaryId' | 'floatingPosition'
 > {
-  return { note: '', markers: [], labels: [], hyperlink: null, image: null, style: {} };
+  return {
+    note: '',
+    markers: [],
+    labels: [],
+    hyperlink: null,
+    image: null,
+    style: {},
+    summaryId: null,
+    floatingPosition: null,
+  };
 }
 
 export const MindMapSettingsSchema = z.object({
@@ -108,5 +137,8 @@ export const MindMapSnapshotSchema = z.object({
   revision: RevisionSchema,
   settings: MindMapSettingsSchema,
   topics: z.array(MindMapTopicSchema),
+  relationships: z.array(MindMapRelationshipSchema).default([]),
+  boundaries: z.array(MindMapBoundarySchema).default([]),
+  summaries: z.array(MindMapSummarySchema).default([]),
 });
 export type MindMapSnapshot = z.infer<typeof MindMapSnapshotSchema>;

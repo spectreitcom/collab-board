@@ -252,7 +252,7 @@ const move = (topicId: string, expectedVersion: number, parentId: string): MindM
   type: 'MOVE_TOPIC',
   topicId,
   expectedVersion,
-  payload: { parentId, orderKey: 'b0', side: null },
+  payload: { parentId, orderKey: 'b0', side: null, floatingPosition: null },
 });
 const del = (topicId: string, expectedVersion: number): MindMapOperation => ({
   type: 'DELETE_TOPIC',
@@ -639,6 +639,9 @@ describe('GetMindMapChangesHandler', () => {
           clientId: 'client-1',
           operations: [],
           topics: [],
+          relationships: [],
+          boundaries: [],
+          summaries: [],
           settings: null,
           createdAt: NOW.toISOString(),
         }));

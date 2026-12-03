@@ -103,6 +103,8 @@ function newer(a: string, b: string): string {
   return BigInt(a) >= BigInt(b) ? a : b;
 }
 
+const isSettings = (value: MindMapConflict['current']): value is MindMapSettings =>
+  value !== null && 'layout' in value;
 const isTopic = (value: MindMapConflict['current']): value is MindMapTopic =>
   value !== null && 'title' in value;
 
@@ -512,7 +514,7 @@ export class MindMapSync {
    * local title of the topic (typed while the batch was in flight), which the revert drops as well.
    */
   private reject(batch: PendingBatch, operation: MindMapOperation): void {
-    const id = operation.type === 'UPDATE_MAP' ? null : operation.topicId;
+    const id = 'topicId' in operation ? operation.topicId : null;
     const local = id ? this.currentTopics()[id] : undefined;
     const title = rejectedTitle(operation, local);
     this.rejected.push(title);
@@ -571,7 +573,9 @@ export class MindMapSync {
   private applyResolutions(batch: PendingBatch, result: MindMapOperationResult): void {
     const current = this.currentTopics();
     const placed: MindMapTopic[] = [];
-    for (const { topicId } of result.resolutions) {
+    for (const resolution of result.resolutions) {
+      if (!('topicId' in resolution)) continue;
+      const { topicId } = resolution;
       const server = this.server.get(topicId);
       const local = current[topicId];
       if (!server || !local || !this.dirty.has(topicId)) continue;
@@ -611,7 +615,7 @@ export class MindMapSync {
       }
     }
     let settings: MindMapSettings | undefined;
-    if (map?.current && !isTopic(map.current)) {
+    if (map?.current && isSettings(map.current)) {
       this.settingsDirty = false;
       this.adoption.forgetSettings();
       this.server.takeSettings(map.current);
@@ -621,7 +625,7 @@ export class MindMapSync {
     if (batch.adopted) {
       // The editor does not hold an adopted batch: send its compatible rest as a new batch.
       const rest = batch.request.operations.filter((op) =>
-        op.type === 'UPDATE_MAP' ? !map : !conflicting.has(op.topicId),
+        'topicId' in op ? !conflicting.has(op.topicId) : op.type === 'UPDATE_MAP' && !map,
       );
       if (rest.length > 0) this.pieces.unshift(this.batchOf(rest, batch.adopted));
     } else {

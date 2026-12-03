@@ -30,7 +30,16 @@ export class GetMindMapSnapshotHandler implements IQueryHandler<
   async execute(query: GetMindMapSnapshotQuery): Promise<MindMapSnapshot> {
     const { boardId } = await this.access.requireViewable(query.boardId, query.userId);
     const { revision, settings, topics } = await this.readModel.snapshot(boardId);
-    return { boardId, revision: revision.toString(), settings, topics };
+    // Structure arrays are filled in MM3 Task 2.
+    return {
+      boardId,
+      revision: revision.toString(),
+      settings,
+      topics,
+      relationships: [],
+      boundaries: [],
+      summaries: [],
+    };
   }
 }
 

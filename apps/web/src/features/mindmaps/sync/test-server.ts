@@ -52,6 +52,9 @@ export class FakeMindMapServer {
       revision: String(this.revision),
       settings: this.settings,
       topics: [...this.topics.values()].filter((t) => t.deletedAt === null),
+      relationships: [],
+      boundaries: [],
+      summaries: [],
     };
   }
 
@@ -151,6 +154,7 @@ export class FakeMindMapServer {
           'ASSET_NOT_USABLE',
           {},
         );
+      if (!('topicId' in op)) throw new Error(`Test server: ${op.type} is not supported`);
       if (op.type === 'ADD_TOPIC') {
         if (working.has(op.topicId))
           throw new ApiError(409, 'CONFLICT', 'Topic exists', [], undefined, 'TOPIC_EXISTS', {});
@@ -239,6 +243,9 @@ export class FakeMindMapServer {
       clientId: batch.clientId,
       operations: batch.operations,
       topics,
+      relationships: [],
+      boundaries: [],
+      summaries: [],
       settings,
       createdAt: AT,
     });
@@ -246,6 +253,9 @@ export class FakeMindMapServer {
       operationId: batch.operationId,
       revision: String(this.revision),
       topics,
+      relationships: [],
+      boundaries: [],
+      summaries: [],
       settings,
       resolutions,
       duplicate: false,

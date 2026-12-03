@@ -144,6 +144,9 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
               revision: existing.revision.toString(),
               topics: journalTopicsToViews(existing.result.topics),
               settings: journalSettingsToView(existing.result.settings),
+              relationships: [],
+              boundaries: [],
+              summaries: [],
               resolutions: existing.result.resolutions,
               duplicate: true,
             },
@@ -182,6 +185,9 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
             operationId: batch.operationId,
             revision: revision.toString(),
             topics,
+            relationships: [],
+            boundaries: [],
+            summaries: [],
             settings,
             resolutions: state.resolutions,
             duplicate: false,
@@ -193,6 +199,9 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
             clientId: batch.clientId,
             operations: batch.operations,
             topics,
+            relationships: [],
+            boundaries: [],
+            summaries: [],
             settings,
             createdAt: now.toISOString(),
           },
@@ -227,7 +236,7 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
       settingsChanged: false,
     };
     const storedSettings = toSettingsView(map);
-    const targets = operations.flatMap((op) => (op.type === 'UPDATE_MAP' ? [] : [op.topicId]));
+    const targets = operations.flatMap((op) => ('topicId' in op ? [op.topicId] : []));
     await this.load(state, targets);
     // Loaded before any effect so that deletions earlier in the batch free room for later adds.
     if (operations.some((op) => op.type !== 'UPDATE_TOPIC' && op.type !== 'UPDATE_MAP'))
@@ -280,6 +289,20 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
         state.settingsChanged = true;
         return;
       }
+      // Compile-time placeholder: relationships, boundaries and summaries are applied in MM3 Task 2.
+      case 'ADD_RELATIONSHIP':
+      case 'UPDATE_RELATIONSHIP':
+      case 'DELETE_RELATIONSHIP':
+      case 'RESTORE_RELATIONSHIP':
+      case 'ADD_BOUNDARY':
+      case 'UPDATE_BOUNDARY':
+      case 'DELETE_BOUNDARY':
+      case 'RESTORE_BOUNDARY':
+      case 'ADD_SUMMARY':
+      case 'UPDATE_SUMMARY':
+      case 'DELETE_SUMMARY':
+      case 'RESTORE_SUMMARY':
+        throw new Error(`${op.type} is not implemented yet (MM3 Task 2)`);
     }
   }
 
@@ -526,6 +549,7 @@ export class ApplyMindMapOperationsHandler implements ICommandHandler<
         if (op.expectedVersion !== storedSettings.version) mapConflict = true;
         continue;
       }
+      if (!('topicId' in op)) continue; // structure operations: MM3 Task 2
       if (added.has(op.topicId)) continue;
       const stored = state.stored.get(op.topicId);
       const deletedTarget =

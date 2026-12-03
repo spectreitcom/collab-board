@@ -9,7 +9,7 @@ export function adoptionMessage(count: number): string {
 }
 
 export const topicIdsOf = (operations: readonly MindMapOperation[]): string[] => [
-  ...new Set(operations.flatMap((op) => (op.type === 'UPDATE_MAP' ? [] : [op.topicId]))),
+  ...new Set(operations.flatMap((op) => ('topicId' in op ? [op.topicId] : []))),
 ];
 
 export interface MindMapAdoptionDeps {

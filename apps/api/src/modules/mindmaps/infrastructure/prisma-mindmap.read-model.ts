@@ -88,6 +88,9 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
               clientId: row.clientId,
               operations: row.payload as MindMapOperation[],
               topics: journalTopicsToViews(result.topics),
+              relationships: [],
+              boundaries: [],
+              summaries: [],
               settings: journalSettingsToView(result.settings),
               createdAt: row.createdAt.toISOString(),
             };

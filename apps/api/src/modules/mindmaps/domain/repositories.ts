@@ -39,11 +39,10 @@ export type JournalTopic = Omit<TopicProps, 'createdAt' | 'updatedAt' | 'deleted
 };
 
 /** A server adjustment of a topic: re-attached to another parent, or a move rejected (it would create a cycle). */
-export interface JournalResolution {
-  topicId: string;
-  kind: 'REATTACHED' | 'MOVE_REJECTED';
-  parentId: string | null;
-}
+export type JournalResolution =
+  | { kind: 'REATTACHED' | 'MOVE_REJECTED'; topicId: string; parentId: string | null }
+  | { kind: 'RELATIONSHIP_DROPPED'; relationshipId: string }
+  | { kind: 'RANGE_NORMALISED'; rangeId: string };
 
 /**
  * The `result` of a journal entry: every changed topic (soft-deleted included), the settings if they changed, and the

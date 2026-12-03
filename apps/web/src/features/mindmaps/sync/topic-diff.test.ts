@@ -61,7 +61,7 @@ describe('diffTopic', () => {
       type: 'MOVE_TOPIC',
       topicId: ID,
       expectedVersion: 3,
-      payload: { parentId: BOARD, orderKey: 'a1', side: 'RIGHT' },
+      payload: { parentId: BOARD, orderKey: 'a1', side: 'RIGHT', floatingPosition: null },
     });
     expect(diff(base, { ...base, side: 'LEFT' })?.operation.type).toBe('MOVE_TOPIC');
     const both = diff(base, { ...base, parentId: OTHER, side: null, title: 'Moved' });
@@ -70,7 +70,7 @@ describe('diffTopic', () => {
         type: 'MOVE_TOPIC',
         topicId: ID,
         expectedVersion: 3,
-        payload: { parentId: OTHER, orderKey: 'a0', side: null },
+        payload: { parentId: OTHER, orderKey: 'a0', side: null, floatingPosition: null },
       },
       partial: true,
     });
