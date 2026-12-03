@@ -63,7 +63,8 @@ interface Entry {
  * The map (or a branch) as Markdown: depths 0–2 are `#`/`##`/`###` headings, deeper topics nested `- ` list items
  * (2-space indent). A note follows its topic as a blockquote, labels are appended as code chips and a hyperlink turns
  * the title into a link. Summary topics follow their last member, prefixed `Σ `. Exporting the map's root appends
- * the floating topics under `## Floating topics` (each a `###` heading).
+ * the floating topics under `## Floating topics` (each a `###` heading). The section is also written (maybe empty)
+ * when a depth-1 topic has that title, so that the last such heading is always the section.
  */
 export function exportMarkdown(input: MarkdownExportInput): string {
   const { topics, summaries, rootId, collapsed, includeCollapsed } = input;
@@ -155,8 +156,10 @@ export function exportMarkdown(input: MarkdownExportInput): string {
 
   writeTree(rootId, 1, 3);
   const isMapRoot = root.parentId === null && root.floatingPosition === null;
-  if (isMapRoot && floating.length > 0) {
-    lines.push('', `## ${FLOATING_SECTION_TITLE}`);
+  // A depth-1 topic titled like the section would be read as it: the (last) section then always follows.
+  const sectionLine = `## ${FLOATING_SECTION_TITLE}`;
+  if ((isMapRoot && floating.length > 0) || lines.includes(sectionLine)) {
+    lines.push('', sectionLine);
     previous = 'heading';
     for (const topic of floating.sort(compareTopicOrder)) writeTree(topic.id, 3, 1);
   }

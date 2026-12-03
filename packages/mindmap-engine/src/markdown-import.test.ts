@@ -113,6 +113,90 @@ describe('importOutline', () => {
     expect(shape(importOutline(text))).toEqual([['Root', ['A']], ['F', [['F1', ['F2']]]], 'G']);
   });
 
+  it('keeps a "Floating topics" heading that is not the export section', () => {
+    // A list follows: an ordinary heading of a pasted document.
+    expect(shape(importOutline('# Notes\n## Floating topics\n- a\n- b'))).toEqual([
+      ['Notes', [['Floating topics', ['a', 'b']]]],
+    ]);
+    // Only the last one can be the section; an earlier one is an ordinary topic.
+    expect(
+      shape(importOutline('# Root\n## Floating topics\n### kid\n## Floating topics\n### F')),
+    ).toEqual([['Root', [['Floating topics', ['kid']]]], 'F']);
+    // A heading of level 1 or 2 after it: not the (final) section.
+    expect(shape(importOutline('# R\n## Floating topics\n### k\n## Other'))).toEqual([
+      ['R', [['Floating topics', ['k']], 'Other']],
+    ]);
+  });
+
+  it('round-trips a map with a topic titled like the floating section', () => {
+    const base = { note: '', markers: [], labels: [], hyperlink: null, image: null, style: {} };
+    const topics: Record<string, SourceTopic> = {
+      r: {
+        ...base,
+        id: 'r',
+        parentId: null,
+        orderKey: 'a0',
+        side: null,
+        title: 'Root',
+        summaryId: null,
+        floatingPosition: null,
+      },
+      f: {
+        ...base,
+        id: 'f',
+        parentId: 'r',
+        orderKey: 'a0',
+        side: 'RIGHT',
+        title: 'Floating topics',
+        summaryId: null,
+        floatingPosition: null,
+      },
+      k: {
+        ...base,
+        id: 'k',
+        parentId: 'f',
+        orderKey: 'a0',
+        side: null,
+        title: 'kid',
+        summaryId: null,
+        floatingPosition: null,
+      },
+    };
+    const markdown = exportMarkdown({ topics, summaries: {}, rootId: 'r', includeCollapsed: true });
+    expect(shape(importOutline(markdown))).toEqual([['Root', [['Floating topics', ['kid']]]]]);
+    const branch = exportMarkdown({ topics, summaries: {}, rootId: 'f', includeCollapsed: true });
+    expect(shape(importOutline(branch))).toEqual([['Floating topics', ['kid']]]);
+  });
+
+  it('round-trips links whose target contains spaces', () => {
+    const base = { note: '', markers: [], labels: [], image: null, style: {} };
+    const topics: Record<string, SourceTopic> = {
+      r: {
+        ...base,
+        id: 'r',
+        parentId: null,
+        orderKey: 'a0',
+        side: null,
+        title: 'Link',
+        hyperlink: 'https://a.com/b c\td',
+        summaryId: null,
+        floatingPosition: null,
+      },
+    };
+    const markdown = exportMarkdown({ topics, summaries: {}, rootId: 'r', includeCollapsed: true });
+    expect(importOutline(markdown)[0]).toMatchObject({
+      title: 'Link',
+      hyperlink: 'https://a.com/b c\td',
+    });
+  });
+
+  it('accepts a no-break or other Unicode space after a bullet', () => {
+    expect(shape(importOutline('•\u00a0One\n\t◦\u2003Two\n-\u00a0Three'))).toEqual([
+      ['One', ['Two']],
+      'Three',
+    ]);
+  });
+
   it('drops nothing from a 500-line pasted document', () => {
     const bullets = ['- ', '* ', '• ', '1. ', '', '+ '];
     const indents = ['', '\t', '  ', '    ', '\t  ', '      '];
@@ -188,9 +272,11 @@ describe('importOutline(exportMarkdown(map)) round trip', () => {
       const text = (pieces: number) =>
         Array.from({ length: pieces }, () => pick(TITLE_PIECES)).join('');
       const title = () =>
-        text(Math.floor(random() * 6))
-          .replace(/\s+/g, (space) => (space.includes('\n') ? '\n' : ' '))
-          .trim();
+        random() < 0.05
+          ? 'Floating topics'
+          : text(Math.floor(random() * 6))
+              .replace(/\s+/g, (space) => (space.includes('\n') ? '\n' : ' '))
+              .trim();
 
       const topics: Record<string, SourceTopic> = {};
       const expected = new Map<string, ImportedNode>();

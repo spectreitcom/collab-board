@@ -18,7 +18,7 @@ const LABEL_MAX_LENGTH = 50;
 const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/;
 const BREAK = /^<br\s*\/?>/i;
 const HEADING = /^(#{1,6})(?:[ \t]+(.*))?$/;
-const LIST_ITEM = /^(?:[-*+•◦▪●○■]|\d{1,9}[.)])(?:[ \t]+|$)(.*)$/;
+const LIST_ITEM = /^(?:[-*+•◦▪●○■]|\d{1,9}[.)])(?:\s+|$)(.*)$/;
 const QUOTE = /^> ?(.*)$/;
 
 type Token =
@@ -140,7 +140,10 @@ function parseInline(text: string): Inline {
         .replace(/\\([!-/:-@[-`{-~])/g, '$1')
         .trim();
       result.title = render(body.slice(1, close)).trim();
-      if (/^https?:\/\/\S+$/i.test(url)) result.hyperlink = url;
+      // `<…>` targets may contain spaces (`exportMarkdown` writes them so).
+      const bracketed = target.startsWith('<') && target.endsWith('>');
+      if ((bracketed ? /^https?:\/\/[^\n]+$/i : /^https?:\/\/\S+$/i).test(url))
+        result.hyperlink = url;
     }
   }
   if (labels) result.labels = labels;
@@ -162,13 +165,45 @@ interface Open {
   readonly node: Building | null;
 }
 
+/** Heading level and text of a (non-blank) line, or `null`. */
+function headingOf(line: string): { depth: number; content: string } | null {
+  const match = HEADING.exec(line.trimStart());
+  if (!match) return null;
+  return {
+    depth: match[1]!.length,
+    content: (match[2] ?? '').replace(/(?:^|[ \t]+)#+[ \t]*$/, ''),
+  };
+}
+
+/**
+ * Index of the floating section heading of an `exportMarkdown` text, or -1: the last `## Floating topics` after a `#`
+ * heading, with no level-1 or level-2 heading after it and only `###` headings (or nothing) right after it. Any other
+ * heading with that text is an ordinary topic.
+ */
+function floatingSectionIndex(lines: readonly string[]): number {
+  let titleSeen = false;
+  let candidate = -1;
+  for (const [index, line] of lines.entries()) {
+    const heading = headingOf(line);
+    if (!heading) continue;
+    if (heading.depth <= 2) candidate = -1;
+    if (heading.depth === 2 && titleSeen && heading.content.trim() === FLOATING_SECTION_TITLE)
+      candidate = index;
+    if (heading.depth === 1) titleSeen = true;
+  }
+  if (candidate < 0) return -1;
+  const next = lines[candidate + 1];
+  return next === undefined || headingOf(next)?.depth === 3 ? candidate : -1;
+}
+
 /**
  * Reads pasted text or Markdown as an outline. Markdown headings (`#` level = depth), list items (`-`, `*`, `+`,
  * `•` and other bullets, `1.`, `1)`) and plain lines are topics; list items and plain lines nest under the heading
  * above them by indentation. Blank lines are skipped; a tab is one level, otherwise the unit is the smallest non-zero
  * space indent; a line indented deeper than one level past the previous becomes its child. A blockquote after a topic
  * is its note. Escapes are removed, `<br>` is a line break, `[title](https://…)` becomes a hyperlink and trailing
- * code chips become labels. The `## Floating topics` section of `exportMarkdown` gives top-level nodes. Nothing is
+ * code chips become labels. The `## Floating topics` section of `exportMarkdown` gives top-level nodes
+ * (`floatingSectionIndex`). Nothing is
  * dropped: every non-blank line is a topic or part of a note.
  */
 export function importOutline(text: string): ImportedNode[] {
@@ -179,10 +214,10 @@ export function importOutline(text: string): ImportedNode[] {
     if (spaces > 0) unit = Math.min(unit, spaces);
   }
 
+  const section = floatingSectionIndex(lines);
   const roots: Building[] = [];
   const stack: Open[] = [];
   let last: Building | null = null;
-  let seenTitleHeading = false;
 
   const attach = (node: Building) => {
     const parent = stack.at(-1)?.node ?? null;
@@ -191,7 +226,7 @@ export function importOutline(text: string): ImportedNode[] {
   };
   const make = (inline: Inline): Building => ({ ...inline, children: [] });
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     const indent = /^\s*/.exec(line)![0];
     const body = line.slice(indent.length);
     const tabs = indent.length - indent.replace(/\t/g, '').length;
@@ -207,7 +242,7 @@ export function importOutline(text: string): ImportedNode[] {
     if (heading) {
       const depth = heading[1]!.length;
       const content = (heading[2] ?? '').replace(/(?:^|[ \t]+)#+[ \t]*$/, '');
-      if (depth === 2 && seenTitleHeading && content.trim() === FLOATING_SECTION_TITLE) {
+      if (index === section) {
         while (stack.length > 0 && (stack.at(-1)!.kind === 'item' || stack.at(-1)!.level >= 2))
           stack.pop();
         stack.push({ kind: 'heading', level: 2, node: null });
@@ -219,7 +254,6 @@ export function importOutline(text: string): ImportedNode[] {
       const node = make(parseInline(content));
       attach(node);
       stack.push({ kind: 'heading', level: depth, node });
-      if (depth === 1) seenTitleHeading = true;
       last = node;
       continue;
     }
