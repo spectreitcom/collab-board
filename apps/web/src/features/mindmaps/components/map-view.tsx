@@ -162,7 +162,7 @@ export function MapView({ map }: { map: MapLayout }) {
           className="absolute inset-0 touch-none outline-none select-none"
           style={{
             cursor: gesture.panning ? 'grabbing' : 'default',
-            background: map.theme.background,
+            backgroundColor: map.theme.background,
             ...backgroundPatternStyle(
               map.appearance.backgroundPattern,
               map.theme.patternColor,
