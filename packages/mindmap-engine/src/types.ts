@@ -1,3 +1,5 @@
+import type { TopicStyleOverride } from './themes.js';
+
 /** Side of a root child in the `MAP` layout (fixed at creation, so the map never flips). */
 export type TopicSide = 'LEFT' | 'RIGHT';
 
@@ -178,4 +180,72 @@ export interface LayoutOptions {
   readonly levelGap?: Partial<Record<MindMapLayoutKind, number>>;
   /** Branch line style. Default `CURVED`. */
   readonly lineStyle?: LineStyle;
+}
+
+/** Arrowhead at a relationship end (structurally equal to `RelationshipArrow` of `@board/contracts`). */
+export type RelationshipArrow = 'NONE' | 'ARROW';
+
+/** A topic image (structurally equal to `TopicImage` of `@board/contracts`). */
+export interface TopicImageRef {
+  readonly assetId: string;
+  readonly width: number;
+}
+
+/**
+ * Content of a topic besides its title and place in the tree (the matching fields of `MindMapTopic` of
+ * `@board/contracts`). Markers are plain ids here; the web app validates them.
+ */
+export interface TopicContent {
+  readonly note: string;
+  readonly markers: readonly string[];
+  readonly labels: readonly string[];
+  readonly hyperlink: string | null;
+  readonly image: TopicImageRef | null;
+  readonly style: TopicStyleOverride;
+}
+
+/** A live topic of the editor model (a structural subset of `MindMapTopic` of `@board/contracts`). */
+export interface SourceTopic extends TopicContent {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly orderKey: string;
+  readonly side: TopicSide | null;
+  readonly title: string;
+  readonly summaryId: string | null;
+  readonly floatingPosition: MapPoint | null;
+}
+
+/** A live relationship (a structural subset of `MindMapRelationship` of `@board/contracts`). */
+export interface SourceRelationship {
+  readonly id: string;
+  readonly fromTopicId: string;
+  readonly toTopicId: string;
+  readonly label: string;
+  readonly controls: readonly [ControlOffset, ControlOffset];
+  readonly startArrow: RelationshipArrow;
+  readonly endArrow: RelationshipArrow;
+}
+
+/** A live boundary (a structural subset of `MindMapBoundary` of `@board/contracts`). */
+export interface SourceBoundary {
+  readonly id: string;
+  readonly parentTopicId: string;
+  readonly memberIds: readonly string[];
+  readonly title: string;
+}
+
+/** A live summary (a structural subset of `MindMapSummary` of `@board/contracts`). */
+export interface SourceSummary {
+  readonly id: string;
+  readonly parentTopicId: string;
+  readonly memberIds: readonly string[];
+  readonly topicId: string;
+}
+
+/** The editor model's live objects by id, as the web store keeps them. */
+export interface MindMapSource {
+  readonly topics: Readonly<Record<string, SourceTopic>>;
+  readonly relationships: Readonly<Record<string, SourceRelationship>>;
+  readonly boundaries: Readonly<Record<string, SourceBoundary>>;
+  readonly summaries: Readonly<Record<string, SourceSummary>>;
 }

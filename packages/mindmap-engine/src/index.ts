@@ -9,13 +9,21 @@ export type {
   MindMapLayoutKind,
   MindMapLayoutResult,
   MindMapTree,
+  MindMapSource,
   RangeInput,
   RangeKind,
   Rect,
+  RelationshipArrow,
   RelationshipGeometry,
   RelationshipInput,
+  SourceBoundary,
+  SourceRelationship,
+  SourceSummary,
+  SourceTopic,
   SummaryGeometry,
   TopicBox,
+  TopicContent,
+  TopicImageRef,
   TopicNode,
   TopicSide,
   TreeExtras,
@@ -44,7 +52,15 @@ export { BOUNDARY_PADDING, BRACKET_GAP } from './layout/ranges.js';
 export type { MapSpacing, SpacingLayoutOptions } from './spacing.js';
 export { MAP_SPACINGS, SPACING_SCALE, spacingLayoutOptions } from './spacing.js';
 export { taperedOutline } from './tapered.js';
-export type { MoveTarget, TreeEdit, TreeEditAdd, TreeEditList, TreeEditMove } from './structure.js';
+export type {
+  MoveTarget,
+  TreeEdit,
+  TreeEditAdd,
+  TreeEditList,
+  TreeEditMove,
+  TreeEditRange,
+  TreeEditRelationship,
+} from './structure.js';
 export {
   addBoundary,
   addChild,
@@ -94,3 +110,27 @@ export {
   THEME_LEVELS,
   THEMES,
 } from './themes.js';
+export type { MarkdownExportInput } from './markdown-export.js';
+export {
+  escapeMarkdownTitle,
+  exportMarkdown,
+  FLOATING_SECTION_TITLE,
+  SUMMARY_PREFIX,
+} from './markdown-export.js';
+export type { ImportedNode } from './markdown-import.js';
+export { importOutline } from './markdown-import.js';
+export type {
+  BranchClipboard,
+  ClipboardBoundary,
+  ClipboardRelationship,
+  ClipboardSummary,
+  ClipboardTopic,
+  PasteTarget,
+} from './branch-clipboard.js';
+export {
+  BRANCH_CLIPBOARD_FORMAT,
+  BRANCH_CLIPBOARD_VERSION,
+  importedToEdit,
+  instantiateBranches,
+  serializeBranches,
+} from './branch-clipboard.js';

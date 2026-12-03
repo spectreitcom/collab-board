@@ -5,7 +5,9 @@ import type {
   MindMapLayoutKind,
   MindMapTree,
   RangeInput,
+  RelationshipArrow,
   RelationshipInput,
+  TopicContent,
   TopicSide,
 } from './types.js';
 
@@ -21,6 +23,8 @@ export interface TreeEditAdd {
   readonly summaryId?: string;
   /** Set on a new floating topic: its centre, relative to the root's centre. */
   readonly floatingPosition?: MapPoint;
+  /** Content of a pasted topic; new topics without it are empty. */
+  readonly content?: TopicContent;
 }
 
 export interface TreeEditMove {
@@ -39,13 +43,25 @@ export interface TreeEditList<T> {
   readonly remove?: readonly string[];
 }
 
+/** A boundary or summary created by an edit; pasted boundaries carry their title (default empty). */
+export interface TreeEditRange extends RangeInput {
+  readonly title?: string;
+}
+
+/** A relationship created by an edit; pasted ones carry label and arrows (defaults: empty, `NONE` → `ARROW`). */
+export interface TreeEditRelationship extends RelationshipInput {
+  readonly label?: string;
+  readonly startArrow?: RelationshipArrow;
+  readonly endArrow?: RelationshipArrow;
+}
+
 /** The result of a structure edit: what the web store applies, then selects. Pure data; the server is not asked. */
 export interface TreeEdit {
   readonly add?: readonly TreeEditAdd[];
   readonly move?: readonly TreeEditMove[];
   readonly remove?: readonly string[];
-  readonly ranges?: TreeEditList<RangeInput>;
-  readonly relationships?: TreeEditList<RelationshipInput>;
+  readonly ranges?: TreeEditList<TreeEditRange>;
+  readonly relationships?: TreeEditList<TreeEditRelationship>;
   readonly select: string;
   /** Whether the UI starts editing the selected topic (true for creation). */
   readonly edit: boolean;
