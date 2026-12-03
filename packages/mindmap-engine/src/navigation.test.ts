@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { layoutMindMap } from './layout/index.js';
 import { navigate, navigateFloating } from './navigation.js';
-import { buildTree } from './tree.js';
+import { buildTree, visibleTree } from './tree.js';
 import type { MindMapLayoutKind, MindMapTree, TopicNode, TopicSide } from './types.js';
 
 function node(
@@ -231,4 +231,54 @@ describe('navigate with summaries and floating topics', () => {
     expect(navigateFloating(structured, layout, 'f1', 'left')).toBe('r');
     expect(navigateFloating(structured, layout, 'g', 'right')).toBe('r');
   });
+});
+
+describe('navigate into a summary past the last member’s subtree', () => {
+  // r → a, b, c; c → c1, c2; c2 → c2a, c2b. Summary s1 (topic s) over b..c.
+  const nodes: TopicNode[] = [
+    node('r', null, 'a0'),
+    node('a', 'r', 'a0', 'RIGHT'),
+    node('b', 'r', 'a1', 'RIGHT'),
+    node('c', 'r', 'a2', 'RIGHT'),
+    node('c1', 'c', 'a0'),
+    node('c2', 'c', 'a1'),
+    node('c2a', 'c2', 'a0'),
+    node('c2b', 'c2', 'a1'),
+    { ...node('s', 'r', 'a0'), summaryId: 's1' },
+  ];
+  const deep = buildTree(nodes, 'r', {
+    ranges: [
+      { id: 's1', kind: 'SUMMARY', parentTopicId: 'r', memberIds: ['b', 'c'], topicId: 's' },
+    ],
+  });
+  const goDeep = (
+    kind: MindMapLayoutKind,
+    from: string,
+    dir: 'up' | 'down' | 'left' | 'right',
+    folded: readonly string[] = [],
+  ) => {
+    const visible = visibleTree(deep, new Set(folded));
+    return navigate(visible, layoutMindMap(visible, kind), from, dir);
+  };
+
+  for (const kind of ['LOGIC_RIGHT', 'MAP', 'TREE'] as const) {
+    it(`${kind}: the last member's children come first`, () => {
+      expect(['c1', 'c2']).toContain(goDeep(kind, 'c', 'right'));
+    });
+
+    it(`${kind}: the end of the last member's last-child chain enters the summary`, () => {
+      expect(goDeep(kind, 'c2b', 'right')).toBe('s');
+      expect(goDeep(kind, 's', 'left')).toBe('c');
+    });
+
+    it(`${kind}: other leaves of the last member's subtree do not`, () => {
+      expect(goDeep(kind, 'c2a', 'right')).toBe('c2a');
+      expect(goDeep(kind, 'c1', 'right')).toBe('c1');
+    });
+
+    it(`${kind}: a folded last member enters the summary directly`, () => {
+      expect(goDeep(kind, 'c', 'right', ['c'])).toBe('s');
+      expect(goDeep(kind, 'c2', 'right', ['c2'])).toBe('s');
+    });
+  }
 });

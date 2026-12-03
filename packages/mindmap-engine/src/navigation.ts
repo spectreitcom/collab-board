@@ -7,6 +7,8 @@ import {
   parentOf,
   rangesOf,
 } from './tree.js';
+import { spanIn } from './layout/ranges.js';
+import { centreOf } from './layout/relationships.js';
 import type { BoxDirection, MindMapLayoutResult, MindMapTree, TopicBox } from './types.js';
 
 export type NavigationDirection = 'up' | 'down' | 'left' | 'right';
@@ -26,9 +28,6 @@ const BACK_KEY: Record<BoxDirection, NavigationDirection> = {
   INDENT: 'left',
 };
 
-const centreX = (box: TopicBox) => box.x + box.width / 2;
-const centreY = (box: TopicBox) => box.y + box.height / 2;
-
 /**
  * Arrow-key navigation that follows the layout. Away from the parent goes to the child (the middle-most one),
  * towards the parent goes to the parent, and the perpendicular keys go to the nearest topic on that side of the
@@ -36,8 +35,9 @@ const centreY = (box: TopicBox) => box.y + box.height / 2;
  * layout, Up/Down go to the previous/next box vertically, Right to the first child and Left to the parent. Stays on
  * `from` when there is nowhere to go.
  *
- * Summaries: outwards from the last member of a summary (when it has no children that way) enters the summary topic;
- * back from the summary topic returns to that member. Summary topics are never perpendicular neighbours of ordinary
+ * Summaries: the outward key enters a summary topic from the topic right next to its bracket — the last member when
+ * it shows no children, else the end of the member's last-child chain (last child of the last child …, displayed
+ * only). A member's children still come first. Back from the summary topic returns to the last member. Summary topics are never perpendicular neighbours of ordinary
  * topics, and the perpendicular keys stay inside one tree (the main one or a floating one).
  */
 export function navigate(
@@ -53,7 +53,7 @@ export function navigate(
   if (GROWTH_OF[dir] === box.side) {
     return (
       middleMostChild(tree, layout, from, box, box.side) ??
-      summaryAfter(tree, layout, from, box) ??
+      summaryBeyond(tree, layout, from, box) ??
       from
     );
   }
@@ -82,33 +82,47 @@ function displayedSiblings(
   return childrenOf(tree, parentId).filter((id) => layout.boxes.get(id)?.side === side);
 }
 
-/** The summary topic `from` is the last member of (the innermost summary when several end there). */
-function summaryAfter(
+/**
+ * The summary topic next to `from` on the outward side: `from` shows no children and ends the last-child chain of a
+ * summary's last member (or is that member). The innermost summary wins.
+ */
+function summaryBeyond(
   tree: MindMapTree,
   layout: MindMapLayoutResult,
   from: string,
   box: TopicBox,
 ): string | null {
-  const parentId = parentOf(tree, from);
-  if (parentId === null || isSummaryTopic(tree, from)) return null;
-  const siblings = displayedSiblings(tree, layout, parentId, box.side);
-  const index = siblings.indexOf(from);
+  if (childrenOf(tree, from).some((id) => layout.boxes.has(id))) return null;
+  for (let current = from; ;) {
+    const summary = summaryAfter(tree, layout, current, box.side);
+    if (summary !== null) return summary;
+    const parentId = parentOf(tree, current);
+    if (parentId === null || isSummaryTopic(tree, current)) return null;
+    if (displayedSiblings(tree, layout, parentId, box.side).at(-1) !== current) return null;
+    current = parentId;
+  }
+}
+
+/** The summary topic `id` is the last member of (the innermost summary when several end there). */
+function summaryAfter(
+  tree: MindMapTree,
+  layout: MindMapLayoutResult,
+  id: string,
+  side: BoxDirection,
+): string | null {
+  const parentId = parentOf(tree, id);
+  if (parentId === null || isSummaryTopic(tree, id)) return null;
+  const siblings = displayedSiblings(tree, layout, parentId, side);
+  const index = siblings.indexOf(id);
   let best: string | null = null;
   let bestLength = Infinity;
   for (const rangeId of rangesOf(tree, parentId)) {
     const range = tree.ranges.get(rangeId)!;
-    if (range.topicId === null || layout.boxes.get(range.topicId)?.side !== box.side) continue;
-    const members = new Set(range.memberIds);
-    let first = -1;
-    let last = -1;
-    siblings.forEach((id, i) => {
-      if (!members.has(id)) return;
-      if (first < 0) first = i;
-      last = i;
-    });
-    if (last === index && last - first < bestLength) {
+    if (range.topicId === null || layout.boxes.get(range.topicId)?.side !== side) continue;
+    const span = spanIn(siblings, range.memberIds);
+    if (span?.end === index && span.end - span.start < bestLength) {
       best = range.topicId;
-      bestLength = last - first;
+      bestLength = span.end - span.start;
     }
   }
   return best;
@@ -119,8 +133,6 @@ function neighbourAllowed(tree: MindMapTree, from: string, candidate: string): b
   if (isSummaryTopic(tree, candidate) && !isSummaryTopic(tree, from)) return false;
   return componentRootOf(tree, candidate) === componentRootOf(tree, from);
 }
-
-const centreOf = (box: TopicBox) => ({ x: centreX(box), y: centreY(box) });
 
 /**
  * `Mod+Arrow`: the nearest floating topic whose centre lies in `dir` from `from`'s (from a floating subtree the
@@ -171,7 +183,7 @@ function navigateIndented(
     case 'right':
       return (
         childrenOf(tree, from).find((id) => layout.boxes.has(id)) ??
-        summaryAfter(tree, layout, from, box)
+        summaryBeyond(tree, layout, from, box)
       );
     case 'left':
       return backFrom(tree, layout, from);
@@ -203,13 +215,13 @@ function middleMostChild(
   side: BoxDirection | null,
 ): string | null {
   if (side === null) return null;
-  const centre = side === 'DOWN' ? centreX(parent) : centreY(parent);
+  const centre = side === 'DOWN' ? centreOf(parent).x : centreOf(parent).y;
   let best: string | null = null;
   let bestDistance = Infinity;
   for (const id of childrenOf(tree, parentId)) {
     const child = layout.boxes.get(id);
     if (!child || child.side !== side) continue;
-    const distance = Math.abs((side === 'DOWN' ? centreX(child) : centreY(child)) - centre);
+    const distance = Math.abs((side === 'DOWN' ? centreOf(child).x : centreOf(child).y) - centre);
     if (distance < bestDistance) {
       best = id;
       bestDistance = distance;
@@ -230,8 +242,8 @@ function nearestAcross(
   dir: NavigationDirection,
 ): string | null {
   const vertical = dir === 'up' || dir === 'down';
-  const along = (b: TopicBox) => (vertical ? centreY(b) : centreX(b));
-  const across = (b: TopicBox) => (vertical ? centreX(b) : centreY(b));
+  const along = (b: TopicBox) => (vertical ? centreOf(b).y : centreOf(b).x);
+  const across = (b: TopicBox) => (vertical ? centreOf(b).x : centreOf(b).y);
   const sign = dir === 'down' || dir === 'right' ? 1 : -1;
   const depth = depthOf(tree, from);
 

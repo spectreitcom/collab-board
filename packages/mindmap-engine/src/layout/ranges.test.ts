@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { buildTree, visibleTree } from '../tree.js';
-import type { TopicNode } from '../types.js';
+import type { Rect, TopicNode } from '../types.js';
 import { layoutMindMap } from './index.js';
 
 function node(id: string, parentId: string | null, width = 80, height = 20): TopicNode {
@@ -93,4 +93,104 @@ describe('boundaries', () => {
     expect(result.summaries).toEqual([]);
     expect([...result.boxes.keys()]).toEqual(['r']);
   });
+});
+
+describe('nested boundaries', () => {
+  // r → a(a1, a2), b. Boundaries: a1..a2 (under a), a alone and a..b (under r).
+  const tree = buildTree(
+    [node('r', null, 100, 40), node('a', 'r'), node('b', 'r'), node('a1', 'a'), node('a2', 'a')],
+    'r',
+    {
+      ranges: [
+        { id: 'outer', kind: 'BOUNDARY', parentTopicId: 'r', memberIds: ['a', 'b'] },
+        { id: 'aOnly', kind: 'BOUNDARY', parentTopicId: 'r', memberIds: ['a'] },
+        { id: 'inner', kind: 'BOUNDARY', parentTopicId: 'a', memberIds: ['a1', 'a2'] },
+      ],
+    },
+  );
+
+  for (const layout of ['LOGIC_RIGHT', 'ORG_DOWN', 'MAP', 'TREE'] as const) {
+    it(`${layout}: an outer boundary grows 8 past the inner ones, so outlines never share an edge`, () => {
+      const { boundaries } = layoutMindMap(tree, layout);
+      const rect = (id: string) => boundaries.find((b) => b.id === id)!.rect;
+      const around = (outer: Rect, inner: Rect) => {
+        expect(outer.x).toBeLessThanOrEqual(inner.x - 8);
+        expect(outer.y).toBeLessThanOrEqual(inner.y - 8);
+        expect(outer.x + outer.width).toBeGreaterThanOrEqual(inner.x + inner.width + 8);
+        expect(outer.y + outer.height).toBeGreaterThanOrEqual(inner.y + inner.height + 8);
+      };
+      around(rect('aOnly'), rect('inner'));
+      around(rect('outer'), rect('aOnly'));
+      around(rect('outer'), rect('inner'));
+    });
+  }
+});
+
+describe('bounds', () => {
+  it('contain relationship control points and summary brackets', () => {
+    const tree = buildTree(nodes, 'r', {
+      ranges,
+      relationships: [
+        {
+          id: 'rel',
+          fromTopicId: 'a',
+          toTopicId: 'c',
+          controls: [
+            { dx: 0, dy: -5_000 },
+            { dx: 3_000, dy: 0 },
+          ],
+        },
+      ],
+    });
+    const { bounds, relationships, summaries } = layoutMindMap(tree, 'LOGIC_RIGHT');
+    const points = [...relationships[0]!.points, ...summaries[0]!.bracket];
+    for (let i = 0; i < points.length; i += 2) {
+      expect(points[i]).toBeGreaterThanOrEqual(bounds.x);
+      expect(points[i]).toBeLessThanOrEqual(bounds.x + bounds.width);
+      expect(points[i + 1]).toBeGreaterThanOrEqual(bounds.y);
+      expect(points[i + 1]).toBeLessThanOrEqual(bounds.y + bounds.height);
+    }
+    expect(bounds.y).toBeLessThanOrEqual(-5_000);
+  });
+});
+
+describe('ranges inside a floating subtree', () => {
+  const floating: TopicNode[] = [
+    node('r', null, 100, 40),
+    { ...node('f', null, 100, 40), floatingPosition: { x: 5_000, y: 5_000 } },
+    { ...node('f1', 'f'), orderKey: 'a0' },
+    { ...node('f2', 'f'), orderKey: 'a1' },
+    { ...node('f3', 'f'), orderKey: 'a2' },
+    { ...node('fs', 'f', 60, 120), summaryId: 'fsum' },
+  ];
+  const tree = buildTree(floating, 'r', {
+    ranges: [
+      { id: 'fsum', kind: 'SUMMARY', parentTopicId: 'f', memberIds: ['f2', 'f3'], topicId: 'fs' },
+      { id: 'fbd', kind: 'BOUNDARY', parentTopicId: 'f', memberIds: ['f1', 'f2'] },
+    ],
+  });
+
+  for (const layout of ['LOGIC_RIGHT', 'ORG_DOWN'] as const) {
+    it(`${layout}: lays out the summary and the boundary of a floating topic`, () => {
+      const result = layoutMindMap(tree, layout);
+      const box = (id: string) => result.boxes.get(id)!;
+      const summary = box('fs');
+      const down = layout === 'ORG_DOWN';
+      expect(summary.side).toBe(down ? 'DOWN' : 'RIGHT');
+      for (const member of ['f2', 'f3']) {
+        if (down) expect(summary.y).toBeGreaterThanOrEqual(box(member).y + box(member).height + 24);
+        else expect(summary.x).toBeGreaterThanOrEqual(box(member).x + box(member).width + 24);
+      }
+      expect(result.summaries.map((s) => s.id)).toEqual(['fsum']);
+      const boundary = result.boundaries.find((b) => b.id === 'fbd')!.rect;
+      for (const member of ['f1', 'f2']) {
+        const b = box(member);
+        expect(boundary.x).toBeLessThanOrEqual(b.x - 8);
+        expect(boundary.y).toBeLessThanOrEqual(b.y - 8);
+        expect(boundary.x + boundary.width).toBeGreaterThanOrEqual(b.x + b.width + 8);
+        expect(boundary.y + boundary.height).toBeGreaterThanOrEqual(b.y + b.height + 8);
+      }
+      expect(result.connectors.some((c) => c.to === 'fs')).toBe(false);
+    });
+  }
 });

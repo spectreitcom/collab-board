@@ -375,16 +375,23 @@ export const MAX_RANGE_MEMBERS = 500;
 
 /**
  * The selected siblings' span: the ordinary children of their one parent from the first to the last selected.
- * `null` unless every id is an ordinary child of the same parent, or when the span exceeds the range limit.
+ * `null` unless every id is an ordinary child of the same parent, when the span exceeds the range limit, or in `MAP`
+ * (the default) when the selection holds root children of both sides.
  */
 function selectedSpan(
   tree: MindMapTree,
   selection: readonly string[],
+  layout: MindMapLayoutKind | undefined,
 ): { parentId: string; memberIds: string[] } | null {
   const first = selection[0];
   if (first === undefined) return null;
   const parentId = parentOf(tree, first);
   if (parentId === null) return null;
+  if (parentId === tree.rootId && (layout === undefined || layout === 'MAP')) {
+    // A range in `MAP` stays on one side of the root.
+    const side = (id: string) => tree.nodes.get(id)?.side ?? 'RIGHT';
+    if (selection.some((id) => side(id) !== side(first))) return null;
+  }
   const siblings = childrenOf(tree, parentId);
   let start = Infinity;
   let end = -1;
@@ -398,13 +405,17 @@ function selectedSpan(
   return { parentId, memberIds: siblings.slice(start, end + 1) };
 }
 
-/** A boundary around the selected siblings' span. `null` unless they are siblings of one parent. */
+/**
+ * A boundary around the selected siblings' span. `null` unless they are siblings of one parent (on one side of the
+ * root in `MAP`).
+ */
 export function addBoundary(
   tree: MindMapTree,
   selection: readonly string[],
   newId: string,
+  layout?: MindMapLayoutKind,
 ): TreeEdit | null {
-  const span = selectedSpan(tree, selection);
+  const span = selectedSpan(tree, selection, layout);
   if (!span) return null;
   return {
     ranges: {
@@ -419,15 +430,16 @@ export function addBoundary(
 
 /**
  * A summary over the selected siblings' span, with its (empty) summary topic, which the UI starts editing. `null`
- * unless they are siblings of one parent.
+ * unless they are siblings of one parent (on one side of the root in `MAP`).
  */
 export function addSummary(
   tree: MindMapTree,
   selection: readonly string[],
   newId: string,
   newTopicId: string,
+  layout?: MindMapLayoutKind,
 ): TreeEdit | null {
-  const span = selectedSpan(tree, selection);
+  const span = selectedSpan(tree, selection, layout);
   if (!span) return null;
   const { parentId, memberIds } = span;
   return {

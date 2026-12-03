@@ -1,6 +1,7 @@
 import type { MapPoint, MindMapTree, Rect, RelationshipGeometry, TopicBox } from '../types.js';
 
-const centreOf = (rect: Rect): MapPoint => ({
+/** Centre of a rect. */
+export const centreOf = (rect: Rect): MapPoint => ({
   x: rect.x + rect.width / 2,
   y: rect.y + rect.height / 2,
 });

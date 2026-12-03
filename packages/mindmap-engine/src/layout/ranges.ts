@@ -182,29 +182,6 @@ function union(a: Rect | undefined, b: Rect): Rect {
   };
 }
 
-/** Bounds of every laid-out topic's subtree (its own summary topics included). One pass over the boxes. */
-function subtreeBounds(tree: MindMapTree, boxes: ReadonlyMap<string, TopicBox>): Map<string, Rect> {
-  const order: string[] = [];
-  const stack = [tree.rootId, ...tree.floating];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (!boxes.has(id)) continue;
-    order.push(id);
-    stack.push(...childrenOf(tree, id), ...summaryTopicsOf(tree, id));
-  }
-  const bounds = new Map<string, Rect>();
-  for (let i = order.length - 1; i >= 0; i--) {
-    const id = order[i]!;
-    let rect: Rect = boxes.get(id)!;
-    for (const child of [...childrenOf(tree, id), ...summaryTopicsOf(tree, id)]) {
-      const below = bounds.get(child);
-      if (below) rect = union(rect, below);
-    }
-    bounds.set(id, rect);
-  }
-  return bounds;
-}
-
 /** Bracket polyline from the members' span (`start..end` across) to the summary topic `box`. */
 function bracketOf(box: TopicBox, start: number, end: number): number[] {
   const across = box.side !== 'DOWN';
@@ -227,7 +204,22 @@ function bracketOf(box: TopicBox, start: number, end: number): number[] {
   return points.flatMap(([main, cross]) => (across ? [main, cross] : [cross, main]));
 }
 
-/** Boundary rectangles and summary brackets of the laid-out ranges. */
+/** `rect` grown by `padding` on every side. */
+function padded(rect: Rect, padding: number): Rect {
+  return {
+    x: rect.x - padding,
+    y: rect.y - padding,
+    width: rect.width + 2 * padding,
+    height: rect.height + 2 * padding,
+  };
+}
+
+/**
+ * Boundary rectangles and summary brackets of the laid-out ranges, in one bottom-up pass over the boxes (only when
+ * the tree has ranges). A subtree's bounds include the boundaries inside it, so an outer boundary always grows over
+ * the inner ones: those of ranges inside its members' subtrees and those of the same parent with a span inside its
+ * own. Their outlines never share an edge.
+ */
 export function rangeGeometry(
   tree: MindMapTree,
   boxes: ReadonlyMap<string, TopicBox>,
@@ -237,8 +229,58 @@ export function rangeGeometry(
   const summaries: SummaryGeometry[] = [];
   if (tree.ranges.size === 0) return { boundaries, summaries };
 
-  const bounds = subtreeBounds(tree, boxes);
-  for (const range of tree.ranges.values()) {
+  // Pre-order over every laid-out topic (summary topics included); walked backwards, children come first.
+  const order: string[] = [];
+  const stack = [tree.rootId, ...tree.floating];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    if (!boxes.has(id)) continue;
+    order.push(id);
+    stack.push(...childrenOf(tree, id), ...summaryTopicsOf(tree, id));
+  }
+
+  /** Bounds of each laid-out topic's subtree, the boundaries inside it included. */
+  const bounds = new Map<string, Rect>();
+  for (let i = order.length - 1; i >= 0; i--) {
+    const id = order[i]!;
+    let rect: Rect = boxes.get(id)!;
+    for (const child of [...childrenOf(tree, id), ...summaryTopicsOf(tree, id)]) {
+      const below = bounds.get(child);
+      if (below) rect = union(rect, below);
+    }
+    const own = rangesOf(tree, id);
+    if (own.length > 0) {
+      for (const boundary of rangesAt(tree, own, bounds, boxes, splitRoot, summaries)) {
+        boundaries.push(boundary);
+        rect = union(rect, boundary.rect);
+      }
+    }
+    bounds.set(id, rect);
+  }
+  return { boundaries, summaries };
+}
+
+/**
+ * Geometry of the ranges of one parent (`bounds` holds its children's subtrees). Pushes the summary brackets and
+ * returns the boundaries, inner (shorter) spans first.
+ */
+function rangesAt(
+  tree: MindMapTree,
+  rangeIds: readonly string[],
+  bounds: ReadonlyMap<string, Rect>,
+  boxes: ReadonlyMap<string, TopicBox>,
+  splitRoot: boolean,
+  summaries: SummaryGeometry[],
+): BoundaryGeometry[] {
+  const spans: Array<{
+    range: TreeRange;
+    siblings: readonly string[];
+    start: number;
+    end: number;
+    members: Rect;
+  }> = [];
+  for (const rangeId of rangeIds) {
+    const range = tree.ranges.get(rangeId)!;
     const siblings = rangeSiblings(tree, range, splitRoot);
     const span = spanIn(siblings, range.memberIds);
     if (!span) continue;
@@ -247,21 +289,31 @@ export function rangeGeometry(
       const rect = bounds.get(siblings[i]!);
       if (rect) members = union(members, rect);
     }
-    if (!members) continue;
-    if (range.kind === 'BOUNDARY') {
-      const rect = {
-        x: members.x - BOUNDARY_PADDING,
-        y: members.y - BOUNDARY_PADDING,
-        width: members.width + 2 * BOUNDARY_PADDING,
-        height: members.height + 2 * BOUNDARY_PADDING,
-      };
-      boundaries.push({
-        id: range.id,
-        rect,
-        titleAnchor: { x: rect.x + rect.width / 2, y: rect.y },
-      });
-      continue;
+    if (members) spans.push({ range, siblings, ...span, members });
+  }
+
+  const boundaries: Array<{ geometry: BoundaryGeometry; at: (typeof spans)[number] }> = [];
+  const inner = spans
+    .filter((span) => span.range.kind === 'BOUNDARY')
+    .sort((a, b) => a.end - a.start - (b.end - b.start) || a.start - b.start);
+  for (const span of inner) {
+    let rect = span.members;
+    for (const done of boundaries) {
+      // An earlier (not longer) boundary whose first and last members lie inside this span.
+      const first = span.siblings.indexOf(done.at.siblings[done.at.start]!);
+      const last = span.siblings.indexOf(done.at.siblings[done.at.end]!);
+      if (first >= span.start && last >= 0 && last <= span.end)
+        rect = union(rect, done.geometry.rect);
     }
+    rect = padded(rect, BOUNDARY_PADDING);
+    boundaries.push({
+      geometry: { id: span.range.id, rect, titleAnchor: { x: rect.x + rect.width / 2, y: rect.y } },
+      at: span,
+    });
+  }
+
+  for (const { range, members } of spans) {
+    if (range.kind !== 'SUMMARY') continue;
     const box = range.topicId === null ? undefined : boxes.get(range.topicId);
     if (!box) continue;
     const [start, end] =
@@ -270,5 +322,5 @@ export function rangeGeometry(
         : [members.y, members.y + members.height];
     summaries.push({ id: range.id, bracket: bracketOf(box, start, end) });
   }
-  return { boundaries, summaries };
+  return boundaries.map((boundary) => boundary.geometry);
 }

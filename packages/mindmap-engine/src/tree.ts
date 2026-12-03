@@ -10,7 +10,8 @@ const isFloatingNode = (node: TopicNode, rootId: string) =>
  * Builds the tree under `rootId` plus the subtrees of floating topics (parentless topics with a `floatingPosition`).
  * Topics reachable from neither (orphans of a stale snapshot, summary topics without their summary) are left out.
  * Ordinary children are sorted by `(orderKey, id)`; summary topics are not among them but reached through their
- * summary (`extras.ranges`). Ranges of parents outside the tree and relationships with an end outside it are dropped.
+ * summary (`extras.ranges`). Ranges of parents outside the tree, relationships with an end outside it and
+ * relationships from a topic to itself are dropped.
  * Iterative, so arbitrarily deep trees are fine.
  */
 export function buildTree(
@@ -83,7 +84,8 @@ export function buildTree(
 
   const relationships: TreeRelationship[] = [];
   for (const relationship of extras.relationships ?? []) {
-    if (!treeNodes.has(relationship.fromTopicId) || !treeNodes.has(relationship.toTopicId))
+    const { fromTopicId, toTopicId } = relationship;
+    if (fromTopicId === toTopicId || !treeNodes.has(fromTopicId) || !treeNodes.has(toTopicId))
       continue;
     relationships.push({
       id: relationship.id,

@@ -444,6 +444,18 @@ describe('addBoundary / addSummary', () => {
     expect(edit).toMatchObject({ select: 'topic', edit: true });
   });
 
+  it('in MAP (the default) refuses root children of both sides', () => {
+    const tree = structured(); // A: RIGHT, B: LEFT
+    expect(addBoundary(tree, ['A', 'B'], 'bd')).toBeNull();
+    expect(addBoundary(tree, ['A', 'B'], 'bd', 'MAP')).toBeNull();
+    expect(addSummary(tree, ['B', 'A'], 'sum', 'topic', 'MAP')).toBeNull();
+    expect(addBoundary(tree, ['A', 'B'], 'bd', 'LOGIC_RIGHT')!.ranges!.add![0]!.memberIds).toEqual([
+      'A',
+      'B',
+    ]);
+    expect(addSummary(tree, ['A', 'B'], 'sum', 'topic', 'ORG_DOWN')).not.toBeNull();
+  });
+
   it('gives a summary over root children the side of its first member', () => {
     const edit = addSummary(structured(), ['B'], 'sum', 'topic')!;
     expect(edit.add![0]).toMatchObject({ parentId: 'root', side: 'LEFT' });

@@ -198,6 +198,13 @@ describe('buildTree with structure (summaries, floating topics, relationships)',
     expect(visible.relationships[0]).toMatchObject({ from: 'b', to: 'f1a', dashed: true });
   });
 
+  it('drops a relationship from a topic to itself', () => {
+    const local = buildTree(structured, 'root', {
+      relationships: [{ id: 'r', fromTopicId: 'b', toTopicId: 'b', controls: [ZERO, ZERO] }],
+    });
+    expect(local.relationships).toEqual([]);
+  });
+
   it('visibleTree drops a relationship whose ends fold into the same topic', () => {
     const local = buildTree(structured, 'root', {
       relationships: [{ id: 'r', fromTopicId: 'b1', toTopicId: 'b', controls: [ZERO, ZERO] }],

@@ -66,13 +66,18 @@ export function layoutWithCache(
   cache.commit();
   const lineStyle = options.lineStyle ?? DEFAULT_LAYOUT_OPTIONS.lineStyle;
   const { boundaries, summaries } = rangeGeometry(tree, boxes, layout === 'MAP');
+  const relationships = relationshipGeometry(tree, boxes);
+  const curves = [
+    ...summaries.map((summary) => summary.bracket),
+    ...relationships.map((relationship) => relationship.points),
+  ];
   return {
     boxes,
     connectors: connectorsOf(tree, boxes, lineStyle),
     boundaries,
     summaries,
-    relationships: relationshipGeometry(tree, boxes),
-    bounds: boundsOf(boxes, boundaries),
+    relationships,
+    bounds: boundsOf(boxes, boundaries, curves),
   };
 }
 
@@ -126,19 +131,31 @@ function connectorsOf(
   return connectors;
 }
 
+/**
+ * Union of everything drawn: boxes, boundaries, summary brackets and relationship curves (their end and control
+ * points, which contain the Bézier curve).
+ */
 function boundsOf(
   boxes: ReadonlyMap<string, TopicBox>,
   boundaries: readonly BoundaryGeometry[],
+  polylines: ReadonlyArray<readonly number[]>,
 ): Rect {
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
-  for (const box of [...boxes.values(), ...boundaries.map((boundary) => boundary.rect)]) {
-    minX = Math.min(minX, box.x);
-    minY = Math.min(minY, box.y);
-    maxX = Math.max(maxX, box.x + box.width);
-    maxY = Math.max(maxY, box.y + box.height);
+  const addRect = (rect: Rect) => {
+    minX = Math.min(minX, rect.x);
+    minY = Math.min(minY, rect.y);
+    maxX = Math.max(maxX, rect.x + rect.width);
+    maxY = Math.max(maxY, rect.y + rect.height);
+  };
+  for (const box of boxes.values()) addRect(box);
+  for (const boundary of boundaries) addRect(boundary.rect);
+  for (const points of polylines) {
+    for (let i = 0; i + 1 < points.length; i += 2) {
+      addRect({ x: points[i]!, y: points[i + 1]!, width: 0, height: 0 });
+    }
   }
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }

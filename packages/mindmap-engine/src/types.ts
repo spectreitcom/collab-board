@@ -34,7 +34,11 @@ export interface TopicNode {
   readonly side: TopicSide | null;
   readonly width: number;
   readonly height: number;
-  /** Set on a summary topic: the summary it belongs to. Summary topics are not ordinary children of their parent. */
+  /**
+   * Set on a summary topic: the summary it belongs to. Summary topics are not ordinary children of their parent. A
+   * summary topic whose range has no known member among the parent's children is in `tree.nodes` but is not laid
+   * out (no box).
+   */
   readonly summaryId?: string | null;
   /** Set on a floating topic (`parentId: null`, not the root): its centre, relative to the root's centre. */
   readonly floatingPosition?: MapPoint | null;
