@@ -106,6 +106,37 @@ describe('OfflineQueue', () => {
     ]);
   });
 
+  it('fills in map style settings missing from queues saved by MM2 editors', async () => {
+    await queue().save(
+      entry('old-tab', {
+        settings: {
+          layout: 'MAP',
+          theme: 'dark',
+          branchColoring: 'RAINBOW',
+          lineStyle: 'ELBOW',
+          version: 3,
+        } as QueueEntry['settings'],
+      }),
+    );
+
+    expect(await queue().adoptable(BOARD, USER)).toEqual([
+      entry('old-tab', {
+        settings: {
+          layout: 'MAP',
+          theme: 'dark',
+          branchColoring: 'RAINBOW',
+          lineStyle: 'ELBOW',
+          spacing: 'NORMAL',
+          lineWidth: 'NORMAL',
+          taperedBranches: false,
+          fontFamily: 'SANS',
+          backgroundPattern: 'NONE',
+          version: 3,
+        },
+      }),
+    ]);
+  });
+
   it('adopts nothing without the Web Locks API', async () => {
     await queue().save(entry('old'));
     expect(

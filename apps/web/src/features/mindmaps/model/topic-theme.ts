@@ -1,3 +1,4 @@
+import type { MapFontFamily } from '@board/contracts';
 import type { ResolvedStyle } from '@board/mindmap-engine';
 
 /**
@@ -23,6 +24,14 @@ export interface TopicStyle {
 
 export const TOPIC_FONT_FAMILY =
   'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+
+/** CSS font stacks of the map's `fontFamily` setting (system fonts only, no web fonts are loaded). */
+export const FONT_STACKS: Readonly<Record<MapFontFamily, string>> = {
+  SANS: TOPIC_FONT_FAMILY,
+  SERIF: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif',
+  MONO: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace',
+  HANDWRITTEN: '"Segoe Print", "Bradley Hand", "Comic Sans MS", Chalkboard, "Marker Felt", cursive',
+};
 
 export const TOPIC_STYLES: Readonly<Record<TopicLevel, TopicStyle>> = {
   0: {
@@ -83,10 +92,11 @@ export function topicFont(level: TopicLevel): string {
   return `${style.fontWeight} ${style.fontSize}px ${TOPIC_FONT_FAMILY}`;
 }
 
-/** Corner radius of `ROUNDED` boxes. */
+/** Corner radius of `ROUNDED` boxes; `CAPSULE` boxes are fully rounded. */
 export function cornerRadiusOf(
   style: Pick<ResolvedStyle, 'shape' | 'fontSize'>,
   height: number,
 ): number {
+  if (style.shape === 'CAPSULE') return height / 2;
   return style.shape === 'ROUNDED' ? Math.min(Math.round(style.fontSize * 0.6), height / 2) : 0;
 }

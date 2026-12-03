@@ -5,6 +5,7 @@ import {
   visibleWorldRect,
   worldToScreen,
 } from '@board/canvas-engine';
+import type { BranchConnector } from '@board/mindmap-engine';
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -13,6 +14,7 @@ import { Layer, Line, Rect as KonvaRect, Stage } from 'react-konva';
 import { resolveWheel } from '~/features/canvas/utils/wheel';
 
 import { type MapGesture, useMapPointer } from '../hooks/use-map-pointer';
+import { branchLineBounds, lineWidthOf, taperedPoints } from '../model/branch-line';
 import {
   addChildTopic,
   cancelEditingTopic,
@@ -25,6 +27,7 @@ import type { MapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
 import { useSidePanelStore } from '../stores/side-panel-store';
+import { backgroundPatternStyle } from './map-background';
 import { TopicContextMenu } from './topic-context-menu';
 import { TopicEditorOverlay } from './topic-editor-overlay';
 import { TopicNode } from './topic-node';
@@ -43,12 +46,24 @@ function openTopicLink(url: string): void {
   window.open(url, '_blank', 'noopener,noreferrer');
 }
 
-function connectorBounds(points: readonly number[]): Rect {
-  const xs = points.filter((_, i) => i % 2 === 0);
-  const ys = points.filter((_, i) => i % 2 === 1);
-  const x = Math.min(...xs);
-  const y = Math.min(...ys);
-  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+/** A branch line in the style of the topic it leads into; root → main lines taper when `taperedBranches` is on. */
+export function BranchLine({ map, connector }: { map: MapLayout; connector: BranchConnector }) {
+  const style = map.styles.get(connector.to);
+  const color = style?.lineColor ?? MAP_COLORS.connector;
+  const width = lineWidthOf(map, connector);
+  const outline = taperedPoints(map, connector);
+  if (outline) {
+    if (outline.length === 0) return null;
+    return <Line points={outline} closed fill={color} />;
+  }
+  return (
+    <Line
+      points={connector.points}
+      bezier={connector.lineStyle === 'CURVED'}
+      stroke={color}
+      strokeWidth={width}
+    />
+  );
 }
 
 /**
@@ -140,7 +155,12 @@ export function MapView({ map }: { map: MapLayout }) {
           className="absolute inset-0 touch-none outline-none select-none"
           style={{
             cursor: gesture.panning ? 'grabbing' : 'default',
-            background: map.theme.background,
+            backgroundColor: map.theme.background,
+            ...backgroundPatternStyle(
+              map.appearance.backgroundPattern,
+              map.theme.patternColor,
+              viewport,
+            ),
           }}
         >
           {ready ? (
@@ -185,15 +205,9 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
     <>
       <Layer listening={false}>
         {map.layout.connectors
-          .filter((connector) => rectsIntersect(connectorBounds(connector.points), view))
+          .filter((connector) => rectsIntersect(branchLineBounds(map, connector), view))
           .map((connector) => (
-            <Line
-              key={connector.to}
-              points={connector.points}
-              bezier={connector.lineStyle === 'CURVED'}
-              stroke={map.styles.get(connector.to)?.lineColor ?? MAP_COLORS.connector}
-              strokeWidth={map.styles.get(connector.to)?.lineWidth ?? 1.5}
-            />
+            <BranchLine key={connector.to} map={map} connector={connector} />
           ))}
       </Layer>
       <Layer>
@@ -211,6 +225,7 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
               width={box.width}
               height={box.height}
               side={box.side}
+              treeIndent={map.layoutOptions.levelGap.TREE}
               topic={topic}
               style={style}
               content={content}
@@ -295,6 +310,9 @@ function TitleEditor({ map, onDone }: { map: MapLayout; onDone: () => void }) {
       title={topic.title}
       {...(editing.initialText === undefined ? {} : { initialText: editing.initialText })}
       font={content.font}
+      textAlign={style.textAlign}
+      underline={style.underline}
+      strikethrough={style.strikethrough}
       color={style.textColor}
       background={
         style.shape === 'NONE' || style.shape === 'UNDERLINE' ? map.theme.background : style.fill

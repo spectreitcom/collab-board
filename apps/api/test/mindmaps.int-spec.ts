@@ -388,6 +388,11 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
         theme: 'dark',
         branchColoring: 'NONE',
         lineStyle: 'ELBOW',
+        spacing: 'NORMAL',
+        lineWidth: 'NORMAL',
+        taperedBranches: false,
+        fontFamily: 'SANS',
+        backgroundPattern: 'NONE',
         version: 2,
       });
       const snapshot = bodyOf<MindMapSnapshot>(
@@ -401,6 +406,51 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
         }).expect(200),
       );
       expect(noop.settings).toBeNull();
+      const changes = bodyOf<MindMapChangesResponse>(
+        await owner.get(`/boards/${map.id}/mindmap/changes?afterRevision=0`).expect(200),
+      );
+      expect(changes.operations[0]!.settings).toEqual(first.settings);
+    });
+
+    it('round-trips the style settings and the new topic style fields', async () => {
+      const { owner, map } = await setup();
+      const appearance = {
+        theme: 'ocean' as const,
+        branchColoring: 'RAINBOW_FILL' as const,
+        spacing: 'COMPACT' as const,
+        lineWidth: 'THICK' as const,
+        taperedBranches: true,
+        fontFamily: 'HANDWRITTEN' as const,
+        backgroundPattern: 'GRID' as const,
+      };
+      const topic = addTopic(map.id);
+      const style = {
+        borderWidth: 2,
+        borderStyle: 'DASHED' as const,
+        textAlign: 'RIGHT' as const,
+        underline: true,
+        strikethrough: true,
+        lineColor: '#00ff00',
+        lineWidth: 2.5,
+      };
+      const first = bodyOf<MindMapOperationResult>(
+        await submit(owner, {
+          ...batch(map.id, [
+            topic,
+            { type: 'UPDATE_MAP', expectedVersion: 1, payload: { changes: appearance } },
+          ]),
+        }).expect(200),
+      );
+      expect(first.settings).toMatchObject({ ...appearance, version: 2 });
+      await submit(owner, {
+        ...batch(map.id, [updateTopic(topic.topicId, 1, { style })]),
+        baseRevision: '1',
+      }).expect(200);
+      const snapshot = bodyOf<MindMapSnapshot>(
+        await owner.get(`/boards/${map.id}/mindmap`).expect(200),
+      );
+      expect(snapshot.settings).toEqual(first.settings);
+      expect(snapshot.topics.find((x) => x.id === topic.topicId)!.style).toEqual(style);
       const changes = bodyOf<MindMapChangesResponse>(
         await owner.get(`/boards/${map.id}/mindmap/changes?afterRevision=0`).expect(200),
       );
@@ -431,6 +481,11 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
         theme: 'default',
         branchColoring: 'NONE',
         lineStyle: 'CURVED',
+        spacing: 'NORMAL',
+        lineWidth: 'NORMAL',
+        taperedBranches: false,
+        fontFamily: 'SANS',
+        backgroundPattern: 'NONE',
       });
     });
   });

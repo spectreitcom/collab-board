@@ -1,7 +1,7 @@
 import type { MindMapSettings, MindMapTopic } from '@board/contracts';
 
 import { type MindMapSelection, useMindMapStore } from '../stores/mindmap-store';
-import { contentChanges, settingsChanges } from '../model/topic-content';
+import { contentChanges, type MAP_SETTING_FIELDS, settingsChanges } from '../model/topic-content';
 
 /*
  * User-specific undo and redo for mind maps (spec "Undo/redo per user, as inverse operations"), the same model as the
@@ -45,9 +45,29 @@ const sameSettings = (a: MindMapSettings | null, b: MindMapSettings | null) =>
 /** The user-edited fields of `settings` (layout and appearance). */
 function editedSettings(
   settings: MindMapSettings,
-): Pick<MindMapSettings, 'layout' | 'theme' | 'branchColoring' | 'lineStyle'> {
-  const { layout, theme, branchColoring, lineStyle } = settings;
-  return { layout, theme, branchColoring, lineStyle };
+): Pick<MindMapSettings, (typeof MAP_SETTING_FIELDS)[number]> {
+  const {
+    layout,
+    theme,
+    branchColoring,
+    lineStyle,
+    spacing,
+    lineWidth,
+    taperedBranches,
+    fontFamily,
+    backgroundPattern,
+  } = settings;
+  return {
+    layout,
+    theme,
+    branchColoring,
+    lineStyle,
+    spacing,
+    lineWidth,
+    taperedBranches,
+    fontFamily,
+    backgroundPattern,
+  };
 }
 
 export interface MindMapHistoryTarget {

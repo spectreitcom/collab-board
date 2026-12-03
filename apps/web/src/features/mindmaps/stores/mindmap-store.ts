@@ -38,7 +38,18 @@ export type TopicContentChanges = Partial<
 
 /** Map settings the user edits (layout and appearance). */
 export type MapSettingsChanges = Partial<
-  Pick<MindMapSettings, 'layout' | 'theme' | 'branchColoring' | 'lineStyle'>
+  Pick<
+    MindMapSettings,
+    | 'layout'
+    | 'theme'
+    | 'branchColoring'
+    | 'lineStyle'
+    | 'spacing'
+    | 'lineWidth'
+    | 'taperedBranches'
+    | 'fontFamily'
+    | 'backgroundPattern'
+  >
 >;
 
 interface MindMapState {

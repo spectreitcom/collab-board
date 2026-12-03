@@ -140,12 +140,17 @@ non-empty subset of `title` (≤ 2 000), `note` (Markdown, ≤ 20 000), `markers
 `@board/contracts`, at most one per group: priority, task, flag, star, person, arrow, symbol), `labels` (≤ 10, each
 trimmed, 1–50 characters, unique ignoring case), `hyperlink` (absolute `http(s)` URL ≤ 2 048, or `null`), `image`
 (`{ assetId, width }` with width 16–800 px, or `null`) and `style` (`fill` / `borderColor` / `textColor` `#rrggbb` or
-`null` = theme, `shape` `RECT` / `ROUNDED` / `ELLIPSE` / `UNDERLINE` / `NONE`, `fontSize` 10–48, `bold`, `italic`; the
+`null` = theme, `shape` `RECT` / `ROUNDED` / `ELLIPSE` / `UNDERLINE` / `NONE` / `DIAMOND` / `HEXAGON` / `CAPSULE` / `PARALLELOGRAM` /
+`CLOUD`, `fontSize` 10–48, `bold`, `italic`,
+`borderWidth`, `borderStyle`, `textAlign`, `underline`, `strikethrough`, `lineColor`, `lineWidth` (see contracts); the
 object replaces the whole style). `UPDATE_MAP.changes` holds `layout` (`MAP` / `LOGIC_RIGHT` / `LOGIC_LEFT` /
-`ORG_DOWN` / `TREE`), `theme` (`default` / `dark` / `minimal` / `colourful` / `business`), `branchColoring` (`NONE` /
-`RAINBOW`) and `lineStyle` (`CURVED` / `STRAIGHT` / `ELBOW`). Changes equal to the stored values bump no version.
+`ORG_DOWN` / `TREE`), `theme` (`default` / `dark` / `minimal` / `colourful` / `business` / `pastel` / `midnight` / `graphite` / `forest` /
+`ocean` / `sunset` / `contrast`), `branchColoring` (`NONE` / `RAINBOW` / `MONO` / `LEVEL` / `RAINBOW_FILL`), `lineStyle`
+(`CURVED` / `STRAIGHT` / `ELBOW`), `spacing` (`COMPACT` / `NORMAL` / `SPACIOUS`), `lineWidth` (`THIN` / `NORMAL` /
+`THICK`), `taperedBranches` (boolean), `fontFamily` (`SANS` / `SERIF` / `MONO` / `HANDWRITTEN`) and `backgroundPattern`
+(`NONE` / `DOTS` / `GRID`). Changes equal to the stored values bump no version.
 Topics in snapshots, results and changes always carry these fields (defaults: empty note, no markers or labels, `null`
-link and image, `{}` style; settings default to `default` / `NONE` / `CURVED`). A topic image must be an asset of the
+link and image, `{}` style; settings default to `default` / `NONE` / `CURVED` / `NORMAL` / `NORMAL` / `false` / `SANS` / `NONE`). A topic image must be an asset of the
 same board with status `READY` (checked only when the asset id changes), otherwise the batch is rejected with `422
 RULE_VIOLATION`, reason `ASSET_NOT_USABLE`. Adding or moving children does not bump the parent's version. An add or move whose parent was
 deleted meanwhile is re-attached to the nearest surviving ancestor and a move that would create a cycle is skipped —

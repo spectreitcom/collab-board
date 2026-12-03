@@ -33,6 +33,11 @@ describe('journal views', () => {
       theme: 'default',
       branchColoring: 'NONE',
       lineStyle: 'CURVED',
+      spacing: 'NORMAL',
+      lineWidth: 'NORMAL',
+      taperedBranches: false,
+      fontFamily: 'SANS',
+      backgroundPattern: 'NONE',
       version: 1,
     });
     expect(journalSettingsToView(null)).toBeNull();

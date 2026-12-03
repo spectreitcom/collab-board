@@ -72,8 +72,9 @@ function committed(transaction: IDBTransaction): Promise<void> {
 }
 
 /**
- * Queues saved by editors before topic content and map appearance existed (MM1) lack those fields; they get the
- * defaults (what the server stores for such topics), so the editor draws them and the diff sends only real changes.
+ * Queues saved by editors before topic content and map appearance existed (MM1), or before the map style settings
+ * (MM2: spacing, line width, tapered branches, font, background pattern), lack those fields; they get the defaults
+ * (what the server stores for such maps and topics), so the editor draws them and the diff sends only real changes.
  */
 export function normaliseQueueEntry(entry: QueueEntry): QueueEntry {
   const dirty: Record<string, MindMapTopic | null> = {};
