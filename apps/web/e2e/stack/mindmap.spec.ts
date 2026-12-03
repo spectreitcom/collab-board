@@ -451,6 +451,348 @@ test('map style options and a topic shape are kept after reload', async ({ page 
   await expect(panel.getByRole('combobox', { name: 'Shape' })).toHaveValue('HEXAGON');
 });
 
+interface SnapshotTopic {
+  id: string;
+  title: string;
+  parentId: string | null;
+  summaryId: string | null;
+  floatingPosition: { x: number; y: number } | null;
+}
+interface Snapshot {
+  topics: SnapshotTopic[];
+  relationships: { fromTopicId: string; toTopicId: string; label: string }[];
+  boundaries: { memberIds: string[] }[];
+  summaries: { memberIds: string[]; topicId: string }[];
+}
+
+/** The live map on the server (snapshot API, the caller's session). */
+async function snapshot(page: Page): Promise<Snapshot> {
+  const boardId = new URL(page.url()).pathname.split('/boards/')[1]!;
+  const response = await page.request.get(`/api/v1/boards/${boardId}/mindmap`);
+  expect(response.ok()).toBe(true);
+  return (await response.json()) as Snapshot;
+}
+
+const topicId = (map: Snapshot, title: string) => {
+  const topic = map.topics.find((t) => t.title === title);
+  if (!topic) throw new Error(`No topic "${title}" on the server`);
+  return topic.id;
+};
+
+type PageRect = { x: number; y: number; width: number; height: number };
+
+/**
+ * Page geometry of the map's structure objects: the client rects of every Konva node matching `selector` (e.g.
+ * `.boundary-outline`), with the texts of `.relationship-label` / `.boundary-title` chips, and for relationship curves
+ * (`.relationship-line`) a page point on the curve near its middle where it takes clicks.
+ */
+function structureNodes(
+  page: Page,
+  selector: string,
+): Promise<{ rect: PageRect; text: string; middle: { x: number; y: number } | null }[]> {
+  return page.evaluate((selector) => {
+    interface KonvaNode {
+      getClientRect(): PageRect;
+      getAbsoluteTransform(): { point(p: { x: number; y: number }): { x: number; y: number } };
+      getClassName(): string;
+      text?: () => string;
+      points?: () => number[];
+    }
+    interface KonvaStage {
+      container(): HTMLElement;
+      find(selector: string): KonvaNode[];
+      getIntersection(point: { x: number; y: number }): unknown;
+    }
+    const konva = (window as unknown as { Konva?: { stages: KonvaStage[] } }).Konva;
+    const stage = konva?.stages.find((s) => s.container().isConnected);
+    if (!stage) return [];
+    const bounds = stage.container().getBoundingClientRect();
+    return stage.find(selector).map((node) => {
+      const rect = node.getClientRect();
+      let middle: { x: number; y: number } | null = null;
+      const p = node.getClassName() === 'Arrow' ? node.points?.() : undefined;
+      if (p && p.length === 8) {
+        // The point of the cubic Bézier nearest to t = 0.5 that the curve itself takes clicks at (the control handles
+        // of a selected relationship may cover the middle of a short curve).
+        const at = (t: number) => {
+          const u = 1 - t;
+          const [a, b, c, d] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+          return node.getAbsoluteTransform().point({
+            x: a * p[0]! + b * p[2]! + c * p[4]! + d * p[6]!,
+            y: a * p[1]! + b * p[3]! + c * p[5]! + d * p[7]!,
+          });
+        };
+        for (const t of [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75]) {
+          const point = at(t);
+          if (stage.getIntersection(point) === node) {
+            middle = { x: bounds.x + point.x, y: bounds.y + point.y };
+            break;
+          }
+        }
+      }
+      return {
+        rect: {
+          x: bounds.x + rect.x,
+          y: bounds.y + rect.y,
+          width: rect.width,
+          height: rect.height,
+        },
+        text: node.getClassName() === 'Text' ? (node.text?.() ?? '') : '',
+        middle,
+      };
+    });
+  }, selector);
+}
+
+/** Page rect of a topic box (by title) on the map. */
+async function topicRect(page: Page, title: string): Promise<PageRect> {
+  const rect = await page.evaluate((title) => {
+    interface KonvaNode {
+      getClientRect(): PageRect;
+      find(selector: string): KonvaNode[];
+      getClassName(): string;
+      text?: () => string;
+    }
+    interface KonvaStage extends KonvaNode {
+      container(): HTMLElement;
+    }
+    const konva = (window as unknown as { Konva?: { stages: KonvaStage[] } }).Konva;
+    const stage = konva?.stages.find((s) => s.container().isConnected);
+    const topic = stage
+      ?.find('.topic')
+      .find((group) =>
+        group
+          .find('Text')
+          .some((text) => text.getClassName() === 'Text' && text.text?.() === title),
+      );
+    // The box itself (the group also holds the add handle of a selected topic).
+    const shape = topic?.find('.topic-shape')[0] ?? topic;
+    if (!stage || !shape) return null;
+    const r = shape.getClientRect();
+    const bounds = stage.container().getBoundingClientRect();
+    return { x: bounds.x + r.x, y: bounds.y + r.y, width: r.width, height: r.height };
+  }, title);
+  if (!rect) throw new Error(`No topic "${title}" on the map`);
+  return rect;
+}
+
+const contains = (outer: PageRect, inner: PageRect) =>
+  inner.x >= outer.x &&
+  inner.y >= outer.y &&
+  inner.x + inner.width <= outer.x + outer.width &&
+  inner.y + inner.height <= outer.y + outer.height;
+
+/** Drags the topic titled `title` on the map to the page point `to` (past the drag threshold first). */
+async function dragTopic(page: Page, title: string, to: { x: number; y: number }) {
+  const from = await mapPoint(page, title);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 10, from.y + 10, { steps: 3 });
+  await page.mouse.move(to.x, to.y, { steps: 12 });
+  await page.mouse.up();
+}
+
+/** Writes Plan → Goal → (One, Two) from the keyboard, starting with the central topic selected. */
+async function writeSiblings(page: Page) {
+  await page.keyboard.type('Plan');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Goal');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('One');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Two');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+}
+
+/** Selects `first`, then Shift + clicks `second` on the map. */
+async function selectTwo(page: Page, first: string, second: string) {
+  const a = await mapPoint(page, first);
+  await page.mouse.click(a.x, a.y);
+  const b = await mapPoint(page, second);
+  await page.keyboard.down('Shift');
+  await page.mouse.click(b.x, b.y);
+  await page.keyboard.up('Shift');
+}
+
+test('a labelled relationship between two topics is kept after reload', async ({ page }) => {
+  await openNewMindMap(page, 'Relationship map');
+  await writePlan(page);
+
+  // Mod + R (reload in the browser) starts the tool from the selected topic; a click on the other topic connects it.
+  const goal = await mapPoint(page, 'Goal');
+  await page.mouse.click(goal.x, goal.y);
+  await page.keyboard.press('ControlOrMeta+r');
+  const structure = page.getByRole('toolbar', { name: 'Structure' });
+  await expect(structure.getByRole('button', { name: 'Relationship' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  const budget = await mapPoint(page, 'Budget');
+  await page.mouse.click(budget.x, budget.y);
+  await expect(structure.getByRole('button', { name: 'Relationship' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect.poll(async () => (await structureNodes(page, '.relationship-line')).length).toBe(1);
+
+  // A double click on the curve opens the label editor.
+  const [curve] = await structureNodes(page, '.relationship-line');
+  await page.mouse.dblclick(curve!.middle!.x, curve!.middle!.y);
+  const label = page.getByRole('textbox', { name: 'Relationship label' });
+  await expect(label).toBeFocused();
+  await page.keyboard.type('depends on');
+  await page.keyboard.press('Enter');
+  await expect(label).toHaveCount(0);
+  await expect
+    .poll(async () => (await structureNodes(page, '.relationship-label')).map((n) => n.text))
+    .toEqual(['depends on']);
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  const map = await snapshot(page);
+  expect(map.relationships).toEqual([
+    expect.objectContaining({
+      fromTopicId: topicId(map, 'Goal'),
+      toTopicId: topicId(map, 'Budget'),
+      label: 'depends on',
+    }),
+  ]);
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await expect
+    .poll(async () => (await structureNodes(page, '.relationship-label')).map((n) => n.text))
+    .toEqual(['depends on']);
+  await showOutline(page);
+  // Relationships are not listed in the outline.
+  await expect.poll(() => outline(page)).toEqual(PLAN);
+});
+
+test('a boundary over two siblings keeps only the one left after the other is dragged away', async ({
+  page,
+}) => {
+  await openNewMindMap(page, 'Boundary map');
+  await writeSiblings(page);
+
+  await selectTwo(page, 'One', 'Two');
+  await page.keyboard.press('ControlOrMeta+Shift+b');
+  await expect.poll(async () => (await structureNodes(page, '.boundary-outline')).length).toBe(1);
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  let map = await snapshot(page);
+  expect(map.boundaries.map((b) => b.memberIds)).toEqual([
+    [topicId(map, 'One'), topicId(map, 'Two')],
+  ]);
+  let [boundary] = await structureNodes(page, '.boundary-outline');
+  expect(contains(boundary!.rect, await topicRect(page, 'One'))).toBe(true);
+  expect(contains(boundary!.rect, await topicRect(page, 'Two'))).toBe(true);
+
+  // Drag Two onto the central topic: it leaves the boundary, which now covers One only.
+  await dragTopic(page, 'Two', await mapPoint(page, 'Plan'));
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  await showOutline(page);
+  await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Goal', '3 One', '2 Two']);
+  await showMap(page);
+  await expect
+    .poll(async () => {
+      const [outlined] = await structureNodes(page, '.boundary-outline');
+      return outlined
+        ? [
+            contains(outlined.rect, await topicRect(page, 'One')),
+            contains(outlined.rect, await topicRect(page, 'Two')),
+          ]
+        : null;
+    })
+    .toEqual([true, false]);
+  map = await snapshot(page);
+  expect(map.boundaries.map((b) => b.memberIds)).toEqual([[topicId(map, 'One')]]);
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await expect.poll(async () => (await structureNodes(page, '.boundary-outline')).length).toBe(1);
+  [boundary] = await structureNodes(page, '.boundary-outline');
+  expect(contains(boundary!.rect, await topicRect(page, 'One'))).toBe(true);
+  expect(contains(boundary!.rect, await topicRect(page, 'Two'))).toBe(false);
+});
+
+test('a summary topic with a child is kept after reload', async ({ page }) => {
+  await openNewMindMap(page, 'Summary map');
+  await writeSiblings(page);
+
+  // Mod + ] (forward in macOS browsers) adds the summary and starts editing its topic.
+  await selectTwo(page, 'One', 'Two');
+  await page.keyboard.press('ControlOrMeta+]');
+  await expect(page.getByRole('textbox', { name: 'Topic title' })).toBeFocused();
+  await page.keyboard.type('Total');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Detail');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  await expect.poll(async () => (await structureNodes(page, '.summary-bracket')).length).toBe(1);
+
+  const expected = ['1 Plan', '2 Goal', '3 One', '3 Two', '3 Σ Total', '4 Detail'];
+  await showOutline(page);
+  await expect.poll(() => outline(page)).toEqual(expected);
+  const map = await snapshot(page);
+  const total = map.topics.find((t) => t.title === 'Total')!;
+  expect(map.summaries).toEqual([
+    expect.objectContaining({
+      memberIds: [topicId(map, 'One'), topicId(map, 'Two')],
+      topicId: total.id,
+    }),
+  ]);
+  expect(total.summaryId).not.toBeNull();
+  expect(map.topics.find((t) => t.title === 'Detail')!.parentId).toBe(total.id);
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await expect.poll(async () => (await structureNodes(page, '.summary-bracket')).length).toBe(1);
+  await showOutline(page);
+  await expect.poll(() => outline(page)).toEqual(expected);
+});
+
+test('a double click on empty canvas adds a floating topic, dragged onto the root it becomes a child', async ({
+  page,
+}) => {
+  await openNewMindMap(page, 'Floating map');
+  await page.keyboard.type('Plan');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  const plan = await topicRect(page, 'Plan');
+  await page.mouse.dblclick(plan.x + plan.width / 2, plan.y + plan.height + 220);
+  await expect(page.getByRole('textbox', { name: 'Topic title' })).toBeFocused();
+  await page.keyboard.type('Idea');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  let map = await snapshot(page);
+  const idea = map.topics.find((t) => t.title === 'Idea')!;
+  expect(idea.parentId).toBeNull();
+  expect(idea.floatingPosition).not.toBeNull();
+
+  await showOutline(page);
+  await expect.poll(() => outline(page)).toEqual(['1 Plan', '1 Idea']);
+  await expect(page.getByRole('group', { name: 'Floating topics' })).toBeVisible();
+
+  // Dragged onto the central topic, the floating topic is attached as its child.
+  await showMap(page);
+  await dragTopic(page, 'Idea', await mapPoint(page, 'Plan'));
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  await showOutline(page);
+  await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Idea']);
+  await expect(page.getByRole('group', { name: 'Floating topics' })).toHaveCount(0);
+  map = await snapshot(page);
+  const attached = map.topics.find((t) => t.title === 'Idea')!;
+  expect(attached.parentId).toBe(topicId(map, 'Plan'));
+  expect(attached.floatingPosition).toBeNull();
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await showOutline(page);
+  await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Idea']);
+});
+
 test('whiteboard still opens canvas editor', async ({ page }) => {
   await register(page, uniqueEmail('whiteboard'), 'Whiteboard User');
   await createWorkspace(page, 'Whiteboard team');

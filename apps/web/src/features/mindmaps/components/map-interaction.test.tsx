@@ -3,7 +3,11 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import Konva from 'konva';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { cancelRelationship, startRelationship } from '../model/structure-commands';
+import {
+  cancelEditingStructure,
+  cancelRelationship,
+  startRelationship,
+} from '../model/structure-commands';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
 import { useStructureToolStore } from '../stores/structure-tool-store';
@@ -235,7 +239,7 @@ describe('MapView floating topics', () => {
     expect(changes).toBe(0);
   });
 
-  it('a double click on a relationship handle or a summary bracket creates nothing', () => {
+  it('a double click on a relationship handle edits its label; on a summary bracket it creates nothing', () => {
     const map = renderMap();
     act(() => store().selectStructure({ kind: 'relationships', id: 'r' }));
     const handle = stage().find('.relationship-handle')[0]!;
@@ -244,6 +248,10 @@ describe('MapView floating topics', () => {
     drag(handle, at);
     drag(handle, at);
     doubleClick(handle, at);
+    // The handles of a short curve cover its middle, where an empty label would be: they open the label editor too.
+    expect(useStructureToolStore.getState().editing).toEqual({ kind: 'relationships', id: 'r' });
+    expect(screen.getByRole('textbox', { name: 'Relationship label' })).toBeTruthy();
+    act(() => cancelEditingStructure());
     const bracket = map.layout.summaries[0]!.bracket;
     const tip = { x: bracket[0]!, y: bracket[1]! };
     drag(stage(), tip);

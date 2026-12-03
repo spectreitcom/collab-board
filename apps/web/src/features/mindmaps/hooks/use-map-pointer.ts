@@ -370,7 +370,12 @@ export function useMapPointer(
       startEditingTopic(topicId);
       return;
     }
-    const picked = structureOf(event.target);
+    // A control handle edits its relationship's label: on a short curve the handles cover its middle, where the label
+    // (or, while empty, nothing at all) is drawn.
+    const handle = handleOf(event.target);
+    const picked = handle
+      ? { kind: 'relationships' as const, id: handle.id }
+      : structureOf(event.target);
     if (picked) {
       startEditingStructure(picked);
       return;
