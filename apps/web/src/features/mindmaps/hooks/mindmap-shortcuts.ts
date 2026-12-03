@@ -36,7 +36,12 @@ export type MindMapAction =
   | { type: 'addBoundary' }
   | { type: 'addSummary' }
   /** Escape outside a text field (ends the relationship tool). */
-  | { type: 'escape' };
+  | { type: 'escape' }
+  /** Mod + C / X / V: the browser then fires its clipboard event, which does the work (`use-mindmap-keyboard`). */
+  | { type: 'copy' }
+  | { type: 'cut' }
+  | { type: 'paste' }
+  | { type: 'duplicate' };
 
 export interface MindMapKeyInput extends KeyInput {
   /** A topic title is being edited (the keys go to its textarea). */
@@ -114,10 +119,16 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   if (!input.shiftKey && isLetter(input, 'r')) return { type: 'startRelationship' };
   if (input.shiftKey && isLetter(input, 'b')) return { type: 'addBoundary' };
   if (!input.shiftKey && isKey(input, ']', 'BracketRight')) return { type: 'addSummary' };
+  // Copy, cut and paste go through the browser's clipboard events; Mod + D (bookmark the page) is kept from the
+  // browser by `preventDefault`. Not with Shift: paste as plain text, bookmark all tabs.
+  if (!input.shiftKey && isLetter(input, 'c')) return { type: 'copy' };
+  if (!input.shiftKey && isLetter(input, 'x')) return { type: 'cut' };
+  if (!input.shiftKey && isLetter(input, 'v')) return { type: 'paste' };
+  if (!input.shiftKey && isLetter(input, 'd')) return { type: 'duplicate' };
   const priority = digitOf(input);
   if (priority !== null) return { type: 'setPriority', priority };
   // Not Mod + Shift + Backspace: on macOS that opens the browser's clear-history dialog.
-  return null; // copy, paste… stay with the browser
+  return null; // other Mod shortcuts stay with the browser
 }
 
 /**
@@ -197,6 +208,15 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Shift + Enter', 'New line (while editing)'],
       ['Escape', 'Cancel editing'],
       ['Tab', 'Finish editing and add a child topic'],
+    ],
+  },
+  {
+    title: 'Clipboard',
+    items: [
+      ['Mod + C', 'Copy the selected topics with their subtopics'],
+      ['Mod + X', 'Cut the selected topics'],
+      ['Mod + V', 'Paste under the selected topic (copied topics, or text as an outline)'],
+      ['Mod + D', 'Duplicate the selected topics'],
     ],
   },
   {

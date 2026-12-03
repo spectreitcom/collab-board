@@ -25,6 +25,12 @@ import {
   deleteSelectedStructure,
   startRelationship,
 } from '../model/structure-commands';
+import {
+  copySelectionTo,
+  cutSelectionTo,
+  duplicateSelection,
+  pasteFrom,
+} from '../model/clipboard-commands';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { useSidePanelStore } from '../stores/side-panel-store';
 import { useStructureToolStore } from '../stores/structure-tool-store';
@@ -137,6 +143,16 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
       if (store.session?.canEdit !== true) return false;
       addSummaryToSelection();
       return true;
+    // Left to the browser, which fires the clipboard event `useMindMapClipboard` handles.
+    case 'copy':
+    case 'cut':
+    case 'paste':
+      return false;
+    // Kept from the browser (bookmark) on editable maps even when nothing can be duplicated.
+    case 'duplicate':
+      if (store.session?.canEdit !== true) return false;
+      duplicateSelection();
+      return true;
     case 'escape':
       if (useStructureToolStore.getState().relationshipFrom === null) return false;
       cancelRelationship();
@@ -148,7 +164,8 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
  * Window-level keyboard of the mind map editor while it is mounted (spec "Keyboard"). Keys typed into fields, menus
  * and dialogs, and keys on focused controls (buttons, links: Tab, Enter and Space keep their meaning — only Mod + F
  * opens the search from them, and Escape ends the relationship tool) are left alone; the title textarea handles its
- * own keys. Read-only maps ignore editing keys (the commands refuse them) but keep navigation and folding.
+ * own keys. Read-only maps ignore editing keys (the commands refuse them) but keep navigation and folding. Also
+ * handles the clipboard (`useMindMapClipboard`).
  */
 export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
   const latest = useRef(options);
@@ -191,5 +208,53 @@ export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+  useMindMapClipboard();
+}
+
+/** Text selected on the page (a note, a dialog) is copied as text, not as topics. */
+function hasTextSelection(): boolean {
+  const selection = window.getSelection();
+  return selection !== null && !selection.isCollapsed && selection.toString().length > 0;
+}
+
+/** Whether a clipboard event is the editor's: not in a field, menu or dialog, not while editing a title. */
+function isEditorClipboardEvent(event: ClipboardEvent): event is ClipboardEvent & {
+  clipboardData: DataTransfer;
+} {
+  if (event.defaultPrevented || !event.clipboardData) return false;
+  if (isTypingTarget(event.target) || isMenuTarget(event.target)) return false;
+  if (event.target instanceof HTMLElement && event.target.closest('[role="dialog"]')) return false;
+  const store = useMindMapStore.getState();
+  return store.session !== null && store.editing === null;
+}
+
+/**
+ * Clipboard of the mind map editor while it is mounted (MM4): Mod + C / X copy or cut the selected branches, Mod + V
+ * pastes copied branches or text under the primary topic. Text fields, the title being edited, menus, dialogs and
+ * text selected on the page keep the browser's clipboard. Uses the clipboard events, which need no permission.
+ */
+function useMindMapClipboard(): void {
+  useEffect(() => {
+    const onCopy = (event: ClipboardEvent) => {
+      if (!isEditorClipboardEvent(event) || hasTextSelection()) return;
+      if (copySelectionTo(event.clipboardData)) event.preventDefault();
+    };
+    const onCut = (event: ClipboardEvent) => {
+      if (!isEditorClipboardEvent(event) || hasTextSelection()) return;
+      if (cutSelectionTo(event.clipboardData)) event.preventDefault();
+    };
+    const onPaste = (event: ClipboardEvent) => {
+      if (!isEditorClipboardEvent(event)) return;
+      if (pasteFrom(event.clipboardData)) event.preventDefault();
+    };
+    window.addEventListener('copy', onCopy);
+    window.addEventListener('cut', onCut);
+    window.addEventListener('paste', onPaste);
+    return () => {
+      window.removeEventListener('copy', onCopy);
+      window.removeEventListener('cut', onCut);
+      window.removeEventListener('paste', onPaste);
+    };
   }, []);
 }

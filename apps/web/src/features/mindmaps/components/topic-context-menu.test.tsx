@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useMindMapStore } from '../stores/mindmap-store';
 import { useStructureToolStore } from '../stores/structure-tool-store';
@@ -54,5 +54,52 @@ describe('TopicContextMenu structure entries', () => {
     expect(screen.queryByRole('menuitem', { name: /Delete boundary/ })).toBeNull();
     act(() => store().select(['a1'], 'a1'));
     expect(screen.queryByRole('menuitem', { name: /Add relationship/ })).toBeNull();
+  });
+});
+
+describe('TopicContextMenu clipboard entries', () => {
+  beforeEach(() => void seedStructureTestMap());
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it('duplicates the selected topic', () => {
+    act(() => store().select(['b1'], 'b1'));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Duplicate/ }));
+    expect(Object.values(store().topics).filter((t) => t.title === 'B1')).toHaveLength(2);
+  });
+
+  it('pastes the system clipboard text under the selected topic', async () => {
+    vi.stubGlobal('navigator', {
+      ...navigator,
+      clipboard: { readText: () => Promise.resolve('Pasted one\n  Pasted two') },
+    });
+    act(() => store().select(['b1'], 'b1'));
+    openMenu();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('menuitem', { name: /Paste/ }));
+      await Promise.resolve();
+    });
+    const pasted = Object.values(store().topics).find((t) => t.title === 'Pasted one');
+    expect(pasted?.parentId).toBe('b1');
+  });
+
+  it('offers only copy on a read-only map', () => {
+    act(() => store().select(['b1'], 'b1'));
+    openMenu(false);
+    expect(screen.getByRole('menuitem', { name: /Copy/ })).toBeTruthy();
+    for (const name of [/Cut/, /Paste/, /Duplicate/])
+      expect(screen.queryByRole('menuitem', { name })).toBeNull();
+  });
+
+  it('does not offer cut or duplicate on the central topic', () => {
+    act(() => store().select([SESSION.boardId], SESSION.boardId));
+    openMenu();
+    expect(screen.getByRole('menuitem', { name: /Copy/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /Paste/ })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: /Cut/ })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: /Duplicate/ })).toBeNull();
   });
 });

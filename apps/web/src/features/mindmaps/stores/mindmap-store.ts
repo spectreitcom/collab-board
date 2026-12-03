@@ -1,6 +1,7 @@
 import {
   BOUNDARY_TITLE_MAX_LENGTH,
   emptyTopicContent,
+  type MarkerId,
   type MindMapLayout,
   type MindMapRelationship,
   type MindMapSettings,
@@ -8,7 +9,7 @@ import {
   type MindMapTopic,
   TOPIC_TITLE_MAX_LENGTH,
 } from '@board/contracts';
-import type { TreeEdit } from '@board/mindmap-engine';
+import type { TopicContent, TreeEdit } from '@board/mindmap-engine';
 import { enableMapSet } from 'immer';
 
 import {
@@ -108,7 +109,7 @@ interface MindMapState extends MindMapStructure {
   /**
    * Applies a structure edit of `@board/mindmap-engine` (removed topics take their subtrees), with the server's
    * cascades (`settleStructure`): relationships of removed topics go, ranges keep their contiguous members, a summary
-   * and its summary topic go together. Then selects.
+   * and its summary topic go together. Pasted topics, ranges and relationships keep their content. Then selects.
    */
   applyEdit: (edit: TreeEdit) => void;
   /** Changes a relationship (label, control points, arrows) as one change. */
@@ -323,6 +324,21 @@ function repairSelection(state: Draft): void {
 }
 
 /**
+ * Content of a pasted topic as stored (fresh copies). Its markers and style are taken as valid: the clipboard fits
+ * pasted content into the contract before the edit is applied (`mindmap-clipboard.ts`).
+ */
+function contentOf(content: TopicContent): Required<TopicContentChanges> {
+  return {
+    note: content.note,
+    markers: [...content.markers] as MarkerId[],
+    labels: [...content.labels],
+    hyperlink: content.hyperlink,
+    image: content.image && { assetId: content.image.assetId, width: content.image.width },
+    style: { ...content.style },
+  };
+}
+
+/**
  * Local mind map model (spec "Saving model in the editor"): loaded from the snapshot; local changes apply instantly and
  * are reported to the mind map sync, which persists them as operation batches (versions are assigned by the server).
  */
@@ -395,6 +411,7 @@ export const useMindMapStore = create<MindMapState>()(
               side: add.side,
               title: add.title,
               ...emptyTopicContent(),
+              ...(add.content && contentOf(add.content)),
               summaryId: add.summaryId ?? null,
               floatingPosition: add.floatingPosition ? { ...add.floatingPosition } : null,
               version: 1,
@@ -437,10 +454,10 @@ export const useMindMapStore = create<MindMapState>()(
               boardId,
               fromTopicId: add.fromTopicId,
               toTopicId: add.toTopicId,
-              label: '',
+              label: add.label ?? '',
               controls: [{ ...start }, { ...end }],
-              startArrow: 'NONE',
-              endArrow: 'ARROW',
+              startArrow: add.startArrow ?? 'NONE',
+              endArrow: add.endArrow ?? 'ARROW',
               version: 1,
               createdAt: now,
               updatedAt: now,
@@ -465,7 +482,7 @@ export const useMindMapStore = create<MindMapState>()(
               deletedAt: null,
             };
             if (range.kind === 'BOUNDARY') {
-              state.boundaries[range.id] = { ...common, title: '' };
+              state.boundaries[range.id] = { ...common, title: range.title ?? '' };
               touchedStructure.boundaries.add(range.id);
             } else {
               // A summary without its summary topic is a bug in the edit, never a valid state.

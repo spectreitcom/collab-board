@@ -1,6 +1,11 @@
 import 'fake-indexeddb/auto';
 
-import { DEFAULT_MAP_APPEARANCE, type MindMapSettings, type MindMapTopic } from '@board/contracts';
+import {
+  DEFAULT_MAP_APPEARANCE,
+  MindMapOperationRequestSchema,
+  type MindMapSettings,
+  type MindMapTopic,
+} from '@board/contracts';
 import { ApiError } from '@board/api-client';
 import {
   addBoundary,
@@ -19,6 +24,7 @@ import { RETRY_DELAYS_MS } from '~/lib/sync/retry';
 import { useSyncStore } from '~/lib/sync/sync-store';
 
 import { MindMapHistory, storeHistoryTarget } from '../history/mindmap-history';
+import { type ClipboardMapState, readPaste, writeBranches } from '../model/mindmap-clipboard';
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
 import {
   BOARD,
@@ -111,6 +117,16 @@ function connect(queue: MindMapQueue = new MemoryQueue()): MindMapSyncConnection
   connections.push(connection);
   return connection;
 }
+
+const structureOfStore = () => {
+  const { relationships, boundaries, summaries } = store();
+  return { relationships, boundaries, summaries };
+};
+const mapStateOfStore = (): ClipboardMapState => ({
+  boardId: BOARD,
+  topics: store().topics,
+  ...structureOfStore(),
+});
 
 const live = () =>
   Object.fromEntries(
@@ -382,6 +398,58 @@ describe('MindMapSync', () => {
 
     expect(server.topics.get(uuid(500))).toMatchObject({ note: 'Remember' });
     expect(sync.unsaved).toBe(false);
+  });
+
+  it('sends a pasted branch with its content, ranges and relationship labels as valid operations', async () => {
+    const { sync } = connect();
+    store().updateTopics([A1], { note: 'Pasted note', labels: ['l'], style: { bold: true } });
+    store().applyEdit(addBoundary(treeOf(store().topics), [A1], uuid(600))!);
+    store().applyEdit(addChild(treeOf(store().topics, structureOfStore()), A, () => uuid(601)));
+    store().stopEditing();
+    store().applyEdit({
+      relationships: {
+        add: [
+          {
+            id: uuid(602),
+            fromTopicId: A1,
+            toTopicId: uuid(601),
+            controls: [
+              { dx: 1, dy: 1 },
+              { dx: 2, dy: 2 },
+            ],
+            label: 'rel',
+          },
+        ],
+      },
+      select: A1,
+      edit: false,
+    });
+    store().renameBoundary(uuid(600), 'Group');
+    await vi.advanceTimersByTimeAsync(2_000);
+
+    const data = new Map<string, string>();
+    store().select([A], A);
+    writeBranches({ setData: (type, value) => void data.set(type, value) }, mapStateOfStore(), [A]);
+    const pasted = readPaste(
+      { getData: (type) => data.get(type) ?? '' },
+      mapStateOfStore(),
+      B,
+      newId,
+    );
+    if (!pasted || 'error' in pasted) throw new Error('expected an edit');
+    store().applyEdit(pasted);
+    await vi.advanceTimersByTimeAsync(4_000);
+
+    expect(sync.unsaved).toBe(false);
+    for (const request of server.sent)
+      expect(MindMapOperationRequestSchema.safeParse(request).success).toBe(true);
+    const copies = [...server.topics.values()].filter(
+      (t) => t.parentId !== null && t.deletedAt === null,
+    );
+    const a1Copy = copies.find((t) => t.note === 'Pasted note' && t.id !== A1);
+    expect(a1Copy).toMatchObject({ labels: ['l'], style: { bold: true } });
+    expect([...server.boundaries.values()].filter((b) => b.title === 'Group')).toHaveLength(2);
+    expect([...server.relationships.values()].filter((r) => r.label === 'rel')).toHaveLength(2);
   });
 
   it('re-sends a failed batch with the same operation id', async () => {

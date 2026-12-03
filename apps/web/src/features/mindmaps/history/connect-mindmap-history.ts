@@ -6,7 +6,7 @@ import { type HistoryResult, MindMapHistory, storeHistoryTarget } from './mindma
 interface MindMapHistoryState {
   canUndo: boolean;
   canRedo: boolean;
-  /** Why the last undo/redo could not be applied (cleared after a few seconds). */
+  /** Why the last undo/redo (or a paste) could not be applied (cleared after a few seconds). */
   notice: string | null;
   set: (state: Partial<Omit<MindMapHistoryState, 'set'>>) => void;
 }
@@ -53,6 +53,16 @@ export function connectMindMapHistory(): () => void {
     if (noticeTimer) clearTimeout(noticeTimer);
     useMindMapHistoryStore.getState().set({ canUndo: false, canRedo: false, notice: null });
   };
+}
+
+/** Shows a short notice over the map (the undo/redo notice line), cleared after a few seconds. */
+export function showMindMapNotice(notice: string): void {
+  if (noticeTimer) clearTimeout(noticeTimer);
+  useMindMapHistoryStore.getState().set({ notice });
+  noticeTimer = setTimeout(
+    () => useMindMapHistoryStore.getState().set({ notice: null }),
+    NOTICE_MS,
+  );
 }
 
 function run(direction: 'undo' | 'redo'): HistoryResult {

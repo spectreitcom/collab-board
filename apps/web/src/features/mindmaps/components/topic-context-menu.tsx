@@ -11,9 +11,13 @@ import {
   Braces,
   ChevronsDownUp,
   ChevronsUpDown,
+  ClipboardPaste,
+  Copy,
+  CopyPlus,
   CornerDownRight,
   ListPlus,
   Network,
+  Scissors,
   Spline,
   SquareDashed,
   Trash2,
@@ -22,6 +26,12 @@ import {
 import type { ReactNode } from 'react';
 
 import { isMacPlatform } from '../hooks/mindmap-shortcuts';
+import {
+  copyFromMenu,
+  cutFromMenu,
+  duplicateSelection,
+  pasteFromMenu,
+} from '../model/clipboard-commands';
 import {
   addChildTopic,
   addSiblingTopic,
@@ -44,7 +54,7 @@ const mod = (key: string) => (isMacPlatform() ? `⌘${key}` : `Ctrl+${key}`);
 
 /**
  * Right-click menu of the map (spec "Context menu on topics"). A right click on a topic, relationship or boundary
- * selects it first (see `useMapPointer`), so the actions apply to it. Read-only maps only offer folding.
+ * selects it first (see `useMapPointer`), so the actions apply to it. Read-only maps only offer copy and folding.
  */
 export function TopicContextMenu({ children }: { children: ReactNode }) {
   return (
@@ -130,9 +140,38 @@ function MenuItems() {
           ) : null}
         </>
       ) : null}
+      {canEdit ? <ContextMenuSeparator /> : null}
+      <ContextMenuItem onSelect={() => void copyFromMenu()}>
+        <Copy aria-hidden />
+        Copy
+        <ContextMenuShortcut>{mod('C')}</ContextMenuShortcut>
+      </ContextMenuItem>
+      {canEdit ? (
+        <>
+          {!isRoot ? (
+            <ContextMenuItem onSelect={() => void cutFromMenu()}>
+              <Scissors aria-hidden />
+              Cut
+              <ContextMenuShortcut>{mod('X')}</ContextMenuShortcut>
+            </ContextMenuItem>
+          ) : null}
+          <ContextMenuItem onSelect={() => void pasteFromMenu()}>
+            <ClipboardPaste aria-hidden />
+            Paste
+            <ContextMenuShortcut>{mod('V')}</ContextMenuShortcut>
+          </ContextMenuItem>
+          {!isRoot ? (
+            <ContextMenuItem onSelect={() => duplicateSelection()}>
+              <CopyPlus aria-hidden />
+              Duplicate
+              <ContextMenuShortcut>{mod('D')}</ContextMenuShortcut>
+            </ContextMenuItem>
+          ) : null}
+        </>
+      ) : null}
       {foldable ? (
         <>
-          {canEdit ? <ContextMenuSeparator /> : null}
+          <ContextMenuSeparator />
           <ContextMenuItem onSelect={() => toggleTopicCollapsed(primary)}>
             {collapsed ? <ChevronsUpDown aria-hidden /> : <ChevronsDownUp aria-hidden />}
             {collapsed ? 'Expand' : 'Collapse'}
@@ -154,9 +193,6 @@ function MenuItems() {
             <ContextMenuShortcut>⇧⌫</ContextMenuShortcut>
           </ContextMenuItem>
         </>
-      ) : null}
-      {!canEdit && !foldable ? (
-        <ContextMenuItem disabled>No actions for this topic</ContextMenuItem>
       ) : null}
     </>
   );

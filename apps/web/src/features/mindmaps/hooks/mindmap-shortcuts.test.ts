@@ -191,7 +191,7 @@ describe('resolveMindMapShortcut', () => {
     expect(resolveMindMapShortcut(mac('z', { ctrlKey: true }))).toBeNull();
     expect(resolveMindMapShortcut(key('z', { metaKey: true }))).toBeNull();
     // Browser shortcuts stay with the browser.
-    expect(resolveMindMapShortcut(key('c', { ctrlKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(key('t', { ctrlKey: true }))).toBeNull();
   });
 
   it('handles keys while editing', () => {
@@ -351,5 +351,33 @@ describe('resolveMindMapShortcut', () => {
   it('lists the structure shortcuts in the help dialog', () => {
     const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
     expect(keys).toEqual(expect.arrayContaining(['Mod + R', 'Mod + Shift + B', 'Mod + ]']));
+  });
+
+  it('copies, cuts, pastes and duplicates with Mod + C / X / V / D', () => {
+    expect(resolveMindMapShortcut(key('c', { ctrlKey: true }))).toEqual({ type: 'copy' });
+    expect(resolveMindMapShortcut(key('x', { ctrlKey: true }))).toEqual({ type: 'cut' });
+    expect(resolveMindMapShortcut(key('v', { ctrlKey: true }))).toEqual({ type: 'paste' });
+    expect(resolveMindMapShortcut(key('d', { ctrlKey: true }))).toEqual({ type: 'duplicate' });
+    expect(resolveMindMapShortcut(mac('c', { metaKey: true }))).toEqual({ type: 'copy' });
+    expect(resolveMindMapShortcut(mac('d', { metaKey: true }))).toEqual({ type: 'duplicate' });
+    // Non-Latin layouts: by the physical key.
+    expect(resolveMindMapShortcut(key('м', { ctrlKey: true, code: 'KeyV' }))).toEqual({
+      type: 'paste',
+    });
+    // With Shift: paste as plain text and the bookmark-all-tabs shortcut stay with the browser.
+    expect(resolveMindMapShortcut(key('V', { ctrlKey: true, shiftKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(key('D', { ctrlKey: true, shiftKey: true }))).toBeNull();
+  });
+
+  it('leaves Mod + C / X / V / D to the title field while editing (native paste)', () => {
+    for (const letter of ['c', 'x', 'v', 'd']) {
+      expect(resolveMindMapShortcut(editing(letter, { ctrlKey: true }))).toBeNull();
+      expect(resolveMindMapShortcut(editing(letter, { metaKey: true, isMac: true }))).toBeNull();
+    }
+  });
+
+  it('lists the clipboard shortcuts in the help dialog', () => {
+    const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
+    expect(keys).toEqual(expect.arrayContaining(['Mod + C', 'Mod + X', 'Mod + V', 'Mod + D']));
   });
 });

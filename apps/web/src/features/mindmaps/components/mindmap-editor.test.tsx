@@ -635,4 +635,120 @@ describe('MindMapEditor', () => {
       expect(state().relationships.r).toBeDefined();
     });
   });
+
+  describe('clipboard', () => {
+    const state = () => useMindMapStore.getState();
+    const transfer = (initial: Record<string, string> = {}) => {
+      const data = new Map(Object.entries(initial));
+      return {
+        data,
+        getData: (type: string) => data.get(type) ?? '',
+        setData: (type: string, value: string) => void data.set(type, value),
+      };
+    };
+    const titles = () => Object.values(state().topics).map((t) => t.title);
+
+    it('leaves Mod + C / X / V to the browser, whose events copy and paste topics', () => {
+      renderEditor();
+      act(() => state().select(['a'], 'a'));
+      for (const key of ['c', 'x', 'v']) {
+        let notPrevented = false;
+        act(() => {
+          notPrevented = fireEvent.keyDown(window, {
+            key,
+            code: `Key${key.toUpperCase()}`,
+            ctrlKey: true,
+          });
+        });
+        expect(notPrevented).toBe(true);
+      }
+
+      const data = transfer();
+      let notPrevented = true;
+      act(() => {
+        notPrevented = fireEvent.copy(window, { clipboardData: data });
+      });
+      expect(notPrevented).toBe(false);
+      expect(data.getData('text/plain')).toContain('Alpha');
+
+      act(() => {
+        notPrevented = fireEvent.paste(window, { clipboardData: data });
+      });
+      expect(notPrevented).toBe(false);
+      expect(titles().filter((t) => t === 'Alpha')).toHaveLength(2);
+    });
+
+    it('pastes text as an outline under the selection and undoes it in one step', () => {
+      renderEditor();
+      act(() => state().select(['a'], 'a'));
+      act(() => {
+        fireEvent.paste(window, { clipboardData: transfer({ 'text/plain': 'One\n  Two\nThree' }) });
+      });
+      const one = Object.values(state().topics).find((t) => t.title === 'One');
+      expect(one?.parentId).toBe('a');
+      expect(Object.values(state().topics).find((t) => t.title === 'Two')?.parentId).toBe(one?.id);
+      press('z', { ctrlKey: true });
+      expect(titles()).toEqual(['Central', 'Alpha']);
+    });
+
+    it('leaves a paste into the title being edited to the field', () => {
+      renderEditor();
+      act(() => state().select(['a'], 'a'));
+      press('F2');
+      const editor = screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Topic title' });
+      let notPrevented = false;
+      act(() => {
+        notPrevented = fireEvent.paste(editor, { clipboardData: transfer({ 'text/plain': 'X' }) });
+      });
+      expect(notPrevented).toBe(true);
+      expect(titles()).toEqual(['Central', 'Alpha']);
+    });
+
+    it('shows the notice when the paste is too large', () => {
+      renderEditor();
+      const text = Array.from({ length: 2001 }, (_, i) => `Line ${i}`).join('\n');
+      act(() => {
+        fireEvent.paste(window, { clipboardData: transfer({ 'text/plain': text }) });
+      });
+      expect(screen.getByTestId('history-notice').textContent).toBe(
+        'Too many topics to paste (2001). The limit is 2000.',
+      );
+      expect(titles()).toEqual(['Central', 'Alpha']);
+    });
+
+    it('duplicates with Mod + D, keeping the key from the browser (bookmark)', () => {
+      renderEditor();
+      act(() => state().select(['a'], 'a'));
+      let notPrevented = true;
+      act(() => {
+        notPrevented = fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true });
+      });
+      expect(notPrevented).toBe(false);
+      expect(titles().filter((t) => t === 'Alpha')).toHaveLength(2);
+    });
+
+    it('lets read-only users copy, but not cut, paste or duplicate', () => {
+      renderEditor({ canEdit: false });
+      act(() => state().select(['a'], 'a'));
+      const data = transfer();
+      act(() => {
+        fireEvent.copy(window, { clipboardData: data });
+      });
+      expect(data.getData('text/plain')).toContain('Alpha');
+      let notPrevented = false;
+      act(() => {
+        notPrevented = fireEvent.cut(window, { clipboardData: transfer() });
+      });
+      expect(notPrevented).toBe(true);
+      act(() => {
+        notPrevented = fireEvent.paste(window, { clipboardData: data });
+      });
+      expect(notPrevented).toBe(true);
+      act(() => {
+        notPrevented = fireEvent.keyDown(window, { key: 'd', code: 'KeyD', ctrlKey: true });
+      });
+      expect(notPrevented).toBe(true);
+      expect(titles()).toEqual(['Central', 'Alpha']);
+    });
+  });
 });
