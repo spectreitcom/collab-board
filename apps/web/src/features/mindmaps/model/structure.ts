@@ -43,12 +43,77 @@ export type StructureStates = {
 /** Server states of objects per kind (soft-deleted ones included). */
 export type StructureUpdate = { [K in StructureKind]?: readonly StructureObject<K>[] };
 
+/** Any relationship, boundary or summary. */
+export type AnyStructureObject = StructureObject<StructureKind>;
+
+/** One value per kind, made by `make` (e.g. `perKind(() => new Set<string>())`). */
+export function perKind<T>(make: (kind: StructureKind) => T): { [K in StructureKind]: T } {
+  return {
+    relationships: make('relationships'),
+    boundaries: make('boundaries'),
+    summaries: make('summaries'),
+  };
+}
+
+/** Sets of ids per kind. */
+export type StructureIdSets = { [K in StructureKind]: Set<string> };
+
+export const idSets = (): StructureIdSets => perKind(() => new Set<string>());
+
+export const idsOfSets = (sets: { [K in StructureKind]: ReadonlySet<string> }): StructureIds =>
+  perKind((kind) => [...sets[kind]]);
+
+/** Lists of objects per kind (server states for the editor). */
+export type StructureLists = { [K in StructureKind]: StructureObject<K>[] };
+
+export const emptyLists = (): StructureLists =>
+  perKind((): AnyStructureObject[] => []) as StructureLists;
+
+/** Adds an object of `kind` to its list. */
+export function pushTo(lists: StructureLists, kind: StructureKind, item: AnyStructureObject): void {
+  (lists[kind] as AnyStructureObject[]).push(item);
+}
+
+/** States to put back per kind (null = absent), mutable. */
+export type StructureStateMaps = { [K in StructureKind]: Map<string, StructureObject<K> | null> };
+
+export const emptyStates = (): StructureStateMaps =>
+  perKind(() => new Map<string, AnyStructureObject | null>()) as StructureStateMaps;
+
+/** Sets a state of `kind`. */
+export function setState(
+  states: StructureStateMaps,
+  kind: StructureKind,
+  id: string,
+  item: AnyStructureObject | null,
+): void {
+  (states[kind] as Map<string, AnyStructureObject | null>).set(id, item);
+}
+
+/** The objects of `kind` as a record of the common object type. */
+export const recordsOf = (
+  structure: MindMapStructure,
+  kind: StructureKind,
+): Record<string, AnyStructureObject> => structure[kind];
+
+/** The objects of `kind` in an update (none when absent). */
+export const listOf = (
+  update: StructureUpdate | undefined,
+  kind: StructureKind,
+): readonly AnyStructureObject[] => update?.[kind] ?? [];
+
+/** The states of `kind` to put back (none when absent). */
+export const statesOf = (
+  states: StructureStates | undefined,
+  kind: StructureKind,
+): ReadonlyMap<string, AnyStructureObject | null> => states?.[kind] ?? new Map();
+
 export function emptyStructure(): MindMapStructure {
   return { relationships: {}, boundaries: {}, summaries: {} };
 }
 
 export function noStructureIds(): StructureIds {
-  return { relationships: [], boundaries: [], summaries: [] };
+  return perKind(() => []);
 }
 
 export function hasStructureIds(ids: Partial<StructureIds> | undefined): boolean {
@@ -172,7 +237,7 @@ export function settleStructure(
   const parents = new Set(affected);
   const result: SettleResult = {
     removedTopics: [],
-    touched: { relationships: new Set(), boundaries: new Set(), summaries: new Set() },
+    touched: idSets(),
   };
   const removeSubtree = (id: string) => {
     for (const removed of withDescendants(draft.topics, [id])) {

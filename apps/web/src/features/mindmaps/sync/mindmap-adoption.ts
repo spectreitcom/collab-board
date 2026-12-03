@@ -1,6 +1,10 @@
 import type { MindMapOperation, MindMapSettings, MindMapTopic } from '@board/contracts';
 
 import {
+  emptyStates,
+  idSets,
+  idsOfSets,
+  setState,
   STRUCTURE_KINDS,
   type StructureIds,
   type StructureKind,
@@ -36,20 +40,12 @@ export const topicIdsOf = (operations: readonly MindMapOperation[]): string[] =>
 
 /** Structure objects an operation batch touches, per kind. */
 export function structureIdsOf(operations: readonly MindMapOperation[]): StructureIds {
-  const ids = {
-    relationships: new Set<string>(),
-    boundaries: new Set<string>(),
-    summaries: new Set<string>(),
-  };
+  const ids = idSets();
   for (const op of operations) {
     const target = structureTargetOf(op);
     if (target) ids[target.kind].add(target.id);
   }
-  return {
-    relationships: [...ids.relationships],
-    boundaries: [...ids.boundaries],
-    summaries: [...ids.summaries],
-  };
+  return idsOfSets(ids);
 }
 
 /** Structure records of a queue entry per kind (none in MM2 queues). */
@@ -160,16 +156,11 @@ export class MindMapAdoption {
         this.editedVersions.set(id, topic.version);
     }
     const sentStructure = entry.inFlight ? structureIdsOf(entry.inFlight.operations) : null;
-    const structure: { [K in StructureKind]: Map<string, StructureObject<K> | null> } = {
-      relationships: new Map(),
-      boundaries: new Map(),
-      summaries: new Map(),
-    };
+    const structure = emptyStates();
     let structureCount = 0;
     for (const kind of STRUCTURE_KINDS) {
-      const states = structure[kind] as Map<string, StructureObject<StructureKind> | null>;
       for (const [id, object] of Object.entries(structureRecordsOf(entry, kind))) {
-        states.set(id, object);
+        setState(structure, kind, id, object);
         structureCount++;
         const confirmed = this.deps.confirmedStructure(kind, id);
         if (

@@ -368,6 +368,19 @@ describe('useMindMapStore structure', () => {
     expect(store().relationships.r2).toBeUndefined();
   });
 
+  it('refuses a summary added without its summary topic, changing nothing', () => {
+    start();
+    expect(() =>
+      store().applyEdit({
+        ranges: { add: [{ id: 'bad', kind: 'SUMMARY', parentTopicId: 'a', memberIds: ['c1'] }] },
+        select: 'c1',
+        edit: false,
+      }),
+    ).toThrow('Summary bad has no summary topic');
+    expect(store().summaries.bad).toBeUndefined();
+    expect(changes).toEqual([]);
+  });
+
   it('adds relationships and ranges from an edit, and a summary topic with its summary', () => {
     start();
     store().applyEdit({

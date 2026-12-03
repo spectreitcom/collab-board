@@ -12,10 +12,17 @@ import type { TreeEdit } from '@board/mindmap-engine';
 import { enableMapSet } from 'immer';
 
 import {
+  idSets,
+  idsOfSets,
+  listOf,
   type MindMapStructure,
+  perKind,
+  recordsOf,
   settleStructure,
+  statesOf,
   STRUCTURE_KINDS,
   type StructureIds,
+  type StructureIdSets,
   type StructureKind,
   type StructureStates,
   type StructureUpdate,
@@ -235,35 +242,23 @@ const structureOfState = (state: MindMapStructure): MindMapStructure => ({
   summaries: state.summaries,
 });
 
-type TouchedStructure = { [K in StructureKind]: Set<string> };
-
-const touchedNothing = (): TouchedStructure => ({
-  relationships: new Set(),
-  boundaries: new Set(),
-  summaries: new Set(),
-});
-
-function mergeTouched(into: TouchedStructure, from: TouchedStructure): void {
+function mergeTouched(into: StructureIdSets, from: StructureIdSets): void {
   for (const kind of STRUCTURE_KINDS) for (const id of from[kind]) into[kind].add(id);
 }
-
-const idsOf = (touched: TouchedStructure): StructureIds => ({
-  relationships: [...touched.relationships],
-  boundaries: [...touched.boundaries],
-  summaries: [...touched.summaries],
-});
 
 /** Upserts live server states of structure objects and drops soft-deleted ones. */
 function putStructure(state: MindMapStructure, update: StructureUpdate | undefined): void {
   for (const kind of STRUCTURE_KINDS) {
-    const records = state[kind] as Record<string, StructureUpdateItem>;
-    for (const item of (update?.[kind] ?? []) as readonly StructureUpdateItem[]) {
+    const records = recordsOf(state, kind);
+    for (const item of listOf(update, kind)) {
       if (item.deletedAt === null) records[item.id] = item;
       else delete records[item.id];
     }
   }
 }
-type StructureUpdateItem = NonNullable<StructureUpdate[StructureKind]>[number];
+
+const changedIds = (kind: StructureKind, id: string): StructureIds =>
+  perKind((k) => (k === kind ? [id] : []));
 
 /** Selected (and edited) topics inside folded branches hand the selection over to the folded topic. */
 function selectFoldedInstead(state: Draft, folded: (id: string) => boolean): void {
@@ -345,7 +340,7 @@ export const useMindMapStore = create<MindMapState>()(
         const structurePrevious = structureOfState(get());
         const selectionPrevious = selectionOf();
         const touched: string[] = [];
-        const touchedStructure = touchedNothing();
+        const touchedStructure = idSets();
         set((state) => {
           const now = new Date().toISOString();
           const userId = state.session?.userId ?? '';
@@ -432,7 +427,9 @@ export const useMindMapStore = create<MindMapState>()(
             if (range.kind === 'BOUNDARY') {
               state.boundaries[range.id] = { ...common, title: '' };
               touchedStructure.boundaries.add(range.id);
-            } else if (range.topicId) {
+            } else {
+              // A summary without its summary topic is a bug in the edit, never a valid state.
+              if (!range.topicId) throw new Error(`Summary ${range.id} has no summary topic`);
               state.summaries[range.id] = { ...common, topicId: range.topicId };
               touchedStructure.summaries.add(range.id);
             }
@@ -465,7 +462,7 @@ export const useMindMapStore = create<MindMapState>()(
           ids: [...new Set(touched)],
           previous,
           selectionPrevious,
-          structure: { ids: idsOf(touchedStructure), previous: structurePrevious },
+          structure: { ids: idsOfSets(touchedStructure), previous: structurePrevious },
         });
       },
 
@@ -488,7 +485,7 @@ export const useMindMapStore = create<MindMapState>()(
           previous: get().topics,
           selectionPrevious,
           structure: {
-            ids: { relationships: [id], boundaries: [], summaries: [] },
+            ids: changedIds('relationships', id),
             previous: structurePrevious,
           },
         });
@@ -510,7 +507,7 @@ export const useMindMapStore = create<MindMapState>()(
           previous: get().topics,
           selectionPrevious,
           structure: {
-            ids: { relationships: [], boundaries: [id], summaries: [] },
+            ids: changedIds('boundaries', id),
             previous: structurePrevious,
           },
         });
@@ -671,8 +668,8 @@ export const useMindMapStore = create<MindMapState>()(
       acknowledge: (topics, settings, structure) =>
         set((state) => {
           for (const kind of STRUCTURE_KINDS) {
-            const records = state[kind] as Record<string, StructureUpdateItem>;
-            for (const committed of (structure?.[kind] ?? []) as readonly StructureUpdateItem[]) {
+            const records = recordsOf(state, kind);
+            for (const committed of listOf(structure, kind)) {
               const object = records[committed.id];
               if (!object || committed.deletedAt !== null) continue;
               object.version = committed.version;
@@ -698,7 +695,7 @@ export const useMindMapStore = create<MindMapState>()(
         const settingsPrevious = get().settings;
         const selectionPrevious = selectionOf();
         const ids = new Set(states.keys());
-        const touchedStructure = touchedNothing();
+        const touchedStructure = idSets();
         set((state) => {
           const absent: string[] = [];
           for (const [id, topic] of states) {
@@ -711,10 +708,8 @@ export const useMindMapStore = create<MindMapState>()(
             ids.add(id);
           }
           for (const kind of STRUCTURE_KINDS) {
-            const records = state[kind] as Record<string, StructureUpdateItem>;
-            const restored = options.structure?.[kind] as
-              ReadonlyMap<string, StructureUpdateItem | null> | undefined;
-            for (const [id, object] of restored ?? []) {
+            const records = recordsOf(state, kind);
+            for (const [id, object] of statesOf(options.structure, kind)) {
               if (object) records[id] = object;
               else delete records[id];
               touchedStructure[kind].add(id);
@@ -737,7 +732,7 @@ export const useMindMapStore = create<MindMapState>()(
           previous,
           ...(options.settings && settingsPrevious ? { settingsPrevious } : {}),
           selectionPrevious,
-          structure: { ids: idsOf(touchedStructure), previous: structurePrevious },
+          structure: { ids: idsOfSets(touchedStructure), previous: structurePrevious },
         });
       },
 

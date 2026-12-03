@@ -2,13 +2,15 @@ import type { MindMapSettings, MindMapTopic } from '@board/contracts';
 
 import { type MindMapSelection, useMindMapStore } from '../stores/mindmap-store';
 import {
+  type AnyStructureObject,
+  emptyStates,
   type MindMapStructure,
   sameStructureObject,
   STRUCTURE_KINDS,
   type StructureIds,
   type StructureKind,
-  type StructureObject,
   type StructureStates,
+  setState,
 } from '../model/structure';
 import { contentChanges, sameValue, settingsChanges } from '../model/topic-content';
 
@@ -33,8 +35,8 @@ interface TopicChange {
 interface StructureChange {
   kind: StructureKind;
   id: string;
-  before: StructureObject<StructureKind> | null;
-  after: StructureObject<StructureKind> | null;
+  before: AnyStructureObject | null;
+  after: AnyStructureObject | null;
 }
 
 interface HistoryEntry {
@@ -200,16 +202,9 @@ export class MindMapHistory {
     from.pop();
     const states = new Map<string, MindMapTopic | null>();
     for (const [id, change] of entry.topics) states.set(id, change[goal]);
-    const structure: { [K in StructureKind]: Map<string, StructureObject<K> | null> } = {
-      relationships: new Map(),
-      boundaries: new Map(),
-      summaries: new Map(),
-    };
+    const structure = emptyStates();
     for (const change of entry.structure.values())
-      (structure[change.kind] as Map<string, StructureObject<StructureKind> | null>).set(
-        change.id,
-        change[goal],
-      );
+      setState(structure, change.kind, change.id, change[goal]);
     // Only the edited settings go back; the version stays the one the store knows.
     const settingsNow = this.target.settings();
     const settings =

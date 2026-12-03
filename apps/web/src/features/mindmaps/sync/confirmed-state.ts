@@ -7,8 +7,13 @@ import type {
 } from '@board/contracts';
 
 import {
+  type AnyStructureObject,
+  emptyLists,
+  listOf,
+  pushTo,
   STRUCTURE_KINDS,
   type StructureKind,
+  type StructureLists,
   type StructureObject,
   type StructureUpdate,
 } from '../model/structure';
@@ -82,7 +87,7 @@ export class ConfirmedRecords<T extends Versioned> {
   }
 
   /** Remote states: newer states of `busy` objects are stashed, the rest is confirmed and added to `out`. */
-  receive(items: readonly T[], busy: ReadonlySet<string>, out: T[]): void {
+  receive(items: readonly T[], busy: ReadonlySet<string>, out: { push(item: T): void }): void {
     for (const item of items) {
       const known = this.stash.get(item.id) ?? this.known(item.id);
       if (known && item.version <= known.version) continue;
@@ -92,7 +97,7 @@ export class ConfirmedRecords<T extends Versioned> {
   }
 
   /** Stashed states of objects that are no longer busy, added to `out`. */
-  release(busy: ReadonlySet<string>, out: T[]): void {
+  release(busy: ReadonlySet<string>, out: { push(item: T): void }): void {
     for (const [id, item] of [...this.stash]) {
       if (busy.has(id)) continue;
       const confirmed = this.live.get(id);
@@ -101,7 +106,7 @@ export class ConfirmedRecords<T extends Versioned> {
     }
   }
 
-  private accept(item: T, out: T[]): void {
+  private accept(item: T, out: { push(item: T): void }): void {
     this.stash.delete(item.id);
     this.remember(item);
     out.push(item);
@@ -212,8 +217,7 @@ export class ConfirmedState {
     const update = emptyUpdate();
     this.topics.release(busy, update.topics);
     for (const kind of STRUCTURE_KINDS) {
-      const records = this.structure[kind] as ConfirmedRecords<StructureObject<StructureKind>>;
-      records.release(structureBusy[kind], structureOut(update, kind));
+      this.records(kind).release(structureBusy[kind], structureOut(update, kind));
     }
     if (this.stashedSettings && !settingsBusy) {
       if (this.stashedSettings.version > this.settings.version) {
@@ -229,25 +233,27 @@ export class ConfirmedState {
     kind: StructureKind,
     change: ConfirmedChange,
     busy: StructureSets,
-    update: EditorUpdate,
+    update: EditorUpdate & { structure: StructureLists },
   ): void {
-    const items = (change[kind] ?? []) as readonly StructureObject<StructureKind>[];
-    const records = this.structure[kind] as ConfirmedRecords<StructureObject<StructureKind>>;
-    records.receive(items, busy[kind], structureOut(update, kind));
+    this.records(kind).receive(listOf(change, kind), busy[kind], structureOut(update, kind));
+  }
+
+  /** The confirmed records of `kind`, typed by the common object type. */
+  records(kind: StructureKind): ConfirmedRecords<AnyStructureObject> {
+    return this.structure[kind];
   }
 }
 
-function emptyUpdate(): EditorUpdate & { structure: Required<StructureUpdate> } {
-  return {
-    topics: [],
-    settings: undefined,
-    structure: { relationships: [], boundaries: [], summaries: [] },
-  };
+function emptyUpdate(): EditorUpdate & { structure: StructureLists } {
+  return { topics: [], settings: undefined, structure: emptyLists() };
 }
 
-/** The mutable list of `kind` in an update made by `emptyUpdate`. */
-function structureOut(update: EditorUpdate, kind: StructureKind): StructureObject<StructureKind>[] {
-  return update.structure![kind] as StructureObject<StructureKind>[];
+/** A sink for objects of `kind` in an update made by `emptyUpdate`. */
+function structureOut(
+  update: EditorUpdate & { structure: StructureLists },
+  kind: StructureKind,
+): { push(item: AnyStructureObject): void } {
+  return { push: (item) => pushTo(update.structure, kind, item) };
 }
 
 /** Whether an update holds anything for the editor. */
