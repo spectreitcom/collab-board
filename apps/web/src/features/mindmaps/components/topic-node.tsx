@@ -115,8 +115,14 @@ function TopicShape({
       );
     case 'NONE':
       return <Rect width={width} height={height} fill="transparent" />;
+    // Placeholder until the MM2b shapes are drawn: they show as a rectangle for now.
     case 'RECT':
     case 'ROUNDED':
+    case 'DIAMOND':
+    case 'HEXAGON':
+    case 'CAPSULE':
+    case 'PARALLELOGRAM':
+    case 'CLOUD':
       return (
         <Rect
           width={width}

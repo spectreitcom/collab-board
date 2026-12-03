@@ -1,4 +1,9 @@
-import { resolveTopicStyle, THEMES } from '@board/mindmap-engine';
+import {
+  NO_INHERITED_LINE,
+  resolveTopicStyle,
+  THEMES,
+  type TopicStyleOverride,
+} from '@board/mindmap-engine';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { BOARD, topic } from '../test-fixtures';
@@ -53,7 +58,18 @@ describe('measureTopic', () => {
   });
 });
 
-const sub = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', {});
+const subStyle = (override: TopicStyleOverride = {}) =>
+  resolveTopicStyle({
+    theme: THEMES.default,
+    level: 'sub',
+    depth: 2,
+    branchIndex: null,
+    branchColoring: 'NONE',
+    lineWidthScale: 1,
+    override,
+    inheritedLine: NO_INHERITED_LINE,
+  });
+const sub = subStyle();
 const idea = (extra: Parameters<typeof topic>[3] = {}) =>
   topic('a', BOARD, 'a0', { title: 'Idea', ...extra });
 
@@ -94,9 +110,9 @@ describe('measureTopic with content', () => {
   });
 
   it('follows font size, bold and italic', () => {
-    const big = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', { fontSize: 32 });
+    const big = subStyle({ fontSize: 32 });
     expect(measureTopic(idea(), big).height).toBeGreaterThan(measureTopic(idea(), sub).height);
-    const styled = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', {
+    const styled = subStyle({
       bold: true,
       italic: true,
     });

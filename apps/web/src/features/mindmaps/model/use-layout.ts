@@ -4,6 +4,7 @@ import {
   buildTree,
   childrenOf,
   layoutMindMap,
+  NO_INHERITED_LINE,
   type MindMapLayoutKind,
   type MindMapLayoutResult,
   type MindMapTree,
@@ -42,6 +43,7 @@ const styleCache = new Map<string, ResolvedStyle>();
 function resolveStyle(
   appearance: MapAppearance,
   level: ThemeLevel,
+  depth: number,
   branchIndex: number | null,
   topic: MindMapTopic,
 ): ResolvedStyle {
@@ -49,19 +51,24 @@ function resolveStyle(
     appearance.theme,
     appearance.branchColoring,
     level,
+    depth,
     branchIndex,
     topic.style,
   ]);
   let style = styleCache.get(key);
   if (!style) {
     if (styleCache.size >= 20_000) styleCache.clear();
-    style = resolveTopicStyle(
-      THEMES[appearance.theme],
+    // Line width scale and inherited lines are wired up with the MM2b settings (Task 4).
+    style = resolveTopicStyle({
+      theme: THEMES[appearance.theme],
       level,
+      depth,
       branchIndex,
-      appearance.branchColoring,
-      topic.style,
-    );
+      branchColoring: appearance.branchColoring,
+      lineWidthScale: 1,
+      override: topic.style,
+      inheritedLine: NO_INHERITED_LINE,
+    });
     styleCache.set(key, style);
   }
   return style;
@@ -143,6 +150,7 @@ export function computeMapLayout(
     const style = resolveStyle(
       appearance,
       THEME_LEVEL[levels.get(node.id)!],
+      reachable.get(node.id)!,
       branchIndexOf(structure, node.id),
       topic,
     );

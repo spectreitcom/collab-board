@@ -1,4 +1,4 @@
-import { resolveTopicStyle, THEMES } from '@board/mindmap-engine';
+import { NO_INHERITED_LINE, resolveTopicStyle, THEMES } from '@board/mindmap-engine';
 import { cleanup, render } from '@testing-library/react';
 import Konva from 'konva';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,7 +13,16 @@ vi.mock('~/lib/assets/asset-image', () => ({
   useAssetImage: () => ({ status: asset.status, image: null }),
 }));
 
-const style = resolveTopicStyle(THEMES.default, 'sub', null, 'NONE', {});
+const style = resolveTopicStyle({
+  theme: THEMES.default,
+  level: 'sub',
+  depth: 2,
+  branchIndex: null,
+  branchColoring: 'NONE',
+  lineWidthScale: 1,
+  override: {},
+  inheritedLine: NO_INHERITED_LINE,
+});
 
 function renderTopic() {
   const withImage = topic('a', BOARD, 'a0', { image: { assetId: BOARD, width: 180 } });
