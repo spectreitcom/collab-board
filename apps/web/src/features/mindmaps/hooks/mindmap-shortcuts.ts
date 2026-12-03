@@ -30,7 +30,13 @@ export type MindMapAction =
   | { type: 'editLabels' }
   | { type: 'editHyperlink' }
   /** Opens (or focuses) the search bar. */
-  | { type: 'search' };
+  | { type: 'search' }
+  /** Relationship tool from the primary topic: the next click on a topic creates the relationship. */
+  | { type: 'startRelationship' }
+  | { type: 'addBoundary' }
+  | { type: 'addSummary' }
+  /** Escape outside a text field (ends the relationship tool). */
+  | { type: 'escape' };
 
 export interface MindMapKeyInput extends KeyInput {
   /** A topic title is being edited (the keys go to its textarea). */
@@ -68,8 +74,13 @@ const LATIN_KEY = /^[\x20-\x7e]$/;
  * report non-Latin characters (Cyrillic, Greek…) — by the physical key, as browsers match their own shortcuts.
  */
 function isLetter(input: MindMapKeyInput, letter: string): boolean {
-  if (LATIN_KEY.test(input.key)) return input.key.toLowerCase() === letter;
-  return input.key.length === 1 && input.code === `Key${letter.toUpperCase()}`;
+  return isKey(input, letter, `Key${letter.toUpperCase()}`);
+}
+
+/** `isLetter` for any character: the reported Latin character, else the physical key `code`. */
+function isKey(input: MindMapKeyInput, character: string, code: string): boolean {
+  if (LATIN_KEY.test(input.key)) return input.key.toLowerCase() === character;
+  return input.key.length === 1 && input.code === code;
 }
 
 /**
@@ -97,6 +108,12 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   if (!input.shiftKey && isLetter(input, 'k')) return { type: 'editHyperlink' };
   // The map is drawn on a canvas, so the browser's find cannot see its topics.
   if (!input.shiftKey && isLetter(input, 'f')) return { type: 'search' };
+  // Mod + R (reload in every browser) and Mod + Shift + B (Chrome: bookmarks bar, Firefox: library, Safari: favourites
+  // bar) are kept from the browser by `preventDefault`; Mod + Shift + R (hard reload) stays with it. Mod + B is left
+  // for bold. Mod + ] is "forward" in macOS browsers, also kept by `preventDefault`; not with Shift (next tab).
+  if (!input.shiftKey && isLetter(input, 'r')) return { type: 'startRelationship' };
+  if (input.shiftKey && isLetter(input, 'b')) return { type: 'addBoundary' };
+  if (!input.shiftKey && isKey(input, ']', 'BracketRight')) return { type: 'addSummary' };
   const priority = digitOf(input);
   if (priority !== null) return { type: 'setPriority', priority };
   // Not Mod + Shift + Backspace: on macOS that opens the browser's clear-history dialog.
@@ -144,6 +161,8 @@ export function resolveMindMapShortcut(input: MindMapKeyInput): MindMapAction | 
       return { type: input.shiftKey ? 'deleteKeepChildren' : 'delete' };
     case 'Home':
       return { type: 'selectRoot' };
+    case 'Escape':
+      return { type: 'escape' };
     default:
       return null;
   }
@@ -199,6 +218,19 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Mod + Shift + Enter', 'Open the note'],
       ['Mod + L', 'Edit labels'],
       ['Mod + K', 'Edit the hyperlink'],
+    ],
+  },
+  {
+    title: 'Structure',
+    items: [
+      [
+        'Mod + R',
+        'Relationship from the selected topic (then click the other topic; Escape cancels)',
+      ],
+      ['Mod + Shift + B', 'Boundary around the selected sibling topics'],
+      ['Mod + ]', 'Summary of the selected sibling topics'],
+      ['Double click on the map', 'Add a floating topic'],
+      ['Delete / Backspace', 'Delete the selected relationship or boundary'],
     ],
   },
   {

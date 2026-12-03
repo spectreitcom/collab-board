@@ -1,12 +1,13 @@
 import { Group, Rect, Text } from 'react-konva';
 
-import { konvaFontStyle, layoutTitleText, topicFontOf } from '../model/measure-topic';
+import { konvaFontStyle, layoutTitleText } from '../model/measure-topic';
+import {
+  STRUCTURE_TEXT_MAX_WIDTH,
+  STRUCTURE_TEXT_PADDING,
+  structureTextFont,
+} from '../model/structure-text';
 
-/** Font size of relationship labels and boundary titles (world units). */
-const STRUCTURE_TEXT_SIZE = 12;
-/** Wrap width of relationship labels and boundary titles. */
-const STRUCTURE_TEXT_MAX_WIDTH = 200;
-const PADDING = { x: 6, y: 3 };
+const PADDING = STRUCTURE_TEXT_PADDING;
 
 export interface StructureTextColors {
   readonly text: string;
@@ -32,10 +33,7 @@ export function StructureText({
   colors: StructureTextColors;
 }) {
   if (text === '') return null;
-  const font = topicFontOf(
-    { fontSize: STRUCTURE_TEXT_SIZE, bold: false, italic: false },
-    fontStack,
-  );
+  const font = structureTextFont(fontStack);
   const layout = layoutTitleText(text, font, STRUCTURE_TEXT_MAX_WIDTH);
   const width = layout.width + PADDING.x * 2;
   const height = layout.height + PADDING.y * 2;

@@ -396,6 +396,7 @@ export const useMindMapStore = create<MindMapState>()(
               title: add.title,
               ...emptyTopicContent(),
               summaryId: add.summaryId ?? null,
+              floatingPosition: add.floatingPosition ? { ...add.floatingPosition } : null,
               version: 1,
               createdBy: userId,
               updatedBy: userId,
@@ -403,7 +404,7 @@ export const useMindMapStore = create<MindMapState>()(
               updatedAt: now,
               deletedAt: null,
             };
-            affected.add(add.parentId);
+            if (add.parentId !== null) affected.add(add.parentId);
             touched.push(add.id);
           }
           for (const move of edit.move ?? []) {

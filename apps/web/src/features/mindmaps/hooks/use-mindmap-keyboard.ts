@@ -18,8 +18,16 @@ import {
   startEditingTopic,
   toggleTopicCollapsed,
 } from '../model/mindmap-commands';
+import {
+  addBoundaryToSelection,
+  addSummaryToSelection,
+  cancelRelationship,
+  deleteSelectedStructure,
+  startRelationship,
+} from '../model/structure-commands';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { useSidePanelStore } from '../stores/side-panel-store';
+import { useStructureToolStore } from '../stores/structure-tool-store';
 import { keyInputOf, type MindMapAction, resolveMindMapShortcut } from './mindmap-shortcuts';
 
 export interface MindMapKeyboardOptions {
@@ -91,6 +99,8 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
     case 'insertParent':
       return edit(insertParentTopic);
     case 'delete':
+      // A selected relationship or boundary replaces the topic selection.
+      if (store.structureSelection) return deleteSelectedStructure();
       return edit(() => deleteTopics(store.selection));
     case 'deleteKeepChildren':
       return edit(deleteTopicKeepChildren);
@@ -111,6 +121,25 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
       return edit(() => useSidePanelStore.getState().openPopover('hyperlink'));
     case 'search':
       options.onSearch();
+      return true;
+    // On editable maps these keys are kept from the browser (reload, bookmarks bar, forward) even when the selection
+    // does not allow the action; read-only maps leave them to the browser.
+    case 'startRelationship':
+      if (store.session?.canEdit !== true) return false;
+      // The tool works on the map: from the outline it switches there.
+      if (startRelationship() && store.view !== 'map') store.setView('map');
+      return true;
+    case 'addBoundary':
+      if (store.session?.canEdit !== true) return false;
+      addBoundaryToSelection();
+      return true;
+    case 'addSummary':
+      if (store.session?.canEdit !== true) return false;
+      addSummaryToSelection();
+      return true;
+    case 'escape':
+      if (useStructureToolStore.getState().relationshipFrom === null) return false;
+      cancelRelationship();
       return true;
   }
 }

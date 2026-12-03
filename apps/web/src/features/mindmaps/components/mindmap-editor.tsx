@@ -14,7 +14,7 @@ import { connectMindMapSync } from '../sync/connect-mindmap-sync';
 import { MapView } from './map-view';
 import { type MindMapConflict, MindMapNotices } from './mindmap-notices';
 import { MindMapShortcutsDialog } from './mindmap-shortcuts-dialog';
-import { MindMapToolbar } from './mindmap-toolbar';
+import { MindMapToolbar, StructureTools } from './mindmap-toolbar';
 import { OutlineView } from './outline-view';
 import { SearchBar } from './search-bar';
 import { SidePanel } from './side-panel/side-panel';
@@ -91,6 +91,7 @@ export function MindMapEditor({ board, user, snapshot, viewState }: MindMapEdito
       <div className="flex flex-1 overflow-hidden">
         <div className="relative flex-1 overflow-hidden">
           {ready && map ? view === 'map' ? <MapView map={map} /> : <OutlineView map={map} /> : null}
+          {ready && map && view === 'map' ? <StructureTools /> : null}
           {ready && map && search !== null ? (
             <SearchBar map={map} focusRequest={search} onClose={() => setSearch(null)} />
           ) : null}

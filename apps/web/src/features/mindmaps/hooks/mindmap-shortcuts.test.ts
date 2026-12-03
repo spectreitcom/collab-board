@@ -293,4 +293,63 @@ describe('resolveMindMapShortcut', () => {
       ]),
     );
   });
+
+  it('starts a relationship with Mod + R (Mod + Shift + R stays the browser hard reload)', () => {
+    expect(resolveMindMapShortcut(key('r', { ctrlKey: true, code: 'KeyR' }))).toEqual({
+      type: 'startRelationship',
+    });
+    expect(resolveMindMapShortcut(mac('r', { metaKey: true, code: 'KeyR' }))).toEqual({
+      type: 'startRelationship',
+    });
+    expect(resolveMindMapShortcut(key('к', { ctrlKey: true, code: 'KeyR' }))).toEqual({
+      type: 'startRelationship',
+    });
+    expect(
+      resolveMindMapShortcut(key('R', { ctrlKey: true, shiftKey: true, code: 'KeyR' })),
+    ).toBeNull();
+    expect(resolveMindMapShortcut(mac('r', { ctrlKey: true, code: 'KeyR' }))).toBeNull();
+  });
+
+  it('adds a boundary with Mod + Shift + B (Mod + B is kept for bold)', () => {
+    expect(
+      resolveMindMapShortcut(key('B', { ctrlKey: true, shiftKey: true, code: 'KeyB' })),
+    ).toEqual({ type: 'addBoundary' });
+    expect(
+      resolveMindMapShortcut(mac('b', { metaKey: true, shiftKey: true, code: 'KeyB' })),
+    ).toEqual({ type: 'addBoundary' });
+    expect(
+      resolveMindMapShortcut(key('И', { ctrlKey: true, shiftKey: true, code: 'KeyB' })),
+    ).toEqual({ type: 'addBoundary' });
+    expect(resolveMindMapShortcut(key('b', { ctrlKey: true, code: 'KeyB' }))).toBeNull();
+  });
+
+  it('adds a summary with Mod + ] (not with Shift: Mod + Shift + ] switches tabs)', () => {
+    expect(resolveMindMapShortcut(key(']', { ctrlKey: true, code: 'BracketRight' }))).toEqual({
+      type: 'addSummary',
+    });
+    expect(resolveMindMapShortcut(mac(']', { metaKey: true, code: 'BracketRight' }))).toEqual({
+      type: 'addSummary',
+    });
+    // Russian layout: the key reports `ъ`; by the physical key, as browsers match theirs.
+    expect(resolveMindMapShortcut(key('ъ', { ctrlKey: true, code: 'BracketRight' }))).toEqual({
+      type: 'addSummary',
+    });
+    // German layout: that key is `+` (Ctrl + + zooms the page), so only the reported `]` counts.
+    expect(resolveMindMapShortcut(key('+', { ctrlKey: true, code: 'BracketRight' }))).toBeNull();
+    expect(
+      resolveMindMapShortcut(mac('}', { metaKey: true, shiftKey: true, code: 'BracketRight' })),
+    ).toBeNull();
+    expect(
+      resolveMindMapShortcut(mac(']', { metaKey: true, shiftKey: true, code: 'BracketRight' })),
+    ).toBeNull();
+  });
+
+  it('reports Escape outside editing (it cancels the relationship tool)', () => {
+    expect(resolveMindMapShortcut(key('Escape'))).toEqual({ type: 'escape' });
+  });
+
+  it('lists the structure shortcuts in the help dialog', () => {
+    const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
+    expect(keys).toEqual(expect.arrayContaining(['Mod + R', 'Mod + Shift + B', 'Mod + ]']));
+  });
 });

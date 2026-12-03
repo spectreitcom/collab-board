@@ -2,12 +2,28 @@ import type { Board, MindMapLayout, ThemeId } from '@board/contracts';
 import { Select } from '@board/ui/components/select';
 import { cn } from '@board/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
-import { ChevronLeft, Keyboard, PanelRight, Settings } from 'lucide-react';
+import {
+  Braces,
+  ChevronLeft,
+  Keyboard,
+  PanelRight,
+  Settings,
+  Spline,
+  SquareDashed,
+} from 'lucide-react';
+import type { ReactNode } from 'react';
 
 import { LAYOUT_OPTIONS, THEME_OPTIONS } from '../model/map-options';
 import { updateMapSettings } from '../model/mindmap-commands';
+import {
+  addBoundaryToSelection,
+  addSummaryToSelection,
+  cancelRelationship,
+  startRelationship,
+} from '../model/structure-commands';
 import { type MindMapView, useMindMapStore } from '../stores/mindmap-store';
 import { useSidePanelStore } from '../stores/side-panel-store';
+import { useStructureToolStore } from '../stores/structure-tool-store';
 import { MindMapSaveStatus } from './mindmap-save-status';
 
 const VIEWS: readonly { value: MindMapView; label: string }[] = [
@@ -129,5 +145,85 @@ export function MindMapToolbar({
         </Link>
       </div>
     </header>
+  );
+}
+
+function ToolButton({
+  label,
+  hint,
+  icon,
+  pressed,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  hint: string;
+  icon: ReactNode;
+  pressed?: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={hint}
+      {...(pressed === undefined ? {} : { 'aria-pressed': pressed })}
+      className={cn(
+        'flex h-8 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50',
+        pressed ? 'bg-accent text-foreground' : 'text-muted-foreground',
+      )}
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+/**
+ * Bottom tools of the map (spec "Screen sketch"): `Relationship` (the tool from the selected topic; pressed while it
+ * is on, with a hint), `Boundary` and `Summary` around the selected siblings. Disabled on read-only maps and with no
+ * topic selected.
+ */
+export function StructureTools() {
+  const canEdit = useMindMapStore((s) => s.session?.canEdit ?? false);
+  const hasTopic = useMindMapStore((s) => s.primary !== null);
+  const connecting = useStructureToolStore((s) => s.relationshipFrom !== null);
+  const disabled = !canEdit || !hasTopic;
+  return (
+    <div
+      role="toolbar"
+      aria-label="Structure"
+      className="absolute bottom-3 left-1/2 flex -translate-x-1/2 items-center gap-1 rounded-lg border bg-background p-1 shadow-sm"
+    >
+      <ToolButton
+        label="Relationship"
+        hint="Relationship from the selected topic, then click the other topic (Mod + R)"
+        icon={<Spline className="size-4" aria-hidden />}
+        pressed={connecting}
+        disabled={!canEdit || (!hasTopic && !connecting)}
+        onClick={() => (connecting ? cancelRelationship() : startRelationship())}
+      />
+      <ToolButton
+        label="Boundary"
+        hint="Boundary around the selected sibling topics (Mod + Shift + B)"
+        icon={<SquareDashed className="size-4" aria-hidden />}
+        disabled={disabled}
+        onClick={() => addBoundaryToSelection()}
+      />
+      <ToolButton
+        label="Summary"
+        hint="Summary of the selected sibling topics (Mod + ])"
+        icon={<Braces className="size-4" aria-hidden />}
+        disabled={disabled}
+        onClick={() => addSummaryToSelection()}
+      />
+      {connecting ? (
+        <span role="status" className="px-2 text-xs text-muted-foreground">
+          Click a topic to connect it. Esc cancels.
+        </span>
+      ) : null}
+    </div>
   );
 }

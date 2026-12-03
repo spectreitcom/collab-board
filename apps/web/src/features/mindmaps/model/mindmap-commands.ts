@@ -76,7 +76,11 @@ function reveal(tree: MindMapTree, id: string): void {
   }
 }
 
-function edit(make: (tree: MindMapTree) => TreeEdit | null): boolean {
+/**
+ * Runs a structure edit on the current tree and applies it (unfolding around the selected result); false when the map
+ * is read-only or the edit is refused (`make` returns null), and then nothing changes.
+ */
+export function edit(make: (tree: MindMapTree) => TreeEdit | null): boolean {
   const tree = canEditMap() ? structureTree() : null;
   if (!tree) return false;
   const result = make(tree);

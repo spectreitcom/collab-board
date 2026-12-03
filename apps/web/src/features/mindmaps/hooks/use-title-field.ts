@@ -20,6 +20,10 @@ export interface TitleFieldOptions {
   initialText?: string;
   onCommit: (title: string, then: CommitFollowUp, source: EditEndSource) => void;
   onCancel: () => void;
+  /** Accessible name, placeholder and length limit of the field (defaults: a topic title). */
+  label?: string;
+  placeholder?: string;
+  maxLength?: number;
 }
 
 export interface TitleField {
@@ -49,6 +53,9 @@ export function useTitleField({
   initialText,
   onCommit,
   onCancel,
+  label = 'Topic title',
+  placeholder = TOPIC_PLACEHOLDER,
+  maxLength = TOPIC_TITLE_MAX_LENGTH,
 }: TitleFieldOptions): TitleField {
   const [value, setValue] = useState(initialText ?? title);
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -79,10 +86,10 @@ export function useTitleField({
     value,
     props: {
       ref,
-      'aria-label': 'Topic title',
+      'aria-label': label,
       value,
-      placeholder: TOPIC_PLACEHOLDER,
-      maxLength: TOPIC_TITLE_MAX_LENGTH,
+      placeholder,
+      maxLength,
       spellCheck: true,
       onChange: (event) => setValue(event.target.value),
       onBlur: () => finish('stop', 'blur'),

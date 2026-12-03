@@ -34,7 +34,7 @@ export function MindMapNotices({
           {persistWarning}
         </p>
       ) : null}
-      <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+      <div className="pointer-events-none absolute inset-x-0 bottom-14 flex justify-center">
         <p
           role="status"
           data-testid="history-notice"

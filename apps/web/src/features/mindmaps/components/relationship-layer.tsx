@@ -3,7 +3,9 @@ import { LINE_WIDTH_SCALE } from '@board/mindmap-engine';
 import { memo } from 'react';
 import { Arrow, Group } from 'react-konva';
 
+import type { HandleDrag } from '../hooks/use-map-pointer';
 import { pointsBounds } from '../model/branch-line';
+import { withHandleAt } from '../model/relationship-controls';
 import { MAP_COLORS } from '../model/topic-theme';
 import type { MapLayout } from '../model/use-layout';
 import { useMindMapStore } from '../stores/mindmap-store';
@@ -23,14 +25,17 @@ const HIT_WIDTH = 12;
  * Relationship curves of the layout (spec MM3): a cubic Bézier in the theme accent with the configured arrowheads and
  * the label at its middle; dashed when an end is hidden by folding. Curves outside `view` are culled. A click on the
  * curve or its label selects it (`name="relationship"`, read by the map pointer); the selected one is highlighted.
- * Drawn inside the topics layer, before the topics: above the branch lines, below the topic boxes.
+ * Drawn inside the topics layer, before the topics: above the branch lines, below the topic boxes. While a control
+ * handle is dragged (`preview`), its curve follows the handle.
  */
 export const RelationshipLayer = memo(function RelationshipLayer({
   map,
   view,
+  preview = null,
 }: {
   map: MapLayout;
   view: Rect;
+  preview?: HandleDrag | null;
 }) {
   const relationships = useMindMapStore((s) => s.relationships);
   const selected = useMindMapStore((s) =>
@@ -40,7 +45,11 @@ export const RelationshipLayer = memo(function RelationshipLayer({
   const width = LINE_WIDTH * LINE_WIDTH_SCALE[map.appearance.lineWidth];
   return (
     <>
-      {map.layout.relationships.map((curve) => {
+      {map.layout.relationships.map((laidOut) => {
+        const curve =
+          preview?.id === laidOut.id
+            ? withHandleAt(laidOut, preview.index, preview.point)
+            : laidOut;
         const relationship = relationships[curve.id];
         if (!relationship || !rectsIntersect(pointsBounds(curve.points), view)) return null;
         const isSelected = selected === curve.id;

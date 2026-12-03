@@ -9,11 +9,32 @@ import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 
-import { type DropTarget, findDropTarget } from '../model/drop-target';
+import {
+  DETACH_DISTANCE,
+  type DropTarget,
+  findDropTarget,
+  findFreeDrop,
+  type FreeDrop,
+} from '../model/drop-target';
 import { canEditMap, moveTopicTo, startEditingTopic } from '../model/mindmap-commands';
+import {
+  controlsWithHandle,
+  defaultControls,
+  type HandleIndex,
+} from '../model/relationship-controls';
+import {
+  addFloatingTopic,
+  addRelationshipTo,
+  cancelRelationship,
+  detachTopic,
+  moveFloatingTopic,
+  setRelationshipControls,
+  startEditingStructure,
+} from '../model/structure-commands';
 import type { MapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { type StructureSelection, useMindMapStore } from '../stores/mindmap-store';
+import { useStructureToolStore } from '../stores/structure-tool-store';
 
 /** Movement (screen px) before a press on a topic becomes a drag, or a press on empty space a pan. */
 const DRAG_THRESHOLD = 4;
@@ -25,16 +46,26 @@ export interface TopicDrag {
   /** Top-left corner of the dragged box (world), following the pointer. */
   origin: Point;
   drop: DropTarget | null;
+  /** No target, far from every box: the topic detaches (or, when floating, moves) here. */
+  free: FreeDrop | null;
+}
+
+/** A relationship control handle being dragged to `point` (world). */
+export interface HandleDrag {
+  id: string;
+  index: HandleIndex;
+  point: Point;
 }
 
 export interface MapGesture {
   drag: TopicDrag | null;
+  handle: HandleDrag | null;
   /** Shift + drag on empty space: the selection rectangle (world). */
   selectionBox: Rect | null;
   panning: boolean;
 }
 
-const IDLE: MapGesture = { drag: null, selectionBox: null, panning: false };
+const IDLE: MapGesture = { drag: null, handle: null, selectionBox: null, panning: false };
 
 function topicIdOf(target: Konva.Node): string | null {
   return target.findAncestor('.topic', true)?.id() ?? null;
@@ -48,12 +79,23 @@ function structureOf(target: Konva.Node): StructureSelection | null {
   return boundary ? { kind: 'boundaries', id: boundary.id() } : null;
 }
 
+/** The relationship control handle under the pointer (`RelationshipHandles` names them). */
+function handleOf(target: Konva.Node): { id: string; index: HandleIndex } | null {
+  if (!target.hasName('relationship-handle')) return null;
+  const index = target.getAttr('handleIndex') as unknown;
+  const id = target.getAttr('relationshipId') as unknown;
+  return typeof id === 'string' && (index === 0 || index === 1) ? { id, index } : null;
+}
+
 /**
  * Pointer gestures on the map (spec "Mouse"): click selects, Shift + click toggles, a drag on a topic moves it (drop
- * indicator, invalid drops snap back), a drag on empty space pans, with Shift it draws a selection rectangle that
- * extends the selection; a click on a relationship or a boundary selects it (also on read-only maps); a right click
- * selects the topic for the context menu; a double click edits. Moves and
- * releases are tracked on the window so gestures survive leaving the map.
+ * indicator, invalid drops snap back; far from every topic it detaches into a floating topic, or a floating topic
+ * moves), a drag on empty space pans, with Shift it draws a selection rectangle that extends the selection; a press on
+ * a relationship or a boundary selects it (also on read-only maps) and a drag from there pans; the control handles of
+ * the selected relationship reshape it; with the relationship tool on, a click on a topic connects it; a right click
+ * selects the topic for the context menu; a double click edits a topic, a relationship label or a boundary title, and
+ * on empty space adds a floating topic. Moves and releases are tracked on the window so gestures survive leaving the
+ * map.
  */
 export function useMapPointer(
   stageRef: RefObject<Konva.Stage | null>,
@@ -62,7 +104,7 @@ export function useMapPointer(
 ) {
   const [gesture, setGesture] = useState<MapGesture>(IDLE);
 
-  const screenPoint = (event: PointerEvent): Point | null => {
+  const screenPoint = (event: MouseEvent): Point | null => {
     const container = stageRef.current?.container();
     if (!container) return null;
     const bounds = container.getBoundingClientRect();
@@ -98,8 +140,10 @@ export function useMapPointer(
     const store = useMindMapStore.getState();
     const topicId = topicIdOf(event.target);
     if (evt.button === 2) {
-      // The context menu opens next and acts on the clicked topic.
-      if (topicId && !store.selection.includes(topicId)) store.select([topicId], topicId);
+      // The context menu opens next and acts on the clicked topic (or relationship, boundary).
+      const picked = topicId ? null : structureOf(event.target);
+      if (picked) store.selectStructure(picked);
+      else if (topicId && !store.selection.includes(topicId)) store.select([topicId], topicId);
       return;
     }
     // Pressing the map ends title editing (the textarea commits on blur) and takes the keyboard focus.
@@ -110,6 +154,46 @@ export function useMapPointer(
       const point = screenPoint(event);
       return point !== null && Math.hypot(point.x - start.x, point.y - start.y) >= DRAG_THRESHOLD;
     };
+
+    // The relationship tool: a click on a topic connects it, anywhere else ends the tool.
+    const relationshipFrom = useStructureToolStore.getState().relationshipFrom;
+    if (relationshipFrom !== null && evt.button === 0) {
+      const boxes = mapRef.current?.layout.boxes;
+      const from = boxes?.get(relationshipFrom);
+      const to = topicId ? boxes?.get(topicId) : undefined;
+      if (topicId && from && to) {
+        addRelationshipTo(topicId, defaultControls(from, to));
+        return;
+      }
+      cancelRelationship();
+    }
+
+    const handle = evt.button === 0 && canEditMap() ? handleOf(event.target) : null;
+    if (handle) {
+      track(
+        (move) => {
+          const point = screenPoint(move);
+          if (point) setGesture({ ...IDLE, handle: { ...handle, point: worldPoint(point) } });
+        },
+        (up) => {
+          setGesture(IDLE);
+          const point = screenPoint(up);
+          const curve = mapRef.current?.layout.relationships.find((r) => r.id === handle.id);
+          const relationship = useMindMapStore.getState().relationships[handle.id];
+          if (!point || !curve || !relationship || !moved(up)) return;
+          setRelationshipControls(
+            handle.id,
+            controlsWithHandle(
+              curve.points,
+              relationship.controls,
+              handle.index,
+              worldPoint(point),
+            ),
+          );
+        },
+      );
+      return;
+    }
 
     if (topicId && evt.button === 0) {
       if (evt.shiftKey) {
@@ -127,6 +211,7 @@ export function useMapPointer(
       const grab = worldPoint(start);
       let dragging = false;
       let drop: DropTarget | null = null;
+      let free: FreeDrop | null = null;
       track(
         (move) => {
           if (!draggable || (!dragging && !moved(move))) return;
@@ -144,19 +229,25 @@ export function useMapPointer(
             point: world,
             maxDistance: DROP_DISTANCE / zoom,
           });
-          setGesture({
-            ...IDLE,
-            drag: {
-              id: topicId,
-              origin: { x: box.x + world.x - grab.x, y: box.y + world.y - grab.y },
-              drop,
-            },
-          });
+          const origin = { x: box.x + world.x - grab.x, y: box.y + world.y - grab.y };
+          free = drop
+            ? null
+            : findFreeDrop({
+                tree: latest.tree,
+                layout: latest.layout,
+                dragged: topicId,
+                point: world,
+                centre: { x: origin.x + box.width / 2, y: origin.y + box.height / 2 },
+                minDistance: DETACH_DISTANCE / zoom,
+              });
+          setGesture({ ...IDLE, drag: { id: topicId, origin, drop, free } });
         },
         () => {
           setGesture(IDLE);
           // An invalid drop (no target, or one moveTo refuses) leaves the topic where it was.
           if (dragging && drop) moveTopicTo(topicId, drop.target);
+          else if (dragging && free?.kind === 'detach') detachTopic(topicId, free.position);
+          else if (dragging && free?.kind === 'move') moveFloatingTopic(topicId, free.position);
           // A plain click on one topic of a multi-selection selects just that topic.
           if (!dragging) useMindMapStore.getState().select([topicId], topicId);
         },
@@ -164,11 +255,9 @@ export function useMapPointer(
       return;
     }
 
+    // A press on a relationship or a boundary selects it; dragging from there pans like empty space.
     const picked = topicId ? null : structureOf(event.target);
-    if (picked && evt.button === 0 && !evt.shiftKey) {
-      store.selectStructure(picked);
-      return;
-    }
+    if (picked && evt.button === 0 && !evt.shiftKey) store.selectStructure(picked);
 
     if (!topicId && evt.button === 0 && evt.shiftKey) {
       const from = worldPoint(start);
@@ -214,14 +303,33 @@ export function useMapPointer(
       },
       () => {
         setGesture(IDLE);
-        if (!panned && !topicId && evt.button === 0) useMindMapStore.getState().select([], null);
+        if (!panned && !topicId && !picked && evt.button === 0)
+          useMindMapStore.getState().select([], null);
       },
     );
   };
 
   const onDblClick = (event: KonvaEventObject<MouseEvent>) => {
     const topicId = topicIdOf(event.target);
-    if (topicId) startEditingTopic(topicId);
+    if (topicId) {
+      startEditingTopic(topicId);
+      return;
+    }
+    const picked = structureOf(event.target);
+    if (picked) {
+      startEditingStructure(picked);
+      return;
+    }
+    // Empty space: a floating topic centred at the pointer (relative to the root's centre).
+    const screen = screenPoint(event.evt);
+    const map = mapRef.current;
+    const root = map?.layout.boxes.get(map.tree.rootId);
+    if (!screen || !root || !canEditMap()) return;
+    const world = worldPoint(screen);
+    addFloatingTopic({
+      x: world.x - (root.x + root.width / 2),
+      y: world.y - (root.y + root.height / 2),
+    });
   };
 
   return { gesture, onPointerDown, onDblClick };

@@ -8,11 +8,14 @@ import {
 } from '@board/ui/components/context-menu';
 import { childrenOf } from '@board/mindmap-engine';
 import {
+  Braces,
   ChevronsDownUp,
   ChevronsUpDown,
   CornerDownRight,
   ListPlus,
   Network,
+  Spline,
+  SquareDashed,
   Trash2,
   Unlink,
 } from 'lucide-react';
@@ -28,14 +31,20 @@ import {
   structureTree,
   toggleTopicCollapsed,
 } from '../model/mindmap-commands';
-import { isFolded, useMindMapStore } from '../stores/mindmap-store';
+import {
+  addBoundaryToSelection,
+  addSummaryToSelection,
+  deleteSelectedStructure,
+  startRelationship,
+} from '../model/structure-commands';
+import { isFolded, type StructureSelection, useMindMapStore } from '../stores/mindmap-store';
 
 /** Shortcut hint in the platform's notation (⌘ on Apple devices, Ctrl elsewhere). */
 const mod = (key: string) => (isMacPlatform() ? `⌘${key}` : `Ctrl+${key}`);
 
 /**
- * Right-click menu of the map (spec "Context menu on topics"). A right click on a topic selects it first (see
- * `useMapPointer`), so the actions apply to the clicked topic. Read-only maps only offer folding.
+ * Right-click menu of the map (spec "Context menu on topics"). A right click on a topic, relationship or boundary
+ * selects it first (see `useMapPointer`), so the actions apply to it. Read-only maps only offer folding.
  */
 export function TopicContextMenu({ children }: { children: ReactNode }) {
   return (
@@ -48,12 +57,26 @@ export function TopicContextMenu({ children }: { children: ReactNode }) {
   );
 }
 
+/** The menu of a selected relationship or boundary. */
+function StructureMenuItems({ picked, canEdit }: { picked: StructureSelection; canEdit: boolean }) {
+  if (!canEdit) return <ContextMenuItem disabled>No actions for this item</ContextMenuItem>;
+  return (
+    <ContextMenuItem destructive onSelect={() => deleteSelectedStructure()}>
+      <Trash2 aria-hidden />
+      {picked.kind === 'relationships' ? 'Delete relationship' : 'Delete boundary'}
+      <ContextMenuShortcut>⌫</ContextMenuShortcut>
+    </ContextMenuItem>
+  );
+}
+
 function MenuItems() {
+  const picked = useMindMapStore((s) => s.structureSelection);
   const primary = useMindMapStore((s) => s.primary);
   const selection = useMindMapStore((s) => s.selection);
   const canEdit = useMindMapStore((s) => s.session?.canEdit ?? false);
   const collapsed = useMindMapStore((s) => (primary ? isFolded(s, primary) : false));
   const tree = structureTree();
+  if (picked) return <StructureMenuItems picked={picked} canEdit={canEdit} />;
   if (!primary || !tree?.nodes.has(primary)) {
     return <ContextMenuItem disabled>Select a topic first</ContextMenuItem>;
   }
@@ -80,6 +103,28 @@ function MenuItems() {
                 <Network aria-hidden />
                 Add parent topic
                 <ContextMenuShortcut>{mod('↵')}</ContextMenuShortcut>
+              </ContextMenuItem>
+            </>
+          ) : null}
+          <ContextMenuSeparator />
+          <ContextMenuItem onSelect={() => startRelationship()}>
+            <Spline aria-hidden />
+            Add relationship
+            <ContextMenuShortcut>{mod('R')}</ContextMenuShortcut>
+          </ContextMenuItem>
+          {!isRoot ? (
+            <>
+              <ContextMenuItem onSelect={() => addBoundaryToSelection()}>
+                <SquareDashed aria-hidden />
+                Add boundary
+                <ContextMenuShortcut>
+                  {isMacPlatform() ? '⇧⌘B' : 'Ctrl+Shift+B'}
+                </ContextMenuShortcut>
+              </ContextMenuItem>
+              <ContextMenuItem onSelect={() => addSummaryToSelection()}>
+                <Braces aria-hidden />
+                Add summary
+                <ContextMenuShortcut>{mod(']')}</ContextMenuShortcut>
               </ContextMenuItem>
             </>
           ) : null}

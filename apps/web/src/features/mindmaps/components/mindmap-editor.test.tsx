@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { MindMapTopic } from '@board/contracts';
+import type { MindMapSnapshot, MindMapTopic } from '@board/contracts';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,12 +7,15 @@ import { useSyncStore } from '~/lib/sync/sync-store';
 
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
+import { useStructureToolStore } from '../stores/structure-tool-store';
 import { SIDE_PANEL_STORAGE_KEY, useSidePanelStore } from '../stores/side-panel-store';
 import {
   BOARD,
+  boundary,
   fakeCanvasContext,
   mindMapBoard as board,
   profile as user,
+  relationship,
   snapshot,
   topic,
   USER,
@@ -34,13 +37,15 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }));
 
-function renderEditor(options: { canEdit?: boolean } = {}) {
+function renderEditor(options: { canEdit?: boolean; snapshot?: MindMapSnapshot } = {}) {
   const permissions = { ...board.permissions, canEdit: options.canEdit ?? true };
   return render(
     <MindMapEditor
       board={{ ...board, permissions }}
       user={user}
-      snapshot={snapshot([topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha' })])}
+      snapshot={
+        options.snapshot ?? snapshot([topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha' })])
+      }
       viewState={{ collapsed: [] }}
     />,
   );
@@ -492,5 +497,97 @@ describe('MindMapEditor', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(screen.getByRole('alert').textContent).toBe('Links can be at most 2048 characters.');
     expect(useMindMapStore.getState().topics.a?.hyperlink).toBeNull();
+  });
+
+  describe('structure', () => {
+    const structured = () =>
+      snapshot(
+        [
+          topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha' }),
+          topic('a1', 'a', 'a0', { title: 'A1' }),
+          topic('a2', 'a', 'a1', { title: 'A2' }),
+        ],
+        {
+          relationships: [relationship('r', 'a1', 'a2')],
+          boundaries: [boundary('g', 'a', ['a1'])],
+        },
+      );
+    const state = () => useMindMapStore.getState();
+    afterEach(() => useStructureToolStore.setState({ relationshipFrom: null, editing: null }));
+
+    it('Mod + R starts the relationship tool (not a reload); Escape cancels it', () => {
+      renderEditor({ snapshot: structured() });
+      act(() => state().select(['a1'], 'a1'));
+      let notPrevented = true;
+      act(() => {
+        notPrevented = fireEvent.keyDown(window, { key: 'r', code: 'KeyR', ctrlKey: true });
+      });
+      expect(notPrevented).toBe(false);
+      expect(useStructureToolStore.getState().relationshipFrom).toBe('a1');
+      expect(
+        screen.getByRole('button', { name: 'Relationship' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+      expect(screen.getByText('Click a topic to connect it. Esc cancels.')).toBeTruthy();
+      press('Escape');
+      expect(useStructureToolStore.getState().relationshipFrom).toBeNull();
+    });
+
+    it('Mod + Shift + B adds a boundary and Mod + ] a summary whose topic is edited', () => {
+      renderEditor({ snapshot: structured() });
+      act(() => state().select(['a1', 'a2'], 'a2'));
+      press('B', { code: 'KeyB', ctrlKey: true, shiftKey: true });
+      expect(Object.values(state().boundaries).map((b) => b.memberIds)).toContainEqual([
+        'a1',
+        'a2',
+      ]);
+      act(() => state().select(['a1', 'a2'], 'a2'));
+      press(']', { code: 'BracketRight', ctrlKey: true });
+      const summary = Object.values(state().summaries)[0]!;
+      expect(summary.memberIds).toEqual(['a1', 'a2']);
+      expect(state().editing?.id).toBe(summary.topicId);
+      expect(screen.getByRole('textbox', { name: 'Topic title' })).toBeTruthy();
+    });
+
+    it('the bottom tools add a boundary and a summary for the selection', () => {
+      renderEditor({ snapshot: structured() });
+      act(() => state().select(['a2'], 'a2'));
+      fireEvent.click(screen.getByRole('button', { name: 'Boundary' }));
+      expect(Object.values(state().boundaries).map((b) => b.memberIds)).toContainEqual(['a2']);
+      act(() => state().select(['a2'], 'a2'));
+      fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
+      expect(Object.values(state().summaries)).toHaveLength(1);
+      fireEvent.click(screen.getByRole('button', { name: 'Relationship' }));
+    });
+
+    it('Delete removes the selected relationship or boundary, and undo brings it back', () => {
+      renderEditor({ snapshot: structured() });
+      act(() => state().selectStructure({ kind: 'relationships', id: 'r' }));
+      press('Delete');
+      expect(state().relationships.r).toBeUndefined();
+      expect(state().topics.a1).toBeDefined();
+      act(() => state().selectStructure({ kind: 'boundaries', id: 'g' }));
+      press('Backspace');
+      expect(state().boundaries.g).toBeUndefined();
+      press('z', { ctrlKey: true });
+      expect(state().boundaries.g).toBeDefined();
+      press('z', { ctrlKey: true });
+      expect(state().relationships.r).toBeDefined();
+    });
+
+    it('a read-only map offers no structure tools and its keys change nothing', () => {
+      renderEditor({ snapshot: structured(), canEdit: false });
+      for (const name of ['Relationship', 'Boundary', 'Summary'])
+        expect(screen.getByRole<HTMLButtonElement>('button', { name }).disabled).toBe(true);
+      act(() => state().select(['a1', 'a2'], 'a2'));
+      press('r', { code: 'KeyR', ctrlKey: true });
+      press('B', { code: 'KeyB', ctrlKey: true, shiftKey: true });
+      press(']', { code: 'BracketRight', ctrlKey: true });
+      expect(useStructureToolStore.getState().relationshipFrom).toBeNull();
+      expect(Object.keys(state().boundaries)).toEqual(['g']);
+      expect(state().summaries).toEqual({});
+      act(() => state().selectStructure({ kind: 'relationships', id: 'r' }));
+      press('Delete');
+      expect(state().relationships.r).toBeDefined();
+    });
   });
 });

@@ -9,7 +9,7 @@ import type { BranchConnector } from '@board/mindmap-engine';
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Layer, Line, Rect as KonvaRect, Stage } from 'react-konva';
+import { Layer, Line, Stage } from 'react-konva';
 
 import { resolveWheel } from '~/features/canvas/utils/wheel';
 
@@ -22,14 +22,18 @@ import {
   toggleTopicCollapsed,
 } from '../model/mindmap-commands';
 import { topicPadding } from '../model/measure-topic';
-import { cornerRadiusOf, MAP_COLORS } from '../model/topic-theme';
+import { MAP_COLORS } from '../model/topic-theme';
 import type { MapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
 import { useSidePanelStore } from '../stores/side-panel-store';
+import { useStructureToolStore } from '../stores/structure-tool-store';
 import { BoundaryLayer } from './boundary-layer';
+import { DragPreview } from './drag-preview';
 import { backgroundPatternStyle } from './map-background';
+import { RelationshipHandles } from './relationship-handles';
 import { RelationshipLayer } from './relationship-layer';
+import { StructureEditorOverlay } from './structure-editor-overlay';
 import { SummaryLayer } from './summary-layer';
 import { TopicContextMenu } from './topic-context-menu';
 import { TopicEditorOverlay } from './topic-editor-overlay';
@@ -87,6 +91,7 @@ export function MapView({ map }: { map: MapLayout }) {
 
   const focusMap = useCallback(() => containerRef.current?.focus({ preventScroll: true }), []);
   const { gesture, onPointerDown, onDblClick } = useMapPointer(stageRef, mapRef, focusMap);
+  const connecting = useStructureToolStore((s) => s.relationshipFrom !== null);
 
   useEffect(() => {
     const element = containerRef.current;
@@ -157,7 +162,7 @@ export function MapView({ map }: { map: MapLayout }) {
           aria-label="Mind map"
           className="absolute inset-0 touch-none outline-none select-none"
           style={{
-            cursor: gesture.panning ? 'grabbing' : 'default',
+            cursor: gesture.panning ? 'grabbing' : connecting ? 'crosshair' : 'default',
             backgroundColor: map.theme.background,
             ...backgroundPatternStyle(
               map.appearance.backgroundPattern,
@@ -182,6 +187,7 @@ export function MapView({ map }: { map: MapLayout }) {
               <MapLayers
                 map={map}
                 view={expandRect(visibleWorldRect(viewport, screen), CULL_MARGIN / viewport.zoom)}
+                zoom={viewport.zoom}
                 gesture={gesture}
               />
             </Stage>
@@ -190,19 +196,27 @@ export function MapView({ map }: { map: MapLayout }) {
       </TopicContextMenu>
       {/* Outside the menu trigger: right clicks in the field get the browser's text menu. */}
       <TitleEditor map={map} onDone={focusMap} />
+      <StructureEditorOverlay map={map} onDone={focusMap} />
     </>
   );
 }
 
-function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture: MapGesture }) {
+function MapLayers({
+  map,
+  view,
+  zoom,
+  gesture,
+}: {
+  map: MapLayout;
+  view: Rect;
+  zoom: number;
+  gesture: MapGesture;
+}) {
   const selection = useMindMapStore((s) => s.selection);
   const topics = useMindMapStore((s) => s.topics);
   const canEdit = useMindMapStore((s) => s.session?.canEdit ?? false);
   const selected = new Set(selection);
   const drag = gesture.drag;
-  const dragBox = drag ? map.layout.boxes.get(drag.id) : undefined;
-  const dragStyle = drag ? map.styles.get(drag.id) : undefined;
-  const indicator = drag?.drop?.indicator;
 
   return (
     <>
@@ -218,7 +232,7 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
         <SummaryLayer map={map} view={view} />
       </Layer>
       <Layer>
-        <RelationshipLayer map={map} view={view} />
+        <RelationshipLayer map={map} view={view} preview={gesture.handle} />
         {[...map.layout.boxes].map(([id, box]) => {
           const topic = topics[id];
           const style = map.styles.get(id);
@@ -248,50 +262,10 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
             />
           );
         })}
+        <RelationshipHandles map={map} zoom={zoom} preview={gesture.handle} />
       </Layer>
       <Layer listening={false}>
-        {indicator?.kind === 'child' ? (
-          <KonvaRect
-            x={indicator.rect.x - 5}
-            y={indicator.rect.y - 5}
-            width={indicator.rect.width + 10}
-            height={indicator.rect.height + 10}
-            stroke={MAP_COLORS.dropTarget}
-            strokeWidth={2}
-            dash={[6, 4]}
-            cornerRadius={10}
-          />
-        ) : null}
-        {indicator?.kind === 'line' ? (
-          <Line
-            points={[...indicator.points]}
-            stroke={MAP_COLORS.dropTarget}
-            strokeWidth={3}
-            lineCap="round"
-          />
-        ) : null}
-        {drag && dragBox ? (
-          <KonvaRect
-            x={drag.origin.x}
-            y={drag.origin.y}
-            width={dragBox.width}
-            height={dragBox.height}
-            fill={dragStyle?.fill ?? '#ffffff'}
-            stroke={MAP_COLORS.selection}
-            strokeWidth={1.5}
-            cornerRadius={dragStyle ? cornerRadiusOf(dragStyle, dragBox.height) : 0}
-            opacity={0.7}
-          />
-        ) : null}
-        {gesture.selectionBox ? (
-          <KonvaRect
-            {...gesture.selectionBox}
-            fill="rgba(37, 99, 235, 0.08)"
-            stroke={MAP_COLORS.selection}
-            strokeWidth={1}
-            dash={[4, 3]}
-          />
-        ) : null}
+        <DragPreview map={map} gesture={gesture} zoom={zoom} />
       </Layer>
     </>
   );

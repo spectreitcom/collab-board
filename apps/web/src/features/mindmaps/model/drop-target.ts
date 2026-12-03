@@ -1,6 +1,8 @@
 import {
   childrenOf,
   isAncestor,
+  isFloatingRoot,
+  isSummaryTopic,
   type MindMapLayoutKind,
   type MindMapLayoutResult,
   type MindMapTree,
@@ -38,6 +40,28 @@ export interface DropQuery {
   readonly maxDistance: number;
 }
 
+/** Farther than this (screen px) from every box, a dropped topic detaches into a floating topic (spec MM3). */
+export const DETACH_DISTANCE = 80;
+
+/** A drop on empty space: an attached topic detaches, a floating topic moves (centred at `position`). */
+export interface FreeDrop {
+  readonly kind: 'detach' | 'move';
+  /** The dropped box's centre, relative to the root's centre (`floatingPosition`). */
+  readonly position: Point;
+}
+
+export interface FreeDropQuery {
+  readonly tree: MindMapTree;
+  readonly layout: MindMapLayoutResult;
+  readonly dragged: string;
+  /** Pointer in world coordinates. */
+  readonly point: Point;
+  /** Centre of the dragged box where it would land (world). */
+  readonly centre: Point;
+  /** Within this of any box (world units), the dragged subtree's own boxes included, it is not a free drop. */
+  readonly minDistance: number;
+}
+
 /** Share of a box (along the sibling axis) at each end that means "before" / "after" instead of "child". */
 const EDGE = 0.25;
 
@@ -57,8 +81,12 @@ export function findDropTarget(query: DropQuery): DropTarget | null {
   const { tree, layout, kind, dragged, point } = query;
   let nearest: { id: string; box: TopicBox; distance: number } | null = null;
   for (const [id, box] of layout.boxes) {
-    if (id === dragged || isAncestor(tree, dragged, id)) continue;
     const distance = distanceTo(box, point);
+    if (id === dragged || isAncestor(tree, dragged, id)) {
+      // Over the dragged subtree (its own place, or a descendant): no target, the topic snaps back.
+      if (distance === 0) return null;
+      continue;
+    }
     if (distance <= query.maxDistance && (!nearest || distance < nearest.distance)) {
       nearest = { id, box, distance };
     }
@@ -69,8 +97,15 @@ export function findDropTarget(query: DropQuery): DropTarget | null {
   const parentId = parentOf(tree, id);
   const stackedHorizontally = box.side === 'DOWN';
   const t = stackedHorizontally ? (point.x - box.x) / box.width : (point.y - box.y) / box.height;
+  // Floating and summary topics are not ordered among siblings: they only take children.
   const position =
-    parentId === null ? 'child' : t < EDGE ? 'before' : t > 1 - EDGE ? 'after' : 'child';
+    parentId === null || isSummaryTopic(tree, id)
+      ? 'child'
+      : t < EDGE
+        ? 'before'
+        : t > 1 - EDGE
+          ? 'after'
+          : 'child';
 
   if (position === 'child') {
     const index = childrenOf(tree, id).filter((child) => child !== dragged).length;
@@ -95,6 +130,23 @@ export function findDropTarget(query: DropQuery): DropTarget | null {
   return {
     target: { parentId: parentId!, index, ...(side && { side }) },
     indicator: { kind: 'line', points: edgeLine(box, position, stackedHorizontally) },
+  };
+}
+
+/**
+ * A drop on empty space (spec MM3): more than `minDistance` from every box, an attached topic detaches into a floating
+ * topic and a floating topic moves. `null` near any box, for the root and for summary topics.
+ */
+export function findFreeDrop(query: FreeDropQuery): FreeDrop | null {
+  const { tree, layout, dragged, point, centre } = query;
+  const root = layout.boxes.get(tree.rootId);
+  if (!root || dragged === tree.rootId || isSummaryTopic(tree, dragged)) return null;
+  for (const box of layout.boxes.values()) {
+    if (distanceTo(box, point) <= query.minDistance) return null;
+  }
+  return {
+    kind: isFloatingRoot(tree, dragged) ? 'move' : 'detach',
+    position: { x: centre.x - (root.x + root.width / 2), y: centre.y - (root.y + root.height / 2) },
   };
 }
 

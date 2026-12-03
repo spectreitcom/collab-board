@@ -2,11 +2,12 @@ import {
   layoutMindMap,
   type MindMapLayoutKind,
   type MindMapLayoutResult,
+  type MindMapTree,
 } from '@board/mindmap-engine';
 import { describe, expect, it } from 'vitest';
 
-import { BOARD, topic, treeOf } from '../test-fixtures';
-import { findDropTarget } from './drop-target';
+import { BOARD, summary, topic, treeOf } from '../test-fixtures';
+import { DETACH_DISTANCE, findDropTarget, findFreeDrop } from './drop-target';
 
 // root ─┬ a ── a1
 //       └ b
@@ -70,5 +71,90 @@ describe('findDropTarget', () => {
 
   it('returns null when no topic is near', () => {
     expect(drop(layout, 'LOGIC_RIGHT', 'b', { x: 5_000, y: 5_000 }, 40)).toBeNull();
+  });
+
+  it('has no target while the pointer is over the dragged subtree (a drop onto its own descendant snaps back)', () => {
+    expect(drop(layout, 'LOGIC_RIGHT', 'a', centre('a1'), 400)).toBeNull();
+    expect(drop(layout, 'LOGIC_RIGHT', 'a', centre('a'), 400)).toBeNull();
+  });
+
+  it('drops onto a summary topic only as its child', () => {
+    const summaryTopics = {
+      ...topics,
+      s: topic('s', 'a', 'a0', { summaryId: 'sum' }),
+    };
+    const structured = treeOf(summaryTopics, {
+      summaries: { sum: summary('sum', 'a', ['a1'], 's') },
+    });
+    const result = layoutMindMap(structured, 'LOGIC_RIGHT');
+    const s = result.boxes.get('s')!;
+    const target = findDropTarget({
+      tree: structured,
+      layout: result,
+      kind: 'LOGIC_RIGHT',
+      dragged: 'b',
+      point: { x: s.x + s.width / 2, y: s.y + 1 },
+      maxDistance: 40,
+    });
+    expect(target?.target).toEqual({ parentId: 's', index: 0 });
+  });
+});
+
+describe('findFreeDrop', () => {
+  const rootCentre = centre(BOARD);
+  const free = (
+    dragged: string,
+    point: { x: number; y: number },
+    on: { tree: MindMapTree; layout: MindMapLayoutResult } = { tree, layout },
+  ) =>
+    findFreeDrop({
+      ...on,
+      dragged,
+      point,
+      centre: { x: point.x + 10, y: point.y + 5 },
+      minDistance: DETACH_DISTANCE,
+    });
+
+  it('detaches an attached topic dropped more than 80 px from every box, centred where it was dropped', () => {
+    const far = { x: layout.bounds.x + layout.bounds.width + 81, y: rootCentre.y };
+    expect(free('b', far)).toEqual({
+      kind: 'detach',
+      position: { x: far.x + 10 - rootCentre.x, y: far.y + 5 - rootCentre.y },
+    });
+  });
+
+  it('does nothing within 80 px of any box, its own subtree included', () => {
+    const right = layout.bounds.x + layout.bounds.width;
+    expect(free('b', { x: right + 79, y: rootCentre.y })).toBeNull();
+    expect(free('a', centre('a1'))).toBeNull();
+  });
+
+  it('never detaches the central topic or a summary topic', () => {
+    const far = { x: 10_000, y: 10_000 };
+    expect(free(BOARD, far)).toBeNull();
+    const structured = treeOf(
+      { ...topics, s: topic('s', 'a', 'a0', { summaryId: 'sum' }) },
+      { summaries: { sum: summary('sum', 'a', ['a1'], 's') } },
+    );
+    expect(
+      free('s', far, { tree: structured, layout: layoutMindMap(structured, 'LOGIC_RIGHT') }),
+    ).toBeNull();
+  });
+
+  it('moves a floating topic dropped on empty space', () => {
+    const withFloating = treeOf({
+      ...topics,
+      f: topic('f', null, 'a0', { floatingPosition: { x: 0, y: 400 } }),
+    });
+    const result = layoutMindMap(withFloating, 'LOGIC_RIGHT');
+    const root = result.boxes.get(BOARD)!;
+    const far = { x: 10_000, y: 10_000 };
+    expect(free('f', far, { tree: withFloating, layout: result })).toEqual({
+      kind: 'move',
+      position: {
+        x: far.x + 10 - (root.x + root.width / 2),
+        y: far.y + 5 - (root.y + root.height / 2),
+      },
+    });
   });
 });
