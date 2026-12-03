@@ -13,7 +13,7 @@ import { type DropTarget, findDropTarget } from '../model/drop-target';
 import { canEditMap, moveTopicTo, startEditingTopic } from '../model/mindmap-commands';
 import type { MapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
-import { useMindMapStore } from '../stores/mindmap-store';
+import { type StructureSelection, useMindMapStore } from '../stores/mindmap-store';
 
 /** Movement (screen px) before a press on a topic becomes a drag, or a press on empty space a pan. */
 const DRAG_THRESHOLD = 4;
@@ -40,10 +40,19 @@ function topicIdOf(target: Konva.Node): string | null {
   return target.findAncestor('.topic', true)?.id() ?? null;
 }
 
+/** The relationship or boundary under the pointer (their layers name their groups). */
+function structureOf(target: Konva.Node): StructureSelection | null {
+  const relationship = target.findAncestor('.relationship', true);
+  if (relationship) return { kind: 'relationships', id: relationship.id() };
+  const boundary = target.findAncestor('.boundary', true);
+  return boundary ? { kind: 'boundaries', id: boundary.id() } : null;
+}
+
 /**
  * Pointer gestures on the map (spec "Mouse"): click selects, Shift + click toggles, a drag on a topic moves it (drop
  * indicator, invalid drops snap back), a drag on empty space pans, with Shift it draws a selection rectangle that
- * extends the selection; a right click selects the topic for the context menu; a double click edits. Moves and
+ * extends the selection; a click on a relationship or a boundary selects it (also on read-only maps); a right click
+ * selects the topic for the context menu; a double click edits. Moves and
  * releases are tracked on the window so gestures survive leaving the map.
  */
 export function useMapPointer(
@@ -152,6 +161,12 @@ export function useMapPointer(
           if (!dragging) useMindMapStore.getState().select([topicId], topicId);
         },
       );
+      return;
+    }
+
+    const picked = topicId ? null : structureOf(event.target);
+    if (picked && evt.button === 0 && !evt.shiftKey) {
+      store.selectStructure(picked);
       return;
     }
 

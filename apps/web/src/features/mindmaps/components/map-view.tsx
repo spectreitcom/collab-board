@@ -27,7 +27,10 @@ import type { MapLayout } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
 import { useSidePanelStore } from '../stores/side-panel-store';
+import { BoundaryLayer } from './boundary-layer';
 import { backgroundPatternStyle } from './map-background';
+import { RelationshipLayer } from './relationship-layer';
+import { SummaryLayer } from './summary-layer';
 import { TopicContextMenu } from './topic-context-menu';
 import { TopicEditorOverlay } from './topic-editor-overlay';
 import { TopicNode } from './topic-node';
@@ -67,8 +70,8 @@ export function BranchLine({ map, connector }: { map: MapLayout; connector: Bran
 }
 
 /**
- * The map on a Konva stage (spec "Editor (web)"): branches and topic boxes of the visible tree (boxes outside the
- * viewport are culled), the drag and selection previews and the title editor. Wheel pans, Mod + wheel zooms around
+ * The map on a Konva stage (spec "Editor (web)"): boundaries, branches, summary brackets, relationships and topic boxes
+ * of the visible tree and the floating topics (everything outside the viewport is culled), the drag and selection previews and the title editor. Wheel pans, Mod + wheel zooms around
  * the pointer; the map is fitted and centred on load, and the selected topic is kept on screen.
  */
 export function MapView({ map }: { map: MapLayout }) {
@@ -203,14 +206,19 @@ function MapLayers({ map, view, gesture }: { map: MapLayout; view: Rect; gesture
 
   return (
     <>
+      <Layer>
+        <BoundaryLayer map={map} view={view} />
+      </Layer>
       <Layer listening={false}>
         {map.layout.connectors
           .filter((connector) => rectsIntersect(branchLineBounds(map, connector), view))
           .map((connector) => (
             <BranchLine key={connector.to} map={map} connector={connector} />
           ))}
+        <SummaryLayer map={map} view={view} />
       </Layer>
       <Layer>
+        <RelationshipLayer map={map} view={view} />
         {[...map.layout.boxes].map(([id, box]) => {
           const topic = topics[id];
           const style = map.styles.get(id);

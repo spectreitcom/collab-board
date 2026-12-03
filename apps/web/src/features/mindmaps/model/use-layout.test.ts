@@ -1,7 +1,9 @@
 import type { MindMapTopic } from '@board/contracts';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { BOARD, topic, uuid } from '../test-fixtures';
+import { THEMES } from '@board/mindmap-engine';
+
+import { BOARD, boundary, relationship, summary, topic, uuid } from '../test-fixtures';
 import { computeMapLayout, DEFAULT_APPEARANCE } from './use-layout';
 
 /** jsdom has no canvas: a fake 2D context where every character is 8 px wide. */
@@ -126,6 +128,86 @@ describe('computeMapLayout appearance', () => {
     })!;
     expect(map.fontStack).toContain('monospace');
     expect(map.contents.get('m1')?.font.family).toBe(map.fontStack);
+  });
+});
+
+/** `smallMap` plus a summary over m2's children, a floating topic with a child, a boundary and relationships. */
+function structuredMap() {
+  const topics = {
+    ...smallMap(),
+    s: topic('s', 'm2', 'a5', { title: 'Summary', summaryId: 'sum' }),
+    sc: topic('sc', 's', 'a0', { title: 'Summary child' }),
+    f: topic('f', null, 'a0', { title: 'Floating', floatingPosition: { x: 400, y: -300 } }),
+    fc: topic('fc', 'f', 'a0', { title: 'Floating child' }),
+  };
+  const structure = {
+    relationships: { r: relationship('r', 'g1', 'f'), r2: relationship('r2', 'c1', 'c3') },
+    boundaries: { g: boundary('g', 'm2', ['c2', 'c3'], { title: 'Group' }) },
+    summaries: { sum: summary('sum', 'm2', ['c2', 'c3'], 's') },
+  };
+  return { topics, structure };
+}
+
+describe('computeMapLayout structure', () => {
+  const layoutOf = (collapsed: ReadonlySet<string> = new Set()) => {
+    const { topics, structure } = structuredMap();
+    return computeMapLayout(
+      topics,
+      BOARD,
+      collapsed,
+      DEFAULT_APPEARANCE,
+      () => undefined,
+      structure,
+    )!;
+  };
+
+  it('lays out floating topics and their subtrees at their positions, in the floating theme style', () => {
+    const map = layoutOf();
+    const box = map.layout.boxes.get('f')!;
+    const root = map.layout.boxes.get(BOARD)!;
+    expect(box.x + box.width / 2 - (root.x + root.width / 2)).toBeCloseTo(400);
+    expect(box.y + box.height / 2 - (root.y + root.height / 2)).toBeCloseTo(-300);
+    expect(map.layout.boxes.has('fc')).toBe(true);
+    expect(map.layout.connectors.some((c) => c.from === 'f' && c.to === 'fc')).toBe(true);
+    expect(map.styles.get('f')?.fill).toBe(THEMES.default.levels.floating.fill);
+    expect(map.styles.get('fc')?.fill).toBe(THEMES.default.levels.sub.fill);
+    expect(map.tree.floating).toEqual(['f']);
+  });
+
+  it('lays out summary topics beside their bracket, without a branch line', () => {
+    const map = layoutOf();
+    expect(map.layout.boxes.has('s')).toBe(true);
+    expect(map.layout.boxes.has('sc')).toBe(true);
+    expect(map.layout.connectors.some((c) => c.to === 's')).toBe(false);
+    expect(map.layout.summaries.map((s) => s.id)).toEqual(['sum']);
+    expect(map.tree.children.get('m2')).toEqual(['c2', 'c3']);
+  });
+
+  it('returns boundary outlines and relationship curves', () => {
+    const map = layoutOf();
+    expect(map.layout.boundaries.map((b) => b.id)).toEqual(['g']);
+    expect(map.layout.relationships.map((r) => [r.id, r.dashed])).toEqual([
+      ['r', false],
+      ['r2', false],
+    ]);
+  });
+
+  it('counts the summary topics of a folded topic among its hidden descendants', () => {
+    const map = layoutOf(new Set(['m2']));
+    // c2, c3, g2 and the summary topic s with its child sc.
+    expect(map.hidden.get('m2')).toBe(5);
+    expect(map.layout.boxes.has('s')).toBe(false);
+  });
+
+  it('draws a relationship to a folded endpoint from its nearest visible ancestor, dashed', () => {
+    const map = layoutOf(new Set(['m1']));
+    const curve = map.layout.relationships.find((r) => r.id === 'r')!;
+    expect(curve.dashed).toBe(true);
+    const m1 = map.layout.boxes.get('m1')!;
+    const [x, y] = curve.points;
+    expect(x! >= m1.x - 1e-9 && x! <= m1.x + m1.width + 1e-9).toBe(true);
+    expect(y! >= m1.y - 1e-9 && y! <= m1.y + m1.height + 1e-9).toBe(true);
+    expect(map.visible.relationships.find((r) => r.id === 'r')?.from).toBe('m1');
   });
 });
 

@@ -1,0 +1,73 @@
+import { type Rect, rectsIntersect } from '@board/canvas-engine';
+import { memo } from 'react';
+import { Arrow, Group } from 'react-konva';
+
+import { pointsBounds } from '../model/branch-line';
+import { MAP_COLORS } from '../model/topic-theme';
+import type { MapLayout } from '../model/use-layout';
+import { useMindMapStore } from '../stores/mindmap-store';
+import { StructureText } from './structure-text';
+
+const LINE_WIDTH = 2;
+const SELECTED_LINE_WIDTH = 3;
+/** Dash of a relationship whose end is hidden by folding (drawn to the nearest visible ancestor). */
+const HIDDEN_END_DASH = [8, 6];
+const POINTER_SIZE = 10;
+/** Width of the invisible band around the curve that takes clicks. */
+const HIT_WIDTH = 12;
+
+/**
+ * Relationship curves of the layout (spec MM3): a cubic Bézier in the theme accent with the configured arrowheads and
+ * the label at its middle; dashed when an end is hidden by folding. Curves outside `view` are culled. A click on the
+ * curve or its label selects it (`name="relationship"`, read by the map pointer); the selected one is highlighted.
+ * Drawn inside the topics layer, before the topics: above the branch lines, below the topic boxes.
+ */
+export const RelationshipLayer = memo(function RelationshipLayer({
+  map,
+  view,
+}: {
+  map: MapLayout;
+  view: Rect;
+}) {
+  const relationships = useMindMapStore((s) => s.relationships);
+  const selected = useMindMapStore((s) =>
+    s.structureSelection?.kind === 'relationships' ? s.structureSelection.id : null,
+  );
+  const textColor = map.theme.levels.sub.textColor;
+  return (
+    <>
+      {map.layout.relationships.map((curve) => {
+        const relationship = relationships[curve.id];
+        if (!relationship || !rectsIntersect(pointsBounds(curve.points), view)) return null;
+        const isSelected = selected === curve.id;
+        const color = isSelected ? MAP_COLORS.selection : map.theme.accent;
+        return (
+          <Group key={curve.id} id={curve.id} name="relationship">
+            <Arrow
+              name="relationship-line"
+              points={curve.points}
+              bezier
+              stroke={color}
+              fill={color}
+              strokeWidth={isSelected ? SELECTED_LINE_WIDTH : LINE_WIDTH}
+              hitStrokeWidth={HIT_WIDTH}
+              lineCap="round"
+              {...(curve.dashed ? { dash: HIDDEN_END_DASH } : {})}
+              pointerAtBeginning={relationship.startArrow === 'ARROW'}
+              pointerAtEnding={relationship.endArrow === 'ARROW'}
+              pointerLength={POINTER_SIZE}
+              pointerWidth={POINTER_SIZE}
+            />
+            <StructureText
+              name="relationship-label"
+              text={relationship.label}
+              at={curve.labelAt}
+              fontStack={map.fontStack}
+              colors={{ text: textColor, background: map.theme.background, border: color }}
+            />
+          </Group>
+        );
+      })}
+    </>
+  );
+});

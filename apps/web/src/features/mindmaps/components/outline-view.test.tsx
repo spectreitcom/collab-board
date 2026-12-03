@@ -3,7 +3,17 @@ import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { useMindMapStore } from '../stores/mindmap-store';
-import { BOARD, fakeCanvasContext, mindMapBoard, profile, snapshot, topic } from '../test-fixtures';
+import {
+  BOARD,
+  boundary,
+  fakeCanvasContext,
+  mindMapBoard,
+  profile,
+  relationship,
+  snapshot,
+  summary,
+  topic,
+} from '../test-fixtures';
 import { MindMapEditor } from './mindmap-editor';
 
 vi.mock('../sync/connect-mindmap-sync', () => ({
@@ -156,6 +166,52 @@ describe('OutlineView', () => {
     // Tab committed and added a child in edit mode.
     const child = screen.getByRole('textbox', { name: 'Topic title' }).closest('[role="treeitem"]');
     expect(child?.getAttribute('aria-level')).toBe('3');
+  });
+
+  it('lists summary topics after their last member (Σ) and floating topics after the main tree', () => {
+    render(
+      <MindMapEditor
+        board={{ ...mindMapBoard, permissions: { ...mindMapBoard.permissions, canEdit: false } }}
+        user={profile}
+        snapshot={snapshot(
+          [
+            topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha' }),
+            topic('a1', 'a', 'a0', { title: 'Alpha 1' }),
+            topic('a2', 'a', 'a1', { title: 'Alpha 2' }),
+            topic('s', 'a', 'a0', { title: 'Sum', summaryId: 'sum' }),
+            topic('f', null, 'a0', { title: 'Loose', floatingPosition: { x: 300, y: 200 } }),
+            topic('f1', 'f', 'a0', { title: 'Loose child' }),
+          ],
+          {
+            relationships: [relationship('r', 'a1', 'f', { label: 'Link label' })],
+            boundaries: [boundary('g', 'a', ['a1', 'a2'], { title: 'Group title' })],
+            summaries: [summary('sum', 'a', ['a1'], 's')],
+          },
+        )}
+        viewState={{ collapsed: [] }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Outline' }));
+    const tree = screen.getByRole('tree', { name: 'Outline' });
+
+    expect(screen.getAllByRole('treeitem').map((item) => item.id)).toEqual([
+      `outline-topic-${BOARD}`,
+      'outline-topic-a',
+      'outline-topic-a1',
+      'outline-topic-s',
+      'outline-topic-a2',
+      'outline-topic-f',
+      'outline-topic-f1',
+    ]);
+    expect(row('Σ Sum').getAttribute('aria-level')).toBe('3');
+
+    const floating = within(tree).getByRole('group', { name: 'Floating topics' });
+    expect(
+      within(floating).getByRole('treeitem', { name: 'Loose' }).getAttribute('aria-level'),
+    ).toBe('1');
+    expect(within(floating).getByRole('treeitem', { name: 'Loose child' })).toBeTruthy();
+    expect(screen.queryByText('Link label')).toBeNull();
+    expect(screen.queryByText('Group title')).toBeNull();
   });
 
   it('lets read-only users navigate and fold, but not edit', () => {

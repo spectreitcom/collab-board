@@ -4,7 +4,7 @@ import { type BranchConnector, taperedOutline } from '@board/mindmap-engine';
 import type { MapLayout } from './use-layout';
 
 /** Bounding box of `[x, y, …]` points. */
-function connectorBounds(points: readonly number[]): Rect {
+export function pointsBounds(points: readonly number[]): Rect {
   const xs = points.filter((_, i) => i % 2 === 0);
   const ys = points.filter((_, i) => i % 2 === 1);
   const x = Math.min(...xs);
@@ -26,5 +26,5 @@ export function taperedPoints(map: MapLayout, connector: BranchConnector): numbe
 /** World bounds a branch line is culled by: its points, or the tapered outline that reaches beyond them. */
 export function branchLineBounds(map: MapLayout, connector: BranchConnector): Rect {
   const outline = taperedPoints(map, connector);
-  return connectorBounds(outline && outline.length > 0 ? outline : connector.points);
+  return pointsBounds(outline && outline.length > 0 ? outline : connector.points);
 }

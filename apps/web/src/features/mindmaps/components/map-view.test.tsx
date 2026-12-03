@@ -1,15 +1,16 @@
 import { taperedOutline } from '@board/mindmap-engine';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import Konva from 'konva';
 import { Layer, Stage } from 'react-konva';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { branchLineBounds } from '../model/branch-line';
 import { computeMapLayout, DEFAULT_APPEARANCE, type MapLayout } from '../model/use-layout';
-import { BOARD, fakeCanvasContext, topic, uuid } from '../test-fixtures';
+import { BOARD, fakeCanvasContext, SESSION, topic, uuid } from '../test-fixtures';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { BranchLine, MapView } from './map-view';
+import { structureTestMap } from './structure-test-map';
 
 const MAIN = uuid(1);
 const SUB = uuid(2);
@@ -197,4 +198,75 @@ describe('MapView title editor', () => {
       expect(parseFloat(textarea.style.width)).toBeCloseTo(image.width + 2 * Math.round(padding));
     },
   );
+});
+
+describe('MapView structure', () => {
+  beforeAll(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(fakeCanvasContext);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      },
+    );
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(700);
+  });
+  afterAll(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    useMindMapStore.setState({ topics: {}, editing: null, structureSelection: null });
+  });
+  afterEach(cleanup);
+
+  const press = (node: Konva.Node) =>
+    act(() => {
+      node.fire(
+        'pointerdown',
+        { evt: { button: 0, shiftKey: false, clientX: 5, clientY: 5 } },
+        true,
+      );
+      window.dispatchEvent(new MouseEvent('pointerup'));
+    });
+
+  /** Index of the layer holding the first node matching `selector`. */
+  const layerOf = (stage: Konva.Stage, selector: string) =>
+    stage.getLayers().indexOf(stage.findOne(selector)!.getLayer()!);
+
+  it('draws boundaries under the topics, relationships above the branch lines, floating and summary topics', () => {
+    const map = structureTestMap();
+    useMapViewportStore.setState({ viewport: { x: 500, y: 350, zoom: 1 } });
+    render(<MapView map={map} />);
+    const stage = Konva.stages.at(-1)!;
+    expect(layerOf(stage, '.boundary')).toBeLessThan(layerOf(stage, '.topic'));
+    expect(layerOf(stage, '.summary-bracket')).toBeLessThan(layerOf(stage, '.relationship'));
+    const relationship = stage.findOne('.relationship')!;
+    const topicNode = stage.findOne('.topic')!;
+    // In the topics layer, under every topic box.
+    expect(relationship.getLayer()).toBe(topicNode.getLayer());
+    expect(relationship.zIndex()).toBeLessThan(topicNode.zIndex());
+    expect(stage.findOne('#f')?.hasName('topic')).toBe(true);
+    expect(stage.findOne('#s')?.hasName('topic')).toBe(true);
+  });
+
+  it('selects a relationship or a boundary by click, also on a read-only map', () => {
+    const map = structureTestMap();
+    useMindMapStore.setState({ session: { ...SESSION, canEdit: false } });
+    render(<MapView map={map} />);
+    const stage = Konva.stages.at(-1)!;
+
+    press(stage.findOne('.relationship-line')!);
+    expect(useMindMapStore.getState().structureSelection).toEqual({
+      kind: 'relationships',
+      id: 'r',
+    });
+    expect(useMindMapStore.getState().selection).toEqual([]);
+
+    press(stage.findOne('.boundary-outline')!);
+    expect(useMindMapStore.getState().structureSelection).toEqual({ kind: 'boundaries', id: 'g' });
+
+    press(stage);
+    expect(useMindMapStore.getState().structureSelection).toBeNull();
+  });
 });

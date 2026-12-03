@@ -15,6 +15,7 @@ import {
   parentOf,
   removeTopicKeepChildren,
   removeTopics,
+  summaryTopicsOf,
   type TreeEdit,
 } from '@board/mindmap-engine';
 
@@ -116,10 +117,11 @@ export function toggleTopicCollapsed(id: string): void {
 /** Number of topics below `id` (its whole subtree, the topic itself not counted). */
 export function descendantCount(tree: MindMapTree, id: string): number {
   let count = 0;
-  const stack = [...childrenOf(tree, id)];
+  const below = (topic: string) => [...childrenOf(tree, topic), ...summaryTopicsOf(tree, topic)];
+  const stack = below(id);
   while (stack.length > 0) {
     count++;
-    stack.push(...childrenOf(tree, stack.pop()!));
+    stack.push(...below(stack.pop()!));
   }
   return count;
 }

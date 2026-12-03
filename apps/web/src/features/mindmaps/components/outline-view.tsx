@@ -1,4 +1,4 @@
-import { childrenOf } from '@board/mindmap-engine';
+import { isSummaryTopic } from '@board/mindmap-engine';
 import { cn } from '@board/ui/lib/utils';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useCallback, useEffect, useRef } from 'react';
@@ -11,17 +11,22 @@ import {
   startEditingTopic,
   toggleTopicCollapsed,
 } from '../model/mindmap-commands';
+import { outlineChildren } from '../model/outline-navigation';
 import type { MapLayout } from '../model/use-layout';
 import { useMindMapStore } from '../stores/mindmap-store';
 
 const rowId = (id: string) => `outline-topic-${id}`;
+const FLOATING_HEADING_ID = 'outline-floating-heading';
+/** Prefix of summary topic rows. */
+const SUMMARY_PREFIX = 'Σ ';
 
 /**
  * The outliner view of the same map (spec "Outliner view"): the visible topics as a nested tree in the DOM, sharing the
  * store, the commands and the window keyboard of the map. Only the arrows differ: ↑ / ↓ move by rows, ← / → to the
  * parent / first child (the editor passes the row navigation). Rows are selected with a click, edited with a double
  * click or the keyboard and folded with their chevron; the tree keeps the focus (the selected row is its active
- * descendant).
+ * descendant). Summary topics follow the last member of their summary (prefixed `Σ`); floating topics are listed
+ * after the main tree under a `Floating topics` heading. Relationships and boundaries are not shown.
  */
 export function OutlineView({ map }: { map: MapLayout }) {
   const treeRef = useRef<HTMLUListElement>(null);
@@ -53,6 +58,21 @@ export function OutlineView({ map }: { map: MapLayout }) {
         className="mx-auto max-w-3xl px-4 py-6 outline-none"
       >
         <OutlineItem id={map.tree.rootId} level={1} map={map} onDone={focusTree} />
+        {map.visible.floating.length > 0 ? (
+          <li role="none" className="mt-6">
+            <div
+              id={FLOATING_HEADING_ID}
+              className="mb-1 px-2 text-xs font-medium tracking-wide text-muted-foreground uppercase"
+            >
+              Floating topics
+            </div>
+            <ul role="group" aria-labelledby={FLOATING_HEADING_ID}>
+              {map.visible.floating.map((id) => (
+                <OutlineItem key={id} id={id} level={1} map={map} onDone={focusTree} />
+              ))}
+            </ul>
+          </li>
+        ) : null}
       </ul>
     </div>
   );
@@ -73,8 +93,9 @@ function OutlineItem({ id, level, map, onDone }: OutlineItemProps) {
   const editing = useMindMapStore((s) => (s.editing?.id === id ? s.editing : null));
   const select = useMindMapStore((s) => s.select);
 
-  const children = childrenOf(map.visible, id);
-  const hasChildren = childrenOf(map.tree, id).length > 0;
+  const children = outlineChildren(map.visible, id);
+  const hasChildren = outlineChildren(map.tree, id).length > 0;
+  const prefix = isSummaryTopic(map.tree, id) ? SUMMARY_PREFIX : '';
   // The central topic is never folded.
   const foldable = hasChildren && id !== map.tree.rootId;
   const folded = map.hidden.has(id);
@@ -87,7 +108,7 @@ function OutlineItem({ id, level, map, onDone }: OutlineItemProps) {
       aria-level={level}
       aria-expanded={hasChildren ? !folded : undefined}
       aria-selected={selected}
-      {...(editing ? { 'aria-label': title } : { 'aria-labelledby': labelId })}
+      {...(editing ? { 'aria-label': prefix + title } : { 'aria-labelledby': labelId })}
     >
       <div
         data-outline-row
@@ -133,10 +154,11 @@ function OutlineItem({ id, level, map, onDone }: OutlineItemProps) {
             id={labelId}
             className={cn(
               'min-w-0 flex-1 py-0.5 text-sm whitespace-pre-wrap break-words',
-              level === 1 && 'text-base font-semibold',
+              id === map.tree.rootId && 'text-base font-semibold',
               title === '' && 'text-muted-foreground',
             )}
           >
+            {prefix}
             {title === '' ? TOPIC_PLACEHOLDER : title}
           </span>
         )}

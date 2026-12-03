@@ -51,6 +51,12 @@ export interface MindMapSelection {
 
 export type MindMapView = 'map' | 'outline';
 
+/** A selected relationship or boundary; it replaces the topic selection (selecting topics clears it). */
+export interface StructureSelection {
+  kind: Extract<StructureKind, 'relationships' | 'boundaries'>;
+  id: string;
+}
+
 /** Content fields edited from the side panel, markers and shortcuts (the title has `rename`). */
 export type TopicContentChanges = Partial<
   Pick<MindMapTopic, 'note' | 'markers' | 'labels' | 'hyperlink' | 'image' | 'style'>
@@ -85,6 +91,8 @@ interface MindMapState extends MindMapStructure {
   settings: MindMapSettings | null;
   selection: string[];
   primary: string | null;
+  /** The selected relationship or boundary (then no topic is selected). */
+  structureSelection: StructureSelection | null;
   /** The topic whose title is being edited; `initialText` replaces the title (a printable key started editing). */
   editing: { id: string; initialText?: string } | null;
   /** The user's folded topics (view state: never reported as a change, never undone). */
@@ -109,6 +117,8 @@ interface MindMapState extends MindMapStructure {
   renameBoundary: (id: string, title: string) => void;
   rename: (id: string, title: string) => void;
   select: (ids: readonly string[], primary: string | null) => void;
+  /** Selects a live relationship or boundary instead of topics (unknown ids change nothing); `null` clears it. */
+  selectStructure: (selection: StructureSelection | null) => void;
   startEditing: (id: string, initialText?: string) => void;
   stopEditing: () => void;
   toggleCollapsed: (id: string) => void;
@@ -245,7 +255,17 @@ function ancestorsOf(
   return result;
 }
 
-type Draft = Pick<MindMapState, 'topics' | 'selection' | 'primary' | 'editing' | 'session'>;
+type Draft = Pick<
+  MindMapState,
+  | 'topics'
+  | 'selection'
+  | 'primary'
+  | 'structureSelection'
+  | 'editing'
+  | 'session'
+  | 'relationships'
+  | 'boundaries'
+>;
 
 const structureOfState = (state: MindMapStructure): MindMapStructure => ({
   relationships: state.relationships,
@@ -285,11 +305,17 @@ function selectFoldedInstead(state: Draft, folded: (id: string) => boolean): voi
   if (state.editing && replacement.has(state.editing.id)) state.editing = null;
 }
 
-/** Keeps selection and editing on existing topics; an emptied selection falls back to the root. */
+/**
+ * Keeps selection and editing on existing topics and the structure selection on an existing object; an emptied
+ * selection falls back to the root (unless a relationship or boundary is selected).
+ */
 function repairSelection(state: Draft): void {
+  const picked = state.structureSelection;
+  if (picked && !state[picked.kind][picked.id]) state.structureSelection = null;
   const selection = state.selection.filter((id) => state.topics[id]);
   const root = state.session?.boardId;
-  state.selection = selection.length > 0 || !root || !state.topics[root] ? selection : [root];
+  const keepEmpty = !root || !state.topics[root] || state.structureSelection !== null;
+  state.selection = selection.length > 0 || keepEmpty ? selection : [root];
   if (state.primary === null || !state.selection.includes(state.primary)) {
     state.primary = state.selection.at(-1) ?? null;
   }
@@ -327,6 +353,7 @@ export const useMindMapStore = create<MindMapState>()(
       settings: null,
       selection: [],
       primary: null,
+      structureSelection: null,
       editing: null,
       collapsed: new Set<string>(),
       searchRevealed: new Set<string>(),
@@ -340,6 +367,7 @@ export const useMindMapStore = create<MindMapState>()(
           state.settings = snapshot.settings;
           state.selection = state.topics[session.boardId] ? [session.boardId] : [];
           state.primary = state.selection[0] ?? null;
+          state.structureSelection = null;
           state.editing = null;
           state.collapsed = new Set(collapsed);
           state.searchRevealed = new Set();
@@ -465,6 +493,7 @@ export const useMindMapStore = create<MindMapState>()(
           if (state.topics[edit.select]) {
             state.selection = [edit.select];
             state.primary = edit.select;
+            state.structureSelection = null;
           }
           state.editing = edit.edit && state.topics[edit.select] ? { id: edit.select } : null;
           repairSelection(state);
@@ -544,6 +573,20 @@ export const useMindMapStore = create<MindMapState>()(
           state.selection = [...new Set(ids)].filter((id) => state.topics[id]);
           state.primary = primary !== null && state.selection.includes(primary) ? primary : null;
           if (state.primary === null) state.primary = state.selection.at(-1) ?? null;
+          state.structureSelection = null;
+        }),
+
+      selectStructure: (selection) =>
+        set((state) => {
+          if (selection === null) {
+            state.structureSelection = null;
+            return;
+          }
+          if (!state[selection.kind][selection.id]) return;
+          state.structureSelection = { ...selection };
+          state.selection = [];
+          state.primary = null;
+          state.editing = null;
         }),
 
       startEditing: (id, initialText) =>
@@ -551,6 +594,7 @@ export const useMindMapStore = create<MindMapState>()(
           if (!state.topics[id]) return;
           state.selection = [id];
           state.primary = id;
+          state.structureSelection = null;
           state.editing = initialText === undefined ? { id } : { id, initialText };
         }),
 
@@ -734,6 +778,7 @@ export const useMindMapStore = create<MindMapState>()(
           if (options.selection) {
             state.selection = [...options.selection.selection];
             state.primary = options.selection.primary;
+            state.structureSelection = null;
           }
           state.editing = null;
           repairSelection(state);
@@ -757,6 +802,7 @@ export const useMindMapStore = create<MindMapState>()(
           state.settings = null;
           state.selection = [];
           state.primary = null;
+          state.structureSelection = null;
           state.editing = null;
           state.collapsed = new Set();
           state.searchRevealed = new Set();

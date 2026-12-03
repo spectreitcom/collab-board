@@ -27,7 +27,8 @@ import { assetImageSize, loadAssetImages, useAssetImagesVersion } from '~/lib/as
 import { useMindMapStore } from '../stores/mindmap-store';
 import { descendantCount } from './mindmap-commands';
 import { type ImageSize, layoutTopic, type TopicContentLayout } from './measure-topic';
-import { FONT_STACKS, type TopicLevel, topicLevel } from './topic-theme';
+import { type MindMapStructure, treeExtrasOf } from './structure';
+import { FONT_STACKS } from './topic-theme';
 
 /** Map settings the drawing depends on. */
 export type MapAppearance = Pick<
@@ -47,8 +48,6 @@ export const DEFAULT_APPEARANCE: MapAppearance = { layout: 'MAP', ...DEFAULT_MAP
 
 /** Natural size of a topic image by asset id (undefined: not known yet, null: missing). */
 export type ImageSizeLookup = (assetId: string) => ImageSize;
-
-const THEME_LEVEL: Readonly<Record<TopicLevel, ThemeLevel>> = { 0: 'root', 1: 'main', 2: 'sub' };
 
 /** Resolved styles are shared between layouts while their inputs are equal (keeps `TopicNode` memoized). */
 const styleCache = new Map<string, ResolvedStyle>();
@@ -90,7 +89,7 @@ function resolveStyle(
 }
 
 export interface MapLayout {
-  /** The whole attached tree (folded branches included). */
+  /** The whole tree: the attached one, floating subtrees, summaries, relationships (folded branches included). */
   readonly tree: MindMapTree;
   /** What is drawn: folded topics keep their place, their descendants are hidden. */
   readonly visible: MindMapTree;
@@ -103,7 +102,8 @@ export interface MapLayout {
   readonly layoutOptions: SpacingLayoutOptions;
   /** CSS font stack of every topic (`FONT_STACKS[appearance.fontFamily]`, also in each content's `font.family`). */
   readonly fontStack: string;
-  readonly levels: ReadonlyMap<string, TopicLevel>;
+  /** Theme level of each topic (floating topics: `floating`, their descendants `sub`). */
+  readonly levels: ReadonlyMap<string, ThemeLevel>;
   /** Style each topic is drawn with (theme, branch colouring, the topic's overrides). */
   readonly styles: ReadonlyMap<string, ResolvedStyle>;
   /** Content layout inside each topic box (what `TopicNode` draws). */
@@ -112,20 +112,29 @@ export interface MapLayout {
   readonly hidden: ReadonlyMap<string, number>;
 }
 
-/** Depth of every topic reachable from the root. */
+const isFloatingTopic = (topic: MindMapTopic, rootId: string) =>
+  topic.parentId === null && topic.id !== rootId && topic.floatingPosition !== null;
+
+/**
+ * Depth of every topic reachable from the root (0) or from a floating topic (1, so its descendants are subtopics),
+ * parents listed before their children. Summary topics count as children of their parent.
+ */
 function depths(
   topics: Readonly<Record<string, MindMapTopic>>,
   rootId: string,
 ): Map<string, number> {
   const children = new Map<string, string[]>();
+  const floating: string[] = [];
   for (const topic of Object.values(topics)) {
+    if (isFloatingTopic(topic, rootId)) floating.push(topic.id);
     if (topic.parentId === null || topic.id === rootId) continue;
     const list = children.get(topic.parentId);
     if (list) list.push(topic.id);
     else children.set(topic.parentId, [topic.id]);
   }
   const result = new Map<string, number>([[rootId, 0]]);
-  const stack = [rootId];
+  for (const id of floating) result.set(id, 1);
+  const stack = [rootId, ...floating];
   while (stack.length > 0) {
     const id = stack.pop()!;
     const depth = result.get(id)! + 1;
@@ -163,22 +172,33 @@ function inheritedLines(
   return inherited;
 }
 
-/** Measures every topic with its content and style and lays out the visible tree (pure; memoized by `useMapLayout`). */
+/** Theme level of a topic at `depth` (see `depths`). */
+function themeLevelOf(topic: MindMapTopic, rootId: string, depth: number): ThemeLevel {
+  if (topic.id === rootId) return 'root';
+  if (isFloatingTopic(topic, rootId)) return 'floating';
+  return depth === 1 ? 'main' : 'sub';
+}
+
+/**
+ * Measures every topic with its content and style and lays out the visible tree with its floating topics, boundaries,
+ * summaries and relationships (pure; memoized by `useMapLayout`).
+ */
 export function computeMapLayout(
   topics: Readonly<Record<string, MindMapTopic>>,
   rootId: string,
   collapsed: ReadonlySet<string>,
   appearance: MapAppearance = DEFAULT_APPEARANCE,
   imageSize: ImageSizeLookup = () => undefined,
+  structure: Partial<MindMapStructure> = {},
 ): MapLayout | null {
   if (!topics[rootId]) return null;
-  const levels = new Map<string, TopicLevel>();
+  const levels = new Map<string, ThemeLevel>();
   const nodes: TopicNode[] = [];
   const reachable = depths(topics, rootId);
   const lines = inheritedLines(topics, rootId, reachable);
   for (const [id, depth] of reachable) {
     const topic = topics[id]!;
-    levels.set(id, topicLevel(depth));
+    levels.set(id, themeLevelOf(topic, rootId, depth));
     nodes.push({
       id,
       parentId: topic.parentId,
@@ -186,19 +206,22 @@ export function computeMapLayout(
       side: topic.side,
       width: 0,
       height: 0,
+      summaryId: topic.summaryId,
+      floatingPosition: topic.floatingPosition,
     });
   }
+  const extras = treeExtrasOf(structure);
   // Branch colours need the tree (the index of the root child a topic descends from), sizes need the colours' style.
-  const structure = buildTree(nodes, rootId);
+  const unmeasured = buildTree(nodes, rootId, extras);
   const styles = new Map<string, ResolvedStyle>();
   const contents = new Map<string, TopicContentLayout>();
   const measured = nodes.map((node) => {
     const topic = topics[node.id]!;
     const style = resolveStyle(
       appearance,
-      THEME_LEVEL[levels.get(node.id)!],
+      levels.get(node.id)!,
       reachable.get(node.id)!,
-      branchIndexOf(structure, node.id),
+      branchIndexOf(unmeasured, node.id),
       topic,
       lines.get(node.id)!,
     );
@@ -212,7 +235,7 @@ export function computeMapLayout(
     contents.set(node.id, content);
     return { ...node, width: content.width, height: content.height };
   });
-  const tree = buildTree(measured, rootId);
+  const tree = buildTree(measured, rootId, extras);
   const visible = visibleTree(tree, collapsed);
   const hidden = new Map<string, number>();
   for (const id of collapsed) {
@@ -240,9 +263,15 @@ export function computeMapLayout(
   };
 }
 
-/** The map as currently drawn, recomputed when topics, folding, the settings or a loaded image change. */
+/**
+ * The map as currently drawn, recomputed when topics, structure objects, folding, the settings or a loaded image
+ * change.
+ */
 export function useMapLayout(): MapLayout | null {
   const topics = useMindMapStore((s) => s.topics);
+  const relationships = useMindMapStore((s) => s.relationships);
+  const boundaries = useMindMapStore((s) => s.boundaries);
+  const summaries = useMindMapStore((s) => s.summaries);
   const rootId = useMindMapStore((s) => s.session?.boardId ?? null);
   const userCollapsed = useMindMapStore((s) => s.collapsed);
   const searchRevealed = useMindMapStore((s) => s.searchRevealed);
@@ -297,12 +326,16 @@ export function useMapLayout(): MapLayout | null {
               backgroundPattern,
             },
             assetImageSize,
+            { relationships, boundaries, summaries },
           )
         : null,
     // `images` changes when an image finished loading: its topic is measured again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
       topics,
+      relationships,
+      boundaries,
+      summaries,
       rootId,
       collapsed,
       layout,

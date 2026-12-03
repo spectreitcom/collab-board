@@ -453,4 +453,38 @@ describe('useMindMapStore structure', () => {
     });
     expect(store().relationships.r).toMatchObject({ label: 'local', version: 3 });
   });
+
+  it('selects a relationship or a boundary instead of topics, and topics instead of them', () => {
+    start();
+    store().selectStructure({ kind: 'relationships', id: 'r' });
+    expect(store().structureSelection).toEqual({ kind: 'relationships', id: 'r' });
+    expect(store().selection).toEqual([]);
+    expect(store().primary).toBeNull();
+
+    store().selectStructure({ kind: 'boundaries', id: 'g' });
+    expect(store().structureSelection).toEqual({ kind: 'boundaries', id: 'g' });
+
+    store().select(['c1'], 'c1');
+    expect(store().structureSelection).toBeNull();
+    expect(store().selection).toEqual(['c1']);
+
+    // Unknown objects are not selected.
+    store().selectStructure({ kind: 'relationships', id: 'missing' });
+    expect(store().structureSelection).toBeNull();
+    expect(store().selection).toEqual(['c1']);
+  });
+
+  it('keeps a selected relationship over changes and drops it with the relationship, falling back to the root', () => {
+    start();
+    store().selectStructure({ kind: 'relationships', id: 'r' });
+    store().rename('c2', 'Renamed');
+    expect(store().structureSelection).toEqual({ kind: 'relationships', id: 'r' });
+    expect(store().selection).toEqual([]);
+
+    store().applyAuthoritative([], null, {
+      relationships: [relationship('r', 'c1', 'b', { deletedAt: '2026-12-02T12:00:00.000Z' })],
+    });
+    expect(store().structureSelection).toBeNull();
+    expect(store().selection).toEqual([BOARD]);
+  });
 });

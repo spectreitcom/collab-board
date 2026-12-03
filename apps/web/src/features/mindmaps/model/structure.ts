@@ -4,7 +4,7 @@ import type {
   MindMapSummary,
   MindMapTopic,
 } from '@board/contracts';
-import { compareTopicOrder } from '@board/mindmap-engine';
+import { compareTopicOrder, type TreeExtras } from '@board/mindmap-engine';
 
 import { sameValue } from './topic-content';
 
@@ -132,6 +132,34 @@ export function structureOf(lists: {
     relationships: live(lists.relationships),
     boundaries: live(lists.boundaries),
     summaries: live(lists.summaries),
+  };
+}
+
+/** Boundaries, summaries and relationships as `buildTree` takes them (absent kinds: none). */
+export function treeExtrasOf(structure: Partial<MindMapStructure>): TreeExtras {
+  return {
+    ranges: [
+      ...Object.values(structure.boundaries ?? {}).map((boundary) => ({
+        id: boundary.id,
+        kind: 'BOUNDARY' as const,
+        parentTopicId: boundary.parentTopicId,
+        memberIds: boundary.memberIds,
+        topicId: null,
+      })),
+      ...Object.values(structure.summaries ?? {}).map((summary) => ({
+        id: summary.id,
+        kind: 'SUMMARY' as const,
+        parentTopicId: summary.parentTopicId,
+        memberIds: summary.memberIds,
+        topicId: summary.topicId,
+      })),
+    ],
+    relationships: Object.values(structure.relationships ?? {}).map((relationship) => ({
+      id: relationship.id,
+      fromTopicId: relationship.fromTopicId,
+      toTopicId: relationship.toTopicId,
+      controls: relationship.controls,
+    })),
   };
 }
 
