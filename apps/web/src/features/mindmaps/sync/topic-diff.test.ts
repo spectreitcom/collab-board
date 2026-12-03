@@ -157,4 +157,32 @@ describe('diffTopic', () => {
     expect(result?.operation.type).toBe('MOVE_TOPIC');
     expect(result?.partial).toBe(true);
   });
+
+  it('detaches, repositions and attaches a floating topic with MOVE_TOPIC', () => {
+    const floating = { ...base, parentId: null, side: null, floatingPosition: { x: 5, y: 6 } };
+    expect(diff(base, floating)?.operation).toMatchObject({
+      type: 'MOVE_TOPIC',
+      payload: { parentId: null, side: null, floatingPosition: { x: 5, y: 6 } },
+    });
+    expect(
+      diff(floating, { ...floating, floatingPosition: { x: 7, y: 6 } })?.operation,
+    ).toMatchObject({ type: 'MOVE_TOPIC', payload: { floatingPosition: { x: 7, y: 6 } } });
+    expect(diff(floating, base)?.operation).toMatchObject({
+      type: 'MOVE_TOPIC',
+      payload: { parentId: BOARD, floatingPosition: null },
+    });
+  });
+
+  it('adds a new floating topic under the root, then detaches it', () => {
+    const floating = { ...base, parentId: null, side: null, floatingPosition: { x: 5, y: 6 } };
+    const added = diff(undefined, floating);
+    expect(added).toEqual({
+      operation: {
+        type: 'ADD_TOPIC',
+        topicId: ID,
+        payload: { parentId: BOARD, orderKey: 'a0', side: 'RIGHT', title: 'Idea' },
+      },
+      partial: true,
+    });
+  });
 });

@@ -1,7 +1,16 @@
 import type { MindMapSettings, MindMapTopic } from '@board/contracts';
 
 import { type MindMapSelection, useMindMapStore } from '../stores/mindmap-store';
-import { contentChanges, settingsChanges } from '../model/topic-content';
+import {
+  type MindMapStructure,
+  sameStructureObject,
+  STRUCTURE_KINDS,
+  type StructureIds,
+  type StructureKind,
+  type StructureObject,
+  type StructureStates,
+} from '../model/structure';
+import { contentChanges, sameValue, settingsChanges } from '../model/topic-content';
 
 /*
  * User-specific undo and redo for mind maps (spec "Undo/redo per user, as inverse operations"), the same model as the
@@ -9,6 +18,8 @@ import { contentChanges, settingsChanges } from '../model/topic-content';
  * the previous states as a new local change, which the sync sends as ordinary operations with the expected versions.
  * Every reported change is its own step — a structure edit (with the selection it made), one rename per edit session
  * (the store reports a rename once, on commit), a content change of the selected topics, a settings change. Folding is view state and never recorded.
+ * Relationships, boundaries and summaries changed with a step (also by the store's cascades, e.g. the relationships
+ * of a deleted topic) are part of it: undoing a topic delete restores the topic and its relationships together.
  */
 
 /** Undo entries kept per editor session. */
@@ -19,8 +30,17 @@ interface TopicChange {
   after: MindMapTopic | null;
 }
 
+interface StructureChange {
+  kind: StructureKind;
+  id: string;
+  before: StructureObject<StructureKind> | null;
+  after: StructureObject<StructureKind> | null;
+}
+
 interface HistoryEntry {
   topics: Map<string, TopicChange>;
+  /** By `kind:id`. */
+  structure: Map<string, StructureChange>;
   settings: { before: MindMapSettings; after: MindMapSettings } | null;
   selection: { before: MindMapSelection; after: MindMapSelection };
 }
@@ -35,6 +55,8 @@ function sameTopic(a: MindMapTopic | null, b: MindMapTopic | null): boolean {
     a.parentId === b.parentId &&
     a.orderKey === b.orderKey &&
     a.side === b.side &&
+    (a.summaryId ?? null) === (b.summaryId ?? null) &&
+    sameValue(a.floatingPosition, b.floatingPosition) &&
     Object.keys(contentChanges(a, b)).length === 0
   );
 }
@@ -52,11 +74,16 @@ function editedSettings(
 
 export interface MindMapHistoryTarget {
   topics(): Readonly<Record<string, MindMapTopic>>;
+  structure(): MindMapStructure;
   settings(): MindMapSettings | null;
   selection(): MindMapSelection;
   restore(
     states: ReadonlyMap<string, MindMapTopic | null>,
-    options: { settings?: MindMapSettings; selection: MindMapSelection },
+    options: {
+      settings?: MindMapSettings;
+      selection: MindMapSelection;
+      structure: StructureStates;
+    },
   ): void;
 }
 
@@ -65,6 +92,7 @@ export function storeHistoryTarget(): MindMapHistoryTarget {
   const store = () => useMindMapStore.getState();
   return {
     topics: () => store().topics,
+    structure: () => store(),
     settings: () => store().settings,
     selection: () => ({ selection: store().selection, primary: store().primary }),
     restore: (states, options) => store().restoreStates(states, options),
@@ -86,11 +114,18 @@ export class MindMapHistory {
     return this.redoStack.length > 0;
   }
 
-  /** Records a local change (topics changed with their states before). Changes made by undo/redo are skipped. */
+  /**
+   * Records a local change (topics and structure objects changed, with their states before). Changes made by
+   * undo/redo are skipped.
+   */
   record(
     ids: readonly string[],
     previous: Readonly<Record<string, MindMapTopic>>,
-    extra: { settingsPrevious?: MindMapSettings; selectionPrevious?: MindMapSelection } = {},
+    extra: {
+      settingsPrevious?: MindMapSettings;
+      selectionPrevious?: MindMapSelection;
+      structure?: { ids: StructureIds; previous: MindMapStructure };
+    } = {},
   ): void {
     if (this.applying) return;
     const current = this.target.topics();
@@ -100,6 +135,18 @@ export class MindMapHistory {
       const after = current[id] ?? null;
       if (!sameTopic(before, after)) topics.set(id, { before, after });
     }
+    const structure = new Map<string, StructureChange>();
+    if (extra.structure) {
+      const now = this.target.structure();
+      for (const kind of STRUCTURE_KINDS) {
+        for (const id of extra.structure.ids[kind]) {
+          const before = extra.structure.previous[kind][id] ?? null;
+          const after = now[kind][id] ?? null;
+          if (!sameStructureObject(kind, before, after))
+            structure.set(`${kind}:${id}`, { kind, id, before, after });
+        }
+      }
+    }
     const settingsAfter = this.target.settings();
     const settings =
       extra.settingsPrevious &&
@@ -107,12 +154,13 @@ export class MindMapHistory {
       !sameSettings(extra.settingsPrevious, settingsAfter)
         ? { before: extra.settingsPrevious, after: settingsAfter }
         : null;
-    if (topics.size === 0 && !settings) return;
+    if (topics.size === 0 && structure.size === 0 && !settings) return;
 
     const selectionAfter = this.target.selection();
     this.redoStack.length = 0;
     this.undoStack.push({
       topics,
+      structure,
       settings,
       selection: { before: extra.selectionPrevious ?? selectionAfter, after: selectionAfter },
     });
@@ -141,12 +189,27 @@ export class MindMapHistory {
     for (const [id, change] of entry.topics) {
       if (!sameTopic(current[id] ?? null, change[expected])) return 'blocked';
     }
+    const structureNow = this.target.structure();
+    for (const change of entry.structure.values()) {
+      const now = structureNow[change.kind][change.id] ?? null;
+      if (!sameStructureObject(change.kind, now, change[expected])) return 'blocked';
+    }
     if (entry.settings && !sameSettings(this.target.settings(), entry.settings[expected])) {
       return 'blocked';
     }
     from.pop();
     const states = new Map<string, MindMapTopic | null>();
     for (const [id, change] of entry.topics) states.set(id, change[goal]);
+    const structure: { [K in StructureKind]: Map<string, StructureObject<K> | null> } = {
+      relationships: new Map(),
+      boundaries: new Map(),
+      summaries: new Map(),
+    };
+    for (const change of entry.structure.values())
+      (structure[change.kind] as Map<string, StructureObject<StructureKind> | null>).set(
+        change.id,
+        change[goal],
+      );
     // Only the edited settings go back; the version stays the one the store knows.
     const settingsNow = this.target.settings();
     const settings =
@@ -158,6 +221,7 @@ export class MindMapHistory {
       this.target.restore(states, {
         ...(settings ? { settings } : {}),
         selection: entry.selection[goal],
+        structure,
       });
     } finally {
       this.applying = false;

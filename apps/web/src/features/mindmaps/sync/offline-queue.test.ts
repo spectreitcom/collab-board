@@ -4,7 +4,16 @@ import { DEFAULT_MAP_APPEARANCE } from '@board/contracts';
 import { IDBFactory } from 'fake-indexeddb';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { BOARD, FakeLocks, topic, USER, uuid } from '../test-fixtures';
+import {
+  BOARD,
+  boundary,
+  FakeLocks,
+  relationship,
+  summary,
+  topic,
+  USER,
+  uuid,
+} from '../test-fixtures';
 import { OfflineQueue, type QueueEntry, queueLockName } from './offline-queue';
 
 const OTHER_BOARD = uuid(900);
@@ -104,6 +113,30 @@ describe('OfflineQueue', () => {
         settings: { layout: 'ORG_DOWN', ...DEFAULT_MAP_APPEARANCE, version: 2 },
       }),
     ]);
+  });
+
+  it('round-trips dirty relationships, boundaries and summaries', async () => {
+    const saved = entry('old-tab', {
+      relationships: { [uuid(10)]: relationship(uuid(10), uuid(1), BOARD), [uuid(11)]: null },
+      boundaries: { [uuid(20)]: boundary(uuid(20), BOARD, [uuid(1)], { title: 'Scope' }) },
+      summaries: { [uuid(30)]: summary(uuid(30), BOARD, [uuid(1)], uuid(31)) },
+    });
+    await queue().save(saved);
+
+    expect(await queue().adoptable(BOARD, USER)).toEqual([saved]);
+  });
+
+  it('adopts queues written by MM2: topics get no summary and no floating position', async () => {
+    const { summaryId, floatingPosition, ...mm2 } = topic(uuid(1), BOARD);
+    void [summaryId, floatingPosition];
+    await queue().save(
+      entry('mm2-tab', { dirty: { [uuid(1)]: mm2 as QueueEntry['dirty'][string] } }),
+    );
+
+    const [adopted] = await queue().adoptable(BOARD, USER);
+    expect(adopted).toEqual(entry('mm2-tab'));
+    expect(adopted?.dirty[uuid(1)]).toMatchObject({ summaryId: null, floatingPosition: null });
+    expect(adopted?.relationships).toBeUndefined();
   });
 
   it('adopts nothing without the Web Locks API', async () => {

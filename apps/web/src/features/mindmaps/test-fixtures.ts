@@ -2,7 +2,10 @@ import {
   type Board,
   DEFAULT_MAP_APPEARANCE,
   emptyTopicContent,
+  type MindMapBoundary,
+  type MindMapRelationship,
   type MindMapSnapshot,
+  type MindMapSummary,
   type MindMapTopic,
   type TopicSide,
   type UserProfile,
@@ -40,8 +43,55 @@ export function topic(
   };
 }
 
-/** Root (`id === boardId`) and the given topics. */
-export function snapshot(topics: MindMapTopic[] = []): MindMapSnapshot {
+const lifecycle = { version: 1, createdAt: AT, updatedAt: AT, deletedAt: null };
+
+export function relationship(
+  id: string,
+  fromTopicId: string,
+  toTopicId: string,
+  extra: Partial<MindMapRelationship> = {},
+): MindMapRelationship {
+  return {
+    id,
+    boardId: BOARD,
+    fromTopicId,
+    toTopicId,
+    label: '',
+    controls: [
+      { dx: 40, dy: 0 },
+      { dx: -40, dy: 0 },
+    ],
+    startArrow: 'NONE',
+    endArrow: 'ARROW',
+    ...lifecycle,
+    ...extra,
+  };
+}
+
+export function boundary(
+  id: string,
+  parentTopicId: string,
+  memberIds: string[],
+  extra: Partial<MindMapBoundary> = {},
+): MindMapBoundary {
+  return { id, boardId: BOARD, parentTopicId, memberIds, title: '', ...lifecycle, ...extra };
+}
+
+export function summary(
+  id: string,
+  parentTopicId: string,
+  memberIds: string[],
+  topicId: string,
+  extra: Partial<MindMapSummary> = {},
+): MindMapSummary {
+  return { id, boardId: BOARD, parentTopicId, memberIds, topicId, ...lifecycle, ...extra };
+}
+
+/** Root (`id === boardId`), the given topics and structure objects. */
+export function snapshot(
+  topics: MindMapTopic[] = [],
+  structure: Partial<Pick<MindMapSnapshot, 'relationships' | 'boundaries' | 'summaries'>> = {},
+): MindMapSnapshot {
   return {
     boardId: BOARD,
     revision: '1',
@@ -50,13 +100,34 @@ export function snapshot(topics: MindMapTopic[] = []): MindMapSnapshot {
     relationships: [],
     boundaries: [],
     summaries: [],
+    ...structure,
   };
 }
 
-export function treeOf(topics: Readonly<Record<string, MindMapTopic>>): MindMapTree {
+export function treeOf(
+  topics: Readonly<Record<string, MindMapTopic>>,
+  structure: Partial<{
+    relationships: Readonly<Record<string, MindMapRelationship>>;
+    boundaries: Readonly<Record<string, MindMapBoundary>>;
+    summaries: Readonly<Record<string, MindMapSummary>>;
+  }> = {},
+): MindMapTree {
   return buildTree(
     Object.values(topics).map((t) => ({ ...t, width: 100, height: 30 })),
     BOARD,
+    {
+      ranges: [
+        ...Object.values(structure.boundaries ?? {}).map((b) => ({
+          ...b,
+          kind: 'BOUNDARY' as const,
+        })),
+        ...Object.values(structure.summaries ?? {}).map((s) => ({
+          ...s,
+          kind: 'SUMMARY' as const,
+        })),
+      ],
+      relationships: Object.values(structure.relationships ?? {}),
+    },
   );
 }
 

@@ -2,7 +2,7 @@ import { addChild, removeTopics } from '@board/mindmap-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
-import { BOARD, ids, SESSION, snapshot, topic, treeOf } from '../test-fixtures';
+import { BOARD, ids, relationship, SESSION, snapshot, topic, treeOf } from '../test-fixtures';
 import { HISTORY_LIMIT, MindMapHistory, storeHistoryTarget } from './mindmap-history';
 
 const store = () => useMindMapStore.getState();
@@ -13,12 +13,20 @@ let unsubscribe: () => void;
 beforeEach(() => {
   store().start(
     SESSION,
-    snapshot([topic('a', BOARD, 'a0', { side: 'RIGHT' }), topic('a1', 'a', 'a0')]),
+    snapshot(
+      [
+        topic('a', BOARD, 'a0', { side: 'RIGHT' }),
+        topic('a1', 'a', 'a0'),
+        topic('b', BOARD, 'a1', { side: 'LEFT' }),
+      ],
+      { relationships: [relationship('r', 'a1', 'b')] },
+    ),
     [],
   );
   history = new MindMapHistory(storeHistoryTarget());
-  unsubscribe = subscribeMindMapChanges(({ ids, previous, settingsPrevious, selectionPrevious }) =>
-    history.record(ids, previous, { settingsPrevious, selectionPrevious }),
+  unsubscribe = subscribeMindMapChanges(
+    ({ ids, previous, settingsPrevious, selectionPrevious, structure }) =>
+      history.record(ids, previous, { settingsPrevious, selectionPrevious, structure }),
   );
 });
 afterEach(() => unsubscribe());
@@ -128,5 +136,31 @@ describe('MindMapHistory', () => {
       topic('a', BOARD, 'a0', { side: 'RIGHT', style: { italic: true }, version: 2 }),
     ]);
     expect(history.undo()).toBe('blocked');
+  });
+
+  it('undoes a topic delete together with the relationships it took, and redoes both', () => {
+    store().applyEdit(removeTopics(treeOf(store().topics), ['a']));
+    expect(store().relationships.r).toBeUndefined();
+
+    expect(history.undo()).toBe('applied');
+    expect(store().topics.a1).toBeDefined();
+    expect(store().relationships.r).toMatchObject({ fromTopicId: 'a1', toTopicId: 'b' });
+
+    expect(history.redo()).toBe('applied');
+    expect(store().topics.a1).toBeUndefined();
+    expect(store().relationships.r).toBeUndefined();
+  });
+
+  it('undoes a relationship change; blocked when someone else changed the relationship since', () => {
+    store().updateRelationship('r', { label: 'Mine' });
+    expect(history.undo()).toBe('applied');
+    expect(store().relationships.r?.label).toBe('');
+
+    history.redo();
+    store().applyAuthoritative([], null, {
+      relationships: [relationship('r', 'a1', 'b', { label: 'Theirs', version: 2 })],
+    });
+    expect(history.undo()).toBe('blocked');
+    expect(store().relationships.r?.label).toBe('Theirs');
   });
 });

@@ -1,0 +1,255 @@
+import type {
+  MindMapBoundary,
+  MindMapOperation,
+  MindMapSummary,
+  MindMapTopic,
+} from '@board/contracts';
+
+import {
+  type MindMapStructure,
+  normalizeRange,
+  orderedChildren,
+  type StructureKind,
+} from '../model/structure';
+import type { ConfirmedState } from './confirmed-state';
+import { diffBoundary, diffRelationship, diffSummary } from './structure-diff';
+import { diffTopic, type TopicDiff } from './topic-diff';
+
+/*
+ * Builds the next operation batch from the local changes (dirty ids) and the confirmed server state, in the order the
+ * server needs:
+ *   1. topic adds and restores, parent-first;
+ *   2. range adds and restores (summaries before boundaries);
+ *   3. relationship adds and restores;
+ *   4. updates: topics (moves included), ranges, relationships;
+ *   5. deletes: relationships, then ranges, then topics (topmost only).
+ * What the server does on its own is not sent (its result brings the states): deleting a topic deletes its subtree,
+ * the relationships touching it and the summaries of deleted summary topics; deleting a summary deletes its summary
+ * topic subtree, restoring one restores the summary topic; ranges of parents whose children change are normalised.
+ * Ruling S2: a summary topic is never added, deleted or restored in the batch that adds, deletes or restores its
+ * summary (`ADD_SUMMARY` creates it); its descendants follow in the next batch.
+ */
+
+export type DirtyStructure = { [K in StructureKind]: Set<string> };
+
+export interface BatchBuilderInput {
+  /** Local editor state. */
+  topics: Readonly<Record<string, MindMapTopic>>;
+  structure: MindMapStructure;
+  server: ConfirmedState;
+  /** Dirty ids: the builder removes those it sends completely or that need nothing. */
+  dirty: Set<string>;
+  structureDirty: DirtyStructure;
+  /** Expected versions (adopted states keep the version the user edited). */
+  expectedVersion(id: string, confirmed: number): number;
+  expectedStructureVersion(kind: StructureKind, id: string, confirmed: number): number;
+  /** An object needs nothing (any longer). */
+  settled(id: string): void;
+  settledStructure(kind: StructureKind, id: string): void;
+  limit: number;
+}
+
+interface Candidate {
+  diff: TopicDiff;
+  /** Clears the dirty mark (the operation was sent completely). */
+  done: () => void;
+}
+
+const isLifecycle = (op: MindMapOperation, kind: 'ADD' | 'RESTORE' | 'DELETE') =>
+  op.type.startsWith(`${kind}_`);
+const isUpdate = (op: MindMapOperation) => op.type.startsWith('UPDATE_');
+
+export function buildBatch(input: BatchBuilderInput): MindMapOperation[] {
+  const { topics: current, structure, server, dirty, structureDirty } = input;
+  const groups = {
+    topicAdds: [] as Candidate[],
+    rangeAdds: [] as Candidate[],
+    relationshipAdds: [] as Candidate[],
+    topicUpdates: [] as Candidate[],
+    rangeUpdates: [] as Candidate[],
+    relationshipUpdates: [] as Candidate[],
+    relationshipDeletes: [] as Candidate[],
+    rangeDeletes: [] as Candidate[],
+    topicDeletes: [] as Candidate[],
+  };
+
+  // Topics locally removed that are live on the server: their deletion is sent (or implied by an ancestor's).
+  const removed = new Set([...dirty].filter((id) => !current[id] && server.get(id)));
+  /** Whether a range would be left without members (or parent) by the local topic changes. */
+  const predictedMembers = (range: MindMapSummary | MindMapBoundary): string[] =>
+    current[range.parentTopicId]
+      ? normalizeRange(range.memberIds, orderedChildren(current, range.parentTopicId))
+      : [];
+
+  // Summaries first: their lifecycle decides what is sent for their summary topics (S2).
+  /** Summary topics not sent as topic operations, with whether their summary is added or restored (created). */
+  const ownedTopics = new Map<string, 'created' | 'deleted'>();
+  const rangeCandidate = (kind: 'boundaries' | 'summaries', id: string) => {
+    const confirmed = server.structure[kind].get(id);
+    const base = confirmed && {
+      ...confirmed,
+      version: input.expectedStructureVersion(kind, id, confirmed.version),
+    };
+    const local = structure[kind][id];
+    const done = () => structureDirty[kind].delete(id);
+    const skip = () => {
+      done();
+      input.settledStructure(kind, id);
+    };
+    if (base && !local && predictedMembers(base).length === 0) {
+      // Deleted by the server's normalisation (members or parent gone), with its summary topic subtree.
+      if (kind === 'summaries') ownedTopics.set((base as MindMapSummary).topicId, 'deleted');
+      skip();
+      return;
+    }
+    // Members the server will drop itself are not sent (`predictedMembers` of the confirmed state).
+    const expected = base && local ? { ...base, memberIds: predictedMembers(base) } : base;
+    const diff =
+      kind === 'summaries'
+        ? diffSummary(
+            expected as MindMapSummary | undefined,
+            local as MindMapSummary | undefined,
+            server.structure.summaries.tombstone(id),
+            current[(local as MindMapSummary | undefined)?.topicId ?? '']?.title ?? '',
+          )
+        : diffBoundary(
+            expected as MindMapBoundary | undefined,
+            local as MindMapBoundary | undefined,
+            server.structure.boundaries.tombstone(id),
+          );
+    if (!diff) {
+      skip();
+      return;
+    }
+    const { operation } = diff;
+    if (kind === 'summaries' && !isUpdate(operation)) {
+      const summary = (local ?? base ?? server.structure.summaries.tombstone(id)) as MindMapSummary;
+      const topicId = summary.topicId;
+      ownedTopics.set(topicId, isLifecycle(operation, 'DELETE') ? 'deleted' : 'created');
+    }
+    const candidate = { diff, done };
+    if (isLifecycle(operation, 'ADD') || isLifecycle(operation, 'RESTORE'))
+      return { group: 'add' as const, candidate, range: local! };
+    if (isLifecycle(operation, 'DELETE')) groups.rangeDeletes.push(candidate);
+    else groups.rangeUpdates.push(candidate);
+    return undefined;
+  };
+  const rangeAdds: { candidate: Candidate; range: MindMapSummary | MindMapBoundary }[] = [];
+  for (const kind of ['summaries', 'boundaries'] as const) {
+    for (const id of [...structureDirty[kind]]) {
+      const add = rangeCandidate(kind, id);
+      if (add) rangeAdds.push(add);
+    }
+  }
+
+  // Topics: parents before children (adds, restores and moves under new topics need their parent).
+  const depth = (id: string): number => {
+    let result = 0;
+    const seen = new Set<string>();
+    for (let topic = current[id]; topic?.parentId && !seen.has(topic.id); result++) {
+      seen.add(topic.id);
+      topic = current[topic.parentId];
+    }
+    return result;
+  };
+  const rank = (id: string) => (current[id] ? depth(id) : Number.MAX_SAFE_INTEGER);
+  /** Only the topmost deletion is sent: the server deletes the subtree and reports it in the result. */
+  const implied = (id: string) => {
+    const base = server.get(id);
+    return !!base && !current[id] && base.parentId !== null && removed.has(base.parentId);
+  };
+  /** Under a summary topic its summary creates in this batch: sent in the next batch. */
+  const underCreatedSummaryTopic = (id: string) => {
+    const seen = new Set<string>();
+    for (
+      let p = current[id]?.parentId ?? null;
+      p !== null && !seen.has(p);
+      p = current[p]?.parentId ?? null
+    ) {
+      seen.add(p);
+      if (ownedTopics.get(p) === 'created') return true;
+    }
+    return false;
+  };
+  const deferred = new Set<string>();
+  for (const id of [...dirty].sort((a, b) => rank(a) - rank(b))) {
+    // Left dirty: the batch result brings their server state, then nothing is left to send.
+    if (implied(id) || ownedTopics.has(id)) continue;
+    const confirmed = server.get(id);
+    const base = confirmed && {
+      ...confirmed,
+      version: input.expectedVersion(id, confirmed.version),
+    };
+    const diff = diffTopic(base, current[id], server.tombstone(id));
+    if (!diff) {
+      dirty.delete(id);
+      input.settled(id);
+      continue;
+    }
+    const { operation } = diff;
+    const done = () => dirty.delete(id);
+    if (operation.type === 'ADD_TOPIC' || operation.type === 'RESTORE_TOPIC') {
+      if (underCreatedSummaryTopic(id)) {
+        deferred.add(id);
+        continue;
+      }
+      groups.topicAdds.push({ diff, done });
+    } else if (operation.type === 'DELETE_TOPIC') {
+      groups.topicDeletes.push({ diff, done });
+    } else {
+      groups.topicUpdates.push({ diff, done });
+    }
+  }
+  // Ranges and relationships that need a deferred topic wait with it.
+  for (const { candidate, range } of rangeAdds) {
+    if (deferred.has(range.parentTopicId) || range.memberIds.some((m) => deferred.has(m))) continue;
+    groups.rangeAdds.push(candidate);
+  }
+
+  for (const id of [...structureDirty.relationships]) {
+    const confirmed = server.structure.relationships.get(id);
+    const base = confirmed && {
+      ...confirmed,
+      version: input.expectedStructureVersion('relationships', id, confirmed.version),
+    };
+    const local = structure.relationships[id];
+    const done = () => structureDirty.relationships.delete(id);
+    const skip = () => {
+      done();
+      input.settledStructure('relationships', id);
+    };
+    // Deleted with an endpoint by the server.
+    if (base && !local && (!current[base.fromTopicId] || !current[base.toTopicId])) {
+      skip();
+      continue;
+    }
+    const diff = diffRelationship(base, local, server.structure.relationships.tombstone(id));
+    if (!diff) {
+      skip();
+      continue;
+    }
+    const { operation } = diff;
+    if (isLifecycle(operation, 'ADD') || isLifecycle(operation, 'RESTORE')) {
+      if (local && (deferred.has(local.fromTopicId) || deferred.has(local.toTopicId))) continue;
+      groups.relationshipAdds.push({ diff, done });
+    } else if (isLifecycle(operation, 'DELETE')) {
+      groups.relationshipDeletes.push({ diff, done });
+    } else {
+      groups.relationshipUpdates.push({ diff, done });
+    }
+  }
+
+  const ordered = [
+    ...groups.topicAdds,
+    ...groups.rangeAdds,
+    ...groups.relationshipAdds,
+    ...groups.topicUpdates,
+    ...groups.rangeUpdates,
+    ...groups.relationshipUpdates,
+    ...groups.relationshipDeletes,
+    ...groups.rangeDeletes,
+    ...groups.topicDeletes,
+  ].slice(0, input.limit);
+  for (const { diff, done } of ordered) if (!diff.partial) done();
+  return ordered.map(({ diff }) => diff.operation);
+}

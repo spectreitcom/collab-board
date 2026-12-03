@@ -1,14 +1,19 @@
 import type { MindMapOperationRequest, MindMapSettings, MindMapTopic } from '@board/contracts';
 
+import { type MindMapStructure, STRUCTURE_KINDS, type StructureKind } from '../model/structure';
 import type { MindMapQueue, QueueEntry, QueueKey } from './offline-queue';
 
 /** Local changes are written to the offline queue after this quiet period. */
 export const PERSIST_DEBOUNCE_MS = 100;
 
-/** What a tab has not saved yet: the batch being sent and the topics (and settings) changed besides it. */
+/**
+ * What a tab has not saved yet: the batch being sent and the topics, structure objects (and settings) changed besides
+ * it.
+ */
 export interface UnsavedWork {
   inFlight: MindMapOperationRequest | null;
   dirty: Iterable<string>;
+  structure: { [K in StructureKind]: Iterable<string> };
   settings: boolean;
 }
 
@@ -18,6 +23,7 @@ export interface QueuePersisterOptions {
   /** The unsaved work at this moment; null when everything is saved (the queue is removed). */
   work(): UnsavedWork | null;
   topics(): Readonly<Record<string, MindMapTopic>>;
+  structure(): MindMapStructure;
   settings(): MindMapSettings | null;
   /** The queue could not be written (reported once per session). */
   onFailure(): void;
@@ -71,11 +77,22 @@ export class QueuePersister {
 
   private entry(work: UnsavedWork): QueueEntry {
     const topics = this.options.topics();
+    const structure = this.options.structure();
     const settings = this.options.settings();
+    const records: Partial<Pick<QueueEntry, StructureKind>> = {};
+    for (const kind of STRUCTURE_KINDS) {
+      const ids = [...work.structure[kind]];
+      if (ids.length === 0) continue;
+      const local = structure[kind] as Readonly<Record<string, unknown>>;
+      Object.assign(records, {
+        [kind]: Object.fromEntries(ids.map((id) => [id, local[id] ?? null])),
+      });
+    }
     return {
       ...this.options.key,
       inFlight: work.inFlight,
       dirty: Object.fromEntries([...work.dirty].map((id) => [id, topics[id] ?? null])),
+      ...records,
       ...(work.settings && settings ? { settings } : {}),
       updatedAt: new Date().toISOString(),
     };

@@ -1,5 +1,12 @@
 import type { MindMapOperation, MindMapSettings, MindMapTopic } from '@board/contracts';
 
+import {
+  STRUCTURE_KINDS,
+  type StructureIds,
+  type StructureKind,
+  type StructureObject,
+  type StructureStates,
+} from '../model/structure';
 import type { QueueEntry } from './offline-queue';
 
 export function adoptionMessage(count: number): string {
@@ -8,17 +15,60 @@ export function adoptionMessage(count: number): string {
     : `${count} unsaved changes from your last session are being saved`;
 }
 
+/** The structure object an operation targets (null for topic and map operations). */
+export function structureTargetOf(
+  op: MindMapOperation,
+): { kind: StructureKind; id: string } | null {
+  if ('relationshipId' in op) return { kind: 'relationships', id: op.relationshipId };
+  if ('boundaryId' in op) return { kind: 'boundaries', id: op.boundaryId };
+  if ('summaryId' in op) return { kind: 'summaries', id: op.summaryId };
+  return null;
+}
+
+/** Topics an operation batch touches (`ADD_SUMMARY` creates its summary topic). */
 export const topicIdsOf = (operations: readonly MindMapOperation[]): string[] => [
-  ...new Set(operations.flatMap((op) => ('topicId' in op ? [op.topicId] : []))),
+  ...new Set(
+    operations.flatMap((op) =>
+      'topicId' in op ? [op.topicId] : op.type === 'ADD_SUMMARY' ? [op.payload.topicId] : [],
+    ),
+  ),
 ];
+
+/** Structure objects an operation batch touches, per kind. */
+export function structureIdsOf(operations: readonly MindMapOperation[]): StructureIds {
+  const ids = {
+    relationships: new Set<string>(),
+    boundaries: new Set<string>(),
+    summaries: new Set<string>(),
+  };
+  for (const op of operations) {
+    const target = structureTargetOf(op);
+    if (target) ids[target.kind].add(target.id);
+  }
+  return {
+    relationships: [...ids.relationships],
+    boundaries: [...ids.boundaries],
+    summaries: [...ids.summaries],
+  };
+}
+
+/** Structure records of a queue entry per kind (none in MM2 queues). */
+function structureRecordsOf(
+  entry: QueueEntry,
+  kind: StructureKind,
+): Record<string, StructureObject<StructureKind> | null> {
+  return entry[kind] ?? {};
+}
 
 export interface MindMapAdoptionDeps {
   confirmed(id: string): MindMapTopic | undefined;
+  confirmedStructure(kind: StructureKind, id: string): { version: number } | undefined;
   confirmedSettings(): MindMapSettings;
   /** Puts unsaved states into the editor as a local change (the sync then sends them). */
   restoreLocal(
     states: ReadonlyMap<string, MindMapTopic | null>,
     settings: MindMapSettings | undefined,
+    structure: StructureStates,
   ): void;
   /** Writes this tab's queue (it takes over the adopted states) before the adopted entry is removed. */
   persist(): Promise<void>;
@@ -36,6 +86,8 @@ export class MindMapAdoption {
   /** Entries taken by the sync whose batches are not done yet. */
   private readonly open = new Set<QueueEntry>();
   private readonly editedVersions = new Map<string, number>();
+  /** By `kind:id`. */
+  private readonly editedStructure = new Map<string, number>();
   private editedSettings: number | null = null;
   notice: string | null = null;
 
@@ -53,6 +105,7 @@ export class MindMapAdoption {
       count +=
         (entry.inFlight?.operations.length ?? 0) +
         Object.keys(entry.dirty).length +
+        STRUCTURE_KINDS.reduce((n, kind) => n + Object.keys(entry[kind] ?? {}).length, 0) +
         (entry.settings ? 1 : 0);
     }
     if (count > 0) this.notice = adoptionMessage(count);
@@ -78,8 +131,17 @@ export class MindMapAdoption {
     return this.editedSettings ?? confirmed;
   }
 
+  /** Expected version of a structure object, as `expectedVersion`. */
+  expectedStructureVersion(kind: StructureKind, id: string, confirmed: number): number {
+    return this.editedStructure.get(`${kind}:${id}`) ?? confirmed;
+  }
+
   forget(id: string): void {
     this.editedVersions.delete(id);
+  }
+
+  forgetStructure(kind: StructureKind, id: string): void {
+    this.editedStructure.delete(`${kind}:${id}`);
   }
 
   forgetSettings(): void {
@@ -97,10 +159,32 @@ export class MindMapAdoption {
       if (topic && confirmed && !sent.has(id) && confirmed.version > topic.version)
         this.editedVersions.set(id, topic.version);
     }
+    const sentStructure = entry.inFlight ? structureIdsOf(entry.inFlight.operations) : null;
+    const structure: { [K in StructureKind]: Map<string, StructureObject<K> | null> } = {
+      relationships: new Map(),
+      boundaries: new Map(),
+      summaries: new Map(),
+    };
+    let structureCount = 0;
+    for (const kind of STRUCTURE_KINDS) {
+      const states = structure[kind] as Map<string, StructureObject<StructureKind> | null>;
+      for (const [id, object] of Object.entries(structureRecordsOf(entry, kind))) {
+        states.set(id, object);
+        structureCount++;
+        const confirmed = this.deps.confirmedStructure(kind, id);
+        if (
+          object &&
+          confirmed &&
+          !sentStructure?.[kind].includes(id) &&
+          confirmed.version > object.version
+        )
+          this.editedStructure.set(`${kind}:${id}`, object.version);
+      }
+    }
     if (entry.settings && entry.settings.version < this.deps.confirmedSettings().version)
       this.editedSettings = entry.settings.version;
-    if (!frozen && (states.size > 0 || entry.settings))
-      this.deps.restoreLocal(states, entry.settings);
+    if (!frozen && (states.size > 0 || structureCount > 0 || entry.settings))
+      this.deps.restoreLocal(states, entry.settings, structure);
     await this.deps.persist();
     await this.deps.remove(entry);
   }

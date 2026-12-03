@@ -1,6 +1,6 @@
 import { emptyTopicContent, type MindMapOperation, type MindMapTopic } from '@board/contracts';
 
-import { contentChanges } from '../model/topic-content';
+import { contentChanges, sameValue } from '../model/topic-content';
 
 /*
  * Turns local edits into mind map operations (same model as the canvas `diffElement`): the difference between the
@@ -37,12 +37,16 @@ export function diffTopic(
     };
   }
   if (!base) {
-    const { id, parentId, orderKey, side, title } = current!;
+    const { id, orderKey, title } = current!;
+    // A new floating topic is added under the root, then detached (ADD_TOPIC needs a parent).
+    const floating = current!.parentId === null;
+    const parentId = floating ? current!.boardId : current!.parentId;
+    const side = floating ? 'RIGHT' : current!.side;
     // ADD_TOPIC carries the title only; other content (set before the add was sent) follows as an update.
     const added = { ...current!, ...emptyTopicContent(), title };
     return {
       operation: { type: 'ADD_TOPIC', topicId: id, payload: { parentId, orderKey, side, title } },
-      partial: Object.keys(contentChanges(added, current!)).length > 0,
+      partial: floating || Object.keys(contentChanges(added, current!)).length > 0,
     };
   }
   const topicId = base.id;
@@ -56,17 +60,20 @@ export function diffTopic(
   const moved =
     base.parentId !== current.parentId ||
     base.orderKey !== current.orderKey ||
-    base.side !== current.side;
+    base.side !== current.side ||
+    !sameValue(base.floatingPosition, current.floatingPosition);
   const changes = contentChanges(base, current);
   const edited = Object.keys(changes).length > 0;
   if (moved) {
     const { parentId, orderKey, side } = current;
+    // `floatingPosition` detaches or repositions a floating topic (parentId null); null attaches it.
+    const floatingPosition = parentId === null ? (current.floatingPosition ?? null) : null;
     return {
       operation: {
         type: 'MOVE_TOPIC',
         topicId,
         expectedVersion,
-        payload: { parentId, orderKey, side, floatingPosition: null },
+        payload: { parentId, orderKey, side, floatingPosition },
       },
       partial: edited,
     };

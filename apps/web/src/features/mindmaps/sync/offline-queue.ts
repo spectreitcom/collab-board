@@ -1,8 +1,11 @@
 import {
   DEFAULT_MAP_APPEARANCE,
   emptyTopicContent,
+  type MindMapBoundary,
   type MindMapOperationRequest,
+  type MindMapRelationship,
   type MindMapSettings,
+  type MindMapSummary,
   type MindMapTopic,
 } from '@board/contracts';
 
@@ -28,6 +31,12 @@ export interface QueueEntry extends QueueKey {
   inFlight: MindMapOperationRequest | null;
   /** Local states (null = deleted) of topics with changes not in `inFlight`. */
   dirty: Record<string, MindMapTopic | null>;
+  /** Local states (null = deleted) of relationships with changes not in `inFlight` (absent in MM2 queues). */
+  relationships?: Record<string, MindMapRelationship | null>;
+  /** Local states (null = deleted) of boundaries with changes not in `inFlight` (absent in MM2 queues). */
+  boundaries?: Record<string, MindMapBoundary | null>;
+  /** Local states (null = deleted) of summaries with changes not in `inFlight` (absent in MM2 queues). */
+  summaries?: Record<string, MindMapSummary | null>;
   /** Local settings when the layout change is not saved yet. */
   settings?: MindMapSettings;
   updatedAt: string;
@@ -72,8 +81,10 @@ function committed(transaction: IDBTransaction): Promise<void> {
 }
 
 /**
- * Queues saved by editors before topic content and map appearance existed (MM1) lack those fields; they get the
- * defaults (what the server stores for such topics), so the editor draws them and the diff sends only real changes.
+ * Queues saved by editors before topic content and map appearance existed (MM1) lack those fields, and queues of MM2
+ * editors lack `summaryId` / `floatingPosition` on topics; they get the defaults (what the server stores for such
+ * topics), so the editor draws them and the diff sends only real changes. Structure records missing in older queues
+ * mean nothing changed there.
  */
 export function normaliseQueueEntry(entry: QueueEntry): QueueEntry {
   const dirty: Record<string, MindMapTopic | null> = {};

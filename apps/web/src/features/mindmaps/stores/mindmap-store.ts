@@ -1,6 +1,8 @@
 import {
+  BOUNDARY_TITLE_MAX_LENGTH,
   emptyTopicContent,
   type MindMapLayout,
+  type MindMapRelationship,
   type MindMapSettings,
   type MindMapSnapshot,
   type MindMapTopic,
@@ -9,6 +11,17 @@ import {
 import type { TreeEdit } from '@board/mindmap-engine';
 import { enableMapSet } from 'immer';
 
+import {
+  type MindMapStructure,
+  settleStructure,
+  STRUCTURE_KINDS,
+  type StructureIds,
+  type StructureKind,
+  type StructureStates,
+  type StructureUpdate,
+  structureOf,
+  withDescendants,
+} from '../model/structure';
 import { sameValue } from '../model/topic-content';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
@@ -36,15 +49,21 @@ export type TopicContentChanges = Partial<
   Pick<MindMapTopic, 'note' | 'markers' | 'labels' | 'hyperlink' | 'image' | 'style'>
 >;
 
+/** Fields of a relationship the user edits. */
+export type RelationshipChanges = Partial<
+  Pick<MindMapRelationship, 'label' | 'controls' | 'startArrow' | 'endArrow'>
+>;
+
 /** Map settings the user edits (layout and appearance). */
 export type MapSettingsChanges = Partial<
   Pick<MindMapSettings, 'layout' | 'theme' | 'branchColoring' | 'lineStyle'>
 >;
 
-interface MindMapState {
+interface MindMapState extends MindMapStructure {
   session: MindMapSession | null;
   /** Live topics by id (the root has `id === boardId`) — the client-side editor model. */
   topics: Record<string, MindMapTopic>;
+  // `relationships`, `boundaries`, `summaries`: live structure objects by id (`MindMapStructure`).
   settings: MindMapSettings | null;
   selection: string[];
   primary: string | null;
@@ -60,8 +79,16 @@ interface MindMapState {
   view: MindMapView;
 
   start: (session: MindMapSession, snapshot: MindMapSnapshot, collapsed: Iterable<string>) => void;
-  /** Applies a structure edit of `@board/mindmap-engine` (removed topics take their subtrees), then selects. */
+  /**
+   * Applies a structure edit of `@board/mindmap-engine` (removed topics take their subtrees), with the server's
+   * cascades (`settleStructure`): relationships of removed topics go, ranges keep their contiguous members, a summary
+   * and its summary topic go together. Then selects.
+   */
   applyEdit: (edit: TreeEdit) => void;
+  /** Changes a relationship (label, control points, arrows) as one change. */
+  updateRelationship: (id: string, changes: RelationshipChanges) => void;
+  /** Changes a boundary's title as one change (cut to the length limit). */
+  renameBoundary: (id: string, title: string) => void;
   rename: (id: string, title: string) => void;
   select: (ids: readonly string[], primary: string | null) => void;
   startEditing: (id: string, initialText?: string) => void;
@@ -93,22 +120,37 @@ interface MindMapState {
   setLayout: (layout: MindMapLayout) => void;
   setView: (view: MindMapView) => void;
   /**
-   * Applies server state that replaces the local one (commits, conflicts, remote changes): upserts `topics`, drops
-   * soft-deleted ones, takes over `settings`. Not reported as a local change.
+   * Applies server state that replaces the local one (commits, conflicts, remote changes): upserts `topics` and
+   * structure objects, drops soft-deleted ones, takes over `settings`. Not reported as a local change.
    */
-  applyAuthoritative: (topics: readonly MindMapTopic[], settings?: MindMapSettings | null) => void;
+  applyAuthoritative: (
+    topics: readonly MindMapTopic[],
+    settings?: MindMapSettings | null,
+    structure?: StructureUpdate,
+  ) => void;
   /**
-   * Takes over server metadata (version, authors, timestamps) of committed topics and the settings version, keeping
-   * the local content (edits made while the batch was in flight). Not reported as a local change.
+   * Takes over server metadata (version, authors, timestamps) of committed topics and structure objects and the
+   * settings version, keeping the local content (edits made while the batch was in flight). Not reported as a local
+   * change.
    */
-  acknowledge: (topics: readonly MindMapTopic[], settings?: MindMapSettings | null) => void;
+  acknowledge: (
+    topics: readonly MindMapTopic[],
+    settings?: MindMapSettings | null,
+    structure?: StructureUpdate,
+  ) => void;
   /**
-   * Puts topics back into given states (null = absent, together with the local descendants) as a local change — used by undo and redo, which also restore
-   * the settings and the selection of the step.
+   * Puts topics and structure objects back into given states (null = absent; an absent topic takes its local
+   * descendants) as a local change — used by undo and redo, which also restore the settings and the selection of the
+   * step, and by adoption. Relationships without both endpoints and ranges without their parent or summary topic are
+   * left out (e.g. the other endpoint was deleted by someone else meanwhile).
    */
   restoreStates: (
     states: ReadonlyMap<string, MindMapTopic | null>,
-    options?: { settings?: MindMapSettings; selection?: MindMapSelection },
+    options?: {
+      settings?: MindMapSettings;
+      selection?: MindMapSelection;
+      structure?: StructureStates;
+    },
   ) => void;
   reset: () => void;
 }
@@ -121,6 +163,8 @@ export interface MindMapChange {
   settingsPrevious?: MindMapSettings;
   /** Selection before the change (undo restores it). */
   selectionPrevious: MindMapSelection;
+  /** Changed relationships, boundaries and summaries with the structure before the change. */
+  structure?: { ids: StructureIds; previous: MindMapStructure };
 }
 type ChangeListener = (change: MindMapChange) => void;
 const changeListeners = new Set<ChangeListener>();
@@ -135,31 +179,11 @@ export function subscribeMindMapChanges(listener: ChangeListener): () => void {
 }
 
 function changed(change: MindMapChange): void {
-  if (change.ids.length === 0 && !change.settingsPrevious) return;
+  const structure = change.structure;
+  const structureChanged =
+    !!structure && STRUCTURE_KINDS.some((kind) => structure.ids[kind].length > 0);
+  if (change.ids.length === 0 && !change.settingsPrevious && !structureChanged) return;
   for (const listener of changeListeners) listener(change);
-}
-
-/** `ids` and all their descendants among `topics`. */
-function withDescendants(
-  topics: Readonly<Record<string, MindMapTopic>>,
-  ids: Iterable<string>,
-): Set<string> {
-  const children = new Map<string, string[]>();
-  for (const topic of Object.values(topics)) {
-    if (topic.parentId === null) continue;
-    const list = children.get(topic.parentId);
-    if (list) list.push(topic.id);
-    else children.set(topic.parentId, [topic.id]);
-  }
-  const result = new Set<string>();
-  const stack = [...ids];
-  while (stack.length > 0) {
-    const id = stack.pop()!;
-    if (result.has(id) || !topics[id]) continue;
-    result.add(id);
-    stack.push(...(children.get(id) ?? []));
-  }
-  return result;
 }
 
 /** Whether `ancestorId` is a proper ancestor of `id`. */
@@ -204,6 +228,42 @@ function ancestorsOf(
 }
 
 type Draft = Pick<MindMapState, 'topics' | 'selection' | 'primary' | 'editing' | 'session'>;
+
+const structureOfState = (state: MindMapStructure): MindMapStructure => ({
+  relationships: state.relationships,
+  boundaries: state.boundaries,
+  summaries: state.summaries,
+});
+
+type TouchedStructure = { [K in StructureKind]: Set<string> };
+
+const touchedNothing = (): TouchedStructure => ({
+  relationships: new Set(),
+  boundaries: new Set(),
+  summaries: new Set(),
+});
+
+function mergeTouched(into: TouchedStructure, from: TouchedStructure): void {
+  for (const kind of STRUCTURE_KINDS) for (const id of from[kind]) into[kind].add(id);
+}
+
+const idsOf = (touched: TouchedStructure): StructureIds => ({
+  relationships: [...touched.relationships],
+  boundaries: [...touched.boundaries],
+  summaries: [...touched.summaries],
+});
+
+/** Upserts live server states of structure objects and drops soft-deleted ones. */
+function putStructure(state: MindMapStructure, update: StructureUpdate | undefined): void {
+  for (const kind of STRUCTURE_KINDS) {
+    const records = state[kind] as Record<string, StructureUpdateItem>;
+    for (const item of (update?.[kind] ?? []) as readonly StructureUpdateItem[]) {
+      if (item.deletedAt === null) records[item.id] = item;
+      else delete records[item.id];
+    }
+  }
+}
+type StructureUpdateItem = NonNullable<StructureUpdate[StructureKind]>[number];
 
 /** Selected (and edited) topics inside folded branches hand the selection over to the folded topic. */
 function selectFoldedInstead(state: Draft, folded: (id: string) => boolean): void {
@@ -255,6 +315,9 @@ export const useMindMapStore = create<MindMapState>()(
     return {
       session: null,
       topics: {},
+      relationships: {},
+      boundaries: {},
+      summaries: {},
       settings: null,
       selection: [],
       primary: null,
@@ -267,6 +330,7 @@ export const useMindMapStore = create<MindMapState>()(
         set((state) => {
           state.session = session;
           state.topics = Object.fromEntries(snapshot.topics.map((t) => [t.id, t]));
+          Object.assign(state, structureOf(snapshot));
           state.settings = snapshot.settings;
           state.selection = state.topics[session.boardId] ? [session.boardId] : [];
           state.primary = state.selection[0] ?? null;
@@ -278,12 +342,16 @@ export const useMindMapStore = create<MindMapState>()(
 
       applyEdit: (edit) => {
         const previous = get().topics;
+        const structurePrevious = structureOfState(get());
         const selectionPrevious = selectionOf();
         const touched: string[] = [];
+        const touchedStructure = touchedNothing();
         set((state) => {
           const now = new Date().toISOString();
           const userId = state.session?.userId ?? '';
           const boardId = state.session?.boardId ?? '';
+          // Parents whose children change: their ranges are normalised (as the server does).
+          const affected = new Set<string>();
           for (const add of edit.add ?? []) {
             state.topics[add.id] = {
               id: add.id,
@@ -293,6 +361,7 @@ export const useMindMapStore = create<MindMapState>()(
               side: add.side,
               title: add.title,
               ...emptyTopicContent(),
+              summaryId: add.summaryId ?? null,
               version: 1,
               createdBy: userId,
               updatedBy: userId,
@@ -300,23 +369,91 @@ export const useMindMapStore = create<MindMapState>()(
               updatedAt: now,
               deletedAt: null,
             };
+            affected.add(add.parentId);
             touched.push(add.id);
           }
           for (const move of edit.move ?? []) {
             const topic = state.topics[move.id];
             if (!topic) continue;
+            if (topic.parentId !== null) affected.add(topic.parentId);
             topic.parentId = move.parentId;
             topic.orderKey = move.orderKey;
             topic.side = move.side;
+            if (move.parentId !== null) topic.floatingPosition = null;
+            else if (move.floatingPosition !== undefined)
+              topic.floatingPosition = move.floatingPosition && { ...move.floatingPosition };
+            if (move.parentId !== null) affected.add(move.parentId);
             topic.updatedAt = now;
             topic.updatedBy = userId;
             touched.push(move.id);
           }
           // Topics moved out of a removed topic (remove keeping children) survive: `move` is applied first.
           for (const id of withDescendants(state.topics, edit.remove ?? [])) {
+            const parentId = state.topics[id]!.parentId;
+            if (parentId !== null) affected.add(parentId);
+            affected.add(id);
             delete state.topics[id];
             touched.push(id);
           }
+          for (const add of edit.relationships?.add ?? []) {
+            const [start, end] = add.controls;
+            state.relationships[add.id] = {
+              id: add.id,
+              boardId,
+              fromTopicId: add.fromTopicId,
+              toTopicId: add.toTopicId,
+              label: '',
+              controls: [{ ...start }, { ...end }],
+              startArrow: 'NONE',
+              endArrow: 'ARROW',
+              version: 1,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            };
+            touchedStructure.relationships.add(add.id);
+          }
+          for (const id of edit.relationships?.remove ?? []) {
+            if (!state.relationships[id]) continue;
+            delete state.relationships[id];
+            touchedStructure.relationships.add(id);
+          }
+          for (const range of edit.ranges?.add ?? []) {
+            const common = {
+              id: range.id,
+              boardId,
+              parentTopicId: range.parentTopicId,
+              memberIds: [...range.memberIds],
+              version: 1,
+              createdAt: now,
+              updatedAt: now,
+              deletedAt: null,
+            };
+            if (range.kind === 'BOUNDARY') {
+              state.boundaries[range.id] = { ...common, title: '' };
+              touchedStructure.boundaries.add(range.id);
+            } else if (range.topicId) {
+              state.summaries[range.id] = { ...common, topicId: range.topicId };
+              touchedStructure.summaries.add(range.id);
+            }
+            affected.add(range.parentTopicId);
+          }
+          const removedSummaryTopics: string[] = [];
+          for (const id of edit.ranges?.remove ?? []) {
+            if (state.boundaries[id]) {
+              delete state.boundaries[id];
+              touchedStructure.boundaries.add(id);
+            }
+            const summary = state.summaries[id];
+            if (summary) {
+              removedSummaryTopics.push(summary.topicId);
+              delete state.summaries[id];
+              touchedStructure.summaries.add(id);
+            }
+          }
+          const settled = settleStructure(state, affected, removedSummaryTopics, now);
+          touched.push(...settled.removedTopics);
+          mergeTouched(touchedStructure, settled.touched);
           if (state.topics[edit.select]) {
             state.selection = [edit.select];
             state.primary = edit.select;
@@ -324,7 +461,59 @@ export const useMindMapStore = create<MindMapState>()(
           state.editing = edit.edit && state.topics[edit.select] ? { id: edit.select } : null;
           repairSelection(state);
         });
-        changed({ ids: [...new Set(touched)], previous, selectionPrevious });
+        changed({
+          ids: [...new Set(touched)],
+          previous,
+          selectionPrevious,
+          structure: { ids: idsOf(touchedStructure), previous: structurePrevious },
+        });
+      },
+
+      updateRelationship: (id, changes) => {
+        const current = get().relationships[id];
+        if (!current) return;
+        const fields = (Object.keys(changes) as (keyof RelationshipChanges)[]).filter(
+          (field) => changes[field] !== undefined && !sameValue(current[field], changes[field]),
+        );
+        if (fields.length === 0) return;
+        const structurePrevious = structureOfState(get());
+        const selectionPrevious = selectionOf();
+        set((state) => {
+          const relationship = state.relationships[id]!;
+          Object.assign(relationship, Object.fromEntries(fields.map((f) => [f, changes[f]])));
+          relationship.updatedAt = new Date().toISOString();
+        });
+        changed({
+          ids: [],
+          previous: get().topics,
+          selectionPrevious,
+          structure: {
+            ids: { relationships: [id], boundaries: [], summaries: [] },
+            previous: structurePrevious,
+          },
+        });
+      },
+
+      renameBoundary: (id, title) => {
+        const current = get().boundaries[id];
+        const next = title.slice(0, BOUNDARY_TITLE_MAX_LENGTH);
+        if (!current || current.title === next) return;
+        const structurePrevious = structureOfState(get());
+        const selectionPrevious = selectionOf();
+        set((state) => {
+          const boundary = state.boundaries[id]!;
+          boundary.title = next;
+          boundary.updatedAt = new Date().toISOString();
+        });
+        changed({
+          ids: [],
+          previous: get().topics,
+          selectionPrevious,
+          structure: {
+            ids: { relationships: [], boundaries: [id], summaries: [] },
+            previous: structurePrevious,
+          },
+        });
       },
 
       rename: (id, title) => {
@@ -468,18 +657,29 @@ export const useMindMapStore = create<MindMapState>()(
           state.view = view;
         }),
 
-      applyAuthoritative: (topics, settings) =>
+      applyAuthoritative: (topics, settings, structure) =>
         set((state) => {
           for (const topic of topics) {
             if (topic.deletedAt === null) state.topics[topic.id] = topic;
             else delete state.topics[topic.id];
           }
+          putStructure(state, structure);
           if (settings) state.settings = settings;
           repairSelection(state);
         }),
 
-      acknowledge: (topics, settings) =>
+      acknowledge: (topics, settings, structure) =>
         set((state) => {
+          for (const kind of STRUCTURE_KINDS) {
+            const records = state[kind] as Record<string, StructureUpdateItem>;
+            for (const committed of (structure?.[kind] ?? []) as readonly StructureUpdateItem[]) {
+              const object = records[committed.id];
+              if (!object || committed.deletedAt !== null) continue;
+              object.version = committed.version;
+              object.createdAt = committed.createdAt;
+              object.updatedAt = committed.updatedAt;
+            }
+          }
           for (const committed of topics) {
             const topic = state.topics[committed.id];
             if (!topic || committed.deletedAt !== null) continue;
@@ -494,9 +694,11 @@ export const useMindMapStore = create<MindMapState>()(
 
       restoreStates: (states, options = {}) => {
         const previous = get().topics;
+        const structurePrevious = structureOfState(get());
         const settingsPrevious = get().settings;
         const selectionPrevious = selectionOf();
         const ids = new Set(states.keys());
+        const touchedStructure = touchedNothing();
         set((state) => {
           const absent: string[] = [];
           for (const [id, topic] of states) {
@@ -508,6 +710,20 @@ export const useMindMapStore = create<MindMapState>()(
             delete state.topics[id];
             ids.add(id);
           }
+          for (const kind of STRUCTURE_KINDS) {
+            const records = state[kind] as Record<string, StructureUpdateItem>;
+            const restored = options.structure?.[kind] as
+              ReadonlyMap<string, StructureUpdateItem | null> | undefined;
+            for (const [id, object] of restored ?? []) {
+              if (object) records[id] = object;
+              else delete records[id];
+              touchedStructure[kind].add(id);
+            }
+          }
+          // Objects whose topics are gone (deleted by someone else meanwhile) are left out.
+          const settled = settleStructure(state, []);
+          for (const id of settled.removedTopics) ids.add(id);
+          mergeTouched(touchedStructure, settled.touched);
           if (options.settings) state.settings = options.settings;
           if (options.selection) {
             state.selection = [...options.selection.selection];
@@ -521,6 +737,7 @@ export const useMindMapStore = create<MindMapState>()(
           previous,
           ...(options.settings && settingsPrevious ? { settingsPrevious } : {}),
           selectionPrevious,
+          structure: { ids: idsOf(touchedStructure), previous: structurePrevious },
         });
       },
 
@@ -528,6 +745,9 @@ export const useMindMapStore = create<MindMapState>()(
         set((state) => {
           state.session = null;
           state.topics = {};
+          state.relationships = {};
+          state.boundaries = {};
+          state.summaries = {};
           state.settings = null;
           state.selection = [];
           state.primary = null;

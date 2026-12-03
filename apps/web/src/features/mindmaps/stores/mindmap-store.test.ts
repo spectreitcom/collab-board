@@ -1,8 +1,25 @@
 import { DEFAULT_MAP_APPEARANCE, TOPIC_TITLE_MAX_LENGTH } from '@board/contracts';
-import { addChild, removeTopicKeepChildren, removeTopics } from '@board/mindmap-engine';
+import {
+  addChild,
+  addSummary,
+  detach,
+  moveTo,
+  removeTopicKeepChildren,
+  removeTopics,
+} from '@board/mindmap-engine';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { BOARD, ids, SESSION, snapshot, topic, treeOf } from '../test-fixtures';
+import {
+  BOARD,
+  boundary,
+  ids,
+  relationship,
+  SESSION,
+  snapshot,
+  summary,
+  topic,
+  treeOf,
+} from '../test-fixtures';
 import {
   isFolded,
   type MindMapChange,
@@ -265,5 +282,162 @@ describe('useMindMapStore', () => {
       expect(sides()).toEqual(before);
     }
     expect(changes.every((change) => change.ids.length === 0)).toBe(true);
+  });
+});
+
+describe('useMindMapStore structure', () => {
+  const start = () =>
+    store().start(
+      SESSION,
+      snapshot(
+        [
+          topic('a', BOARD, 'a0', { side: 'RIGHT' }),
+          topic('c1', 'a', 'a1'),
+          topic('c2', 'a', 'a2'),
+          topic('c3', 'a', 'a3'),
+          topic('s', 'a', 'a0', { summaryId: 'sum' }),
+          topic('s1', 's', 'a0'),
+          topic('b', BOARD, 'a1', { side: 'LEFT' }),
+        ],
+        {
+          relationships: [relationship('r', 'c1', 'b'), relationship('r2', 's1', 'b')],
+          boundaries: [boundary('g', 'a', ['c1', 'c2'])],
+          summaries: [summary('sum', 'a', ['c2', 'c3'], 's')],
+        },
+      ),
+      [],
+    );
+  const tree = () => treeOf(store().topics, store());
+
+  it('starts with the snapshot relationships, boundaries and summaries', () => {
+    start();
+    expect(Object.keys(store().relationships)).toEqual(['r', 'r2']);
+    expect(store().boundaries.g?.memberIds).toEqual(['c1', 'c2']);
+    expect(store().summaries.sum?.topicId).toBe('s');
+  });
+
+  it('removing a topic takes its relationships and shrinks the ranges, reported as one change', () => {
+    start();
+    store().applyEdit(removeTopics(tree(), ['c2']));
+
+    expect(store().relationships.r).toBeDefined();
+    expect(store().boundaries.g?.memberIds).toEqual(['c1']);
+    expect(store().summaries.sum?.memberIds).toEqual(['c3']);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]!.structure?.ids).toEqual({
+      relationships: [],
+      boundaries: ['g'],
+      summaries: ['sum'],
+    });
+    expect(changes[0]!.structure?.previous.boundaries.g?.memberIds).toEqual(['c1', 'c2']);
+  });
+
+  it('a range left without members is deleted; a summary takes its summary topic subtree', () => {
+    start();
+    store().applyEdit(removeTopics(tree(), ['c2', 'c3']));
+
+    expect(store().summaries.sum).toBeUndefined();
+    expect(store().topics.s).toBeUndefined();
+    expect(store().topics.s1).toBeUndefined();
+    expect(store().relationships.r2).toBeUndefined();
+    expect(changes[0]!.ids).toEqual(expect.arrayContaining(['c2', 'c3', 's', 's1']));
+  });
+
+  it('deleting a summary topic deletes its summary, and removing a summary its topic', () => {
+    start();
+    store().applyEdit(removeTopics(tree(), ['s']));
+    expect(store().summaries.sum).toBeUndefined();
+    expect(store().topics.s1).toBeUndefined();
+
+    start();
+    store().applyEdit({ ranges: { remove: ['sum'] }, select: 'a', edit: false });
+    expect(store().topics.s).toBeUndefined();
+    expect(store().topics.s1).toBeUndefined();
+    expect(store().boundaries.g).toBeDefined();
+  });
+
+  it('moving a member to another parent shrinks the range; removing the parent deletes its ranges', () => {
+    start();
+    store().applyEdit(moveTo(tree(), 'c1', { parentId: 'b', index: 0 })!);
+    expect(store().boundaries.g?.memberIds).toEqual(['c2']);
+
+    store().applyEdit(removeTopics(tree(), ['a']));
+    expect(store().boundaries).toEqual({});
+    expect(store().summaries).toEqual({});
+    expect(store().relationships.r).toBeDefined();
+    expect(store().relationships.r2).toBeUndefined();
+  });
+
+  it('adds relationships and ranges from an edit, and a summary topic with its summary', () => {
+    start();
+    store().applyEdit({
+      relationships: {
+        add: [
+          {
+            id: 'new-r',
+            fromTopicId: 'c3',
+            toTopicId: 'b',
+            controls: [
+              { dx: 1, dy: 2 },
+              { dx: 3, dy: 4 },
+            ],
+          },
+        ],
+      },
+      ranges: { add: [{ id: 'new-g', kind: 'BOUNDARY', parentTopicId: 'a', memberIds: ['c3'] }] },
+      select: 'c3',
+      edit: false,
+    });
+    expect(store().relationships['new-r']).toMatchObject({
+      label: '',
+      startArrow: 'NONE',
+      endArrow: 'ARROW',
+      version: 1,
+      deletedAt: null,
+    });
+    expect(store().boundaries['new-g']).toMatchObject({ title: '', memberIds: ['c3'] });
+
+    store().applyEdit(addSummary(tree(), ['c1'], 'sum2', 't2')!);
+    expect(store().topics.t2).toMatchObject({ summaryId: 'sum2', parentId: 'a' });
+    expect(store().summaries.sum2).toMatchObject({ topicId: 't2', memberIds: ['c1'] });
+    expect(store().editing).toEqual({ id: 't2' });
+  });
+
+  it('detaching a topic sets its floating position', () => {
+    start();
+    store().applyEdit(detach(tree(), 'c3', { x: 10, y: 20 })!);
+    expect(store().topics.c3).toMatchObject({ parentId: null, floatingPosition: { x: 10, y: 20 } });
+    expect(store().summaries.sum?.memberIds).toEqual(['c2']);
+  });
+
+  it('restoring states leaves out relationships whose endpoint is gone', () => {
+    start();
+    const r = store().relationships.r!;
+    store().applyEdit(removeTopics(tree(), ['c1']));
+    store().applyAuthoritative([
+      { ...topic('b', BOARD, 'a1'), deletedAt: '2026-12-02T12:00:00.000Z' },
+    ]);
+
+    store().restoreStates(new Map([['c1', topic('c1', 'a', 'a1')]]), {
+      structure: { relationships: new Map([['r', r]]) },
+    });
+    expect(store().topics.c1).toBeDefined();
+    expect(store().relationships.r).toBeUndefined();
+  });
+
+  it('applies and acknowledges server states of structure objects', () => {
+    start();
+    store().applyAuthoritative([], null, {
+      relationships: [relationship('r', 'c1', 'b', { label: 'x', version: 2 })],
+      boundaries: [boundary('g', 'a', ['c1'], { deletedAt: '2026-12-02T12:00:00.000Z' })],
+    });
+    expect(store().relationships.r?.label).toBe('x');
+    expect(store().boundaries.g).toBeUndefined();
+
+    store().updateRelationship('r', { label: 'local' });
+    store().acknowledge([], null, {
+      relationships: [relationship('r', 'c1', 'b', { version: 3 })],
+    });
+    expect(store().relationships.r).toMatchObject({ label: 'local', version: 3 });
   });
 });

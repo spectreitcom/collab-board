@@ -1,10 +1,13 @@
 import type {
   CommittedMindMapOperation,
+  MindMapBoundary,
   MindMapConflict,
   MindMapOperation,
   MindMapOperationRequest,
   MindMapOperationResult,
+  MindMapRelationship,
   MindMapSettings,
+  MindMapSummary,
   MindMapTopic,
 } from '@board/contracts';
 import { ApiError, type MindMapsApi, mindMapConflictsOf } from '@board/api-client';
@@ -12,8 +15,26 @@ import { ApiError, type MindMapsApi, mindMapConflictsOf } from '@board/api-clien
 import { isRetryable, retryDelay } from '~/lib/sync/retry';
 import type { SyncStatus } from '~/lib/sync/sync-store';
 
-import { ConfirmedState, type EditorUpdate } from './confirmed-state';
-import { MindMapAdoption, topicIdsOf } from './mindmap-adoption';
+import {
+  type MindMapStructure,
+  noStructureIds,
+  sameStructureObject,
+  STRUCTURE_KINDS,
+  type StructureIds,
+  type StructureKind,
+  type StructureObject,
+  type StructureStates,
+  type StructureUpdate,
+} from '../model/structure';
+import { buildBatch, type DirtyStructure } from './batch-builder';
+import {
+  type ConfirmedRecords,
+  ConfirmedState,
+  type EditorUpdate,
+  hasUpdate,
+  type StructureSets,
+} from './confirmed-state';
+import { MindMapAdoption, structureIdsOf, structureTargetOf, topicIdsOf } from './mindmap-adoption';
 import type { MindMapQueue, QueueEntry } from './offline-queue';
 import { QueuePersister, type UnsavedWork } from './queue-persister';
 import {
@@ -25,7 +46,6 @@ import {
   requestedParent,
 } from './rejections';
 import { settingsChanges } from '../model/topic-content';
-import { diffTopic } from './topic-diff';
 
 /** Batches stay well below the API limit (200 operations). */
 const MAX_BATCH_OPERATIONS = 100;
@@ -46,8 +66,9 @@ export const REQUEST_REFUSED_MESSAGE =
   'The server refused to save changes — they are kept and sent again. Reloading the page may help.';
 
 export type MindMapSyncApi = Pick<MindMapsApi, 'apply' | 'changes'>;
-/** A change committed on the server (by anyone): the resulting topic states and settings. */
-export type RemoteMindMapChange = Pick<CommittedMindMapOperation, 'topics' | 'settings'>;
+/** A change committed on the server (by anyone): the resulting topic, structure object and settings states. */
+export type RemoteMindMapChange = Pick<CommittedMindMapOperation, 'topics' | 'settings'> &
+  Partial<Pick<CommittedMindMapOperation, 'relationships' | 'boundaries' | 'summaries'>>;
 
 export interface MindMapSyncOptions {
   boardId: string;
@@ -56,21 +77,38 @@ export interface MindMapSyncOptions {
   clientId: string;
   /** Snapshot the editor was loaded from. */
   revision: string;
-  confirmed: { topics: readonly MindMapTopic[]; settings: MindMapSettings };
+  confirmed: {
+    topics: readonly MindMapTopic[];
+    settings: MindMapSettings;
+    relationships?: readonly MindMapRelationship[];
+    boundaries?: readonly MindMapBoundary[];
+    summaries?: readonly MindMapSummary[];
+  };
   api: MindMapSyncApi;
   /** Persists unsaved work (offline, tab close); omitted: nothing is persisted. */
   queue?: Pick<MindMapQueue, 'save' | 'remove'>;
   /** Current local editor model. */
   topics(): Readonly<Record<string, MindMapTopic>>;
+  /** Current local relationships, boundaries and summaries (none when omitted). */
+  structure?(): MindMapStructure;
   settings(): MindMapSettings | null;
-  /** Replaces local state with server state (soft-deleted topics are removed). */
-  applyAuthoritative(topics: readonly MindMapTopic[], settings?: MindMapSettings): void;
-  /** Takes over server metadata (versions) of committed topics that were edited again meanwhile. */
-  acknowledge(topics: readonly MindMapTopic[], settings?: MindMapSettings): void;
+  /** Replaces local state with server state (soft-deleted objects are removed). */
+  applyAuthoritative(
+    topics: readonly MindMapTopic[],
+    settings?: MindMapSettings,
+    structure?: StructureUpdate,
+  ): void;
+  /** Takes over server metadata (versions) of committed objects that were edited again meanwhile. */
+  acknowledge(
+    topics: readonly MindMapTopic[],
+    settings?: MindMapSettings,
+    structure?: StructureUpdate,
+  ): void;
   /** Puts adopted unsaved states back into the editor as a local change (null = deleted). */
   restoreLocal(
     states: ReadonlyMap<string, MindMapTopic | null>,
     settings: MindMapSettings | undefined,
+    structure?: StructureStates,
   ): void;
   onStatus(status: SyncStatus, message: string | null): void;
   /**
@@ -94,6 +132,8 @@ interface PendingBatch {
   request: MindMapOperationRequest;
   /** Topics the batch touches. */
   ids: string[];
+  /** Relationships, boundaries and summaries the batch touches. */
+  structure: StructureIds;
   settings: boolean;
   /** The queue of a previous session this batch comes from. */
   adopted: QueueEntry | null;
@@ -101,6 +141,25 @@ interface PendingBatch {
 
 function newer(a: string, b: string): string {
   return BigInt(a) >= BigInt(b) ? a : b;
+}
+
+const EMPTY_STRUCTURE: MindMapStructure = { relationships: {}, boundaries: {}, summaries: {} };
+
+type MutableUpdate = { [K in StructureKind]: StructureObject<K>[] };
+
+const emptyStructureUpdate = (): MutableUpdate => ({
+  relationships: [],
+  boundaries: [],
+  summaries: [],
+});
+
+/** Adds a server state of `kind` to an update for the editor. */
+function pushUpdate(
+  update: MutableUpdate,
+  kind: StructureKind,
+  item: StructureObject<StructureKind>,
+) {
+  (update[kind] as StructureObject<StructureKind>[]).push(item);
 }
 
 /**
@@ -119,6 +178,11 @@ function newer(a: string, b: string): string {
 export class MindMapSync {
   private readonly server: ConfirmedState;
   private readonly dirty = new Set<string>();
+  private readonly structureDirty: DirtyStructure = {
+    relationships: new Set(),
+    boundaries: new Set(),
+    summaries: new Set(),
+  };
   private settingsDirty = false;
   /** Prepared batches sent before new local changes: halves of rejected batches, rests of adopted ones. */
   private readonly pieces: PendingBatch[] = [];
@@ -138,19 +202,25 @@ export class MindMapSync {
   private notice: { status: SyncStatus; message: string } | null = null;
   private frozen: {
     topics: Readonly<Record<string, MindMapTopic>>;
+    structure: MindMapStructure;
     settings: MindMapSettings | null;
   } | null = null;
   private stopped = false;
 
   constructor(private readonly options: MindMapSyncOptions) {
     this.revision = options.revision;
-    this.server = new ConfirmedState(options.confirmed.topics, options.confirmed.settings);
+    this.server = new ConfirmedState(
+      options.confirmed.topics,
+      options.confirmed.settings,
+      options.confirmed,
+    );
     const { boardId, userId, clientId } = options;
     this.persister = new QueuePersister({
       queue: options.queue,
       key: { boardId, userId, clientId },
       work: () => this.unsavedWork(),
       topics: () => this.currentTopics(),
+      structure: () => this.currentStructure(),
       settings: () => this.currentSettings(),
       onFailure: () => {
         if (!this.frozen) options.onPersistFailure?.(PERSIST_FAILED_MESSAGE);
@@ -158,8 +228,10 @@ export class MindMapSync {
     });
     this.adoption = new MindMapAdoption({
       confirmed: (id) => this.server.get(id),
+      confirmedStructure: (kind, id) => this.records(kind).get(id),
       confirmedSettings: () => this.server.settings,
-      restoreLocal: (states, settings) => options.restoreLocal(states, settings),
+      restoreLocal: (states, settings, structure) =>
+        options.restoreLocal(states, settings, structure),
       persist: () => this.persister.now(),
       remove: (entry) => this.persister.remove(entry),
     });
@@ -173,10 +245,12 @@ export class MindMapSync {
     return this.revision;
   }
 
-  /** Called with the ids of locally changed topics (and whether the settings changed). */
-  markChanged(ids: readonly string[], settings = false): void {
+  /** Called with the ids of locally changed topics and structure objects (and whether the settings changed). */
+  markChanged(ids: readonly string[], settings = false, structure?: Partial<StructureIds>): void {
     if (this.frozen) return;
     for (const id of ids) this.dirty.add(id);
+    for (const kind of STRUCTURE_KINDS)
+      for (const id of structure?.[kind] ?? []) this.structureDirty[kind].add(id);
     if (settings) this.settingsDirty = true;
     this.status('saving', this.adoption.notice);
     this.schedule();
@@ -189,7 +263,9 @@ export class MindMapSync {
    * conflict instead of the change silently overwriting the other user's. Older states are ignored.
    */
   applyRemote(changes: readonly RemoteMindMapChange[]): void {
-    this.applyToEditor(this.server.receive(changes, this.busyIds(), this.settingsBusy()));
+    this.applyToEditor(
+      this.server.receive(changes, this.busyIds(), this.settingsBusy(), this.structureBusy()),
+    );
   }
 
   /** Fetches the changes committed after the current revision (the window regained focus, a revision gap). */
@@ -233,7 +309,16 @@ export class MindMapSync {
    * moment, and stops: what could not be sent stays in the offline queue for the next session.
    */
   async dispose(): Promise<void> {
-    this.frozen = { topics: { ...this.options.topics() }, settings: this.options.settings() };
+    const structure = this.options.structure?.() ?? EMPTY_STRUCTURE;
+    this.frozen = {
+      topics: { ...this.options.topics() },
+      structure: {
+        relationships: { ...structure.relationships },
+        boundaries: { ...structure.boundaries },
+        summaries: { ...structure.summaries },
+      },
+      settings: this.options.settings(),
+    };
     await this.flush();
     this.stopped = true;
     this.clearTimer();
@@ -247,9 +332,19 @@ export class MindMapSync {
   private unsavedWork(): UnsavedWork | null {
     const waiting = this.pieces.filter((piece) => !piece.adopted);
     const dirty = new Set([...this.dirty, ...waiting.flatMap((piece) => piece.ids)]);
+    const structure = {
+      relationships: new Set<string>(),
+      boundaries: new Set<string>(),
+      summaries: new Set<string>(),
+    };
+    for (const kind of STRUCTURE_KINDS) {
+      for (const id of this.structureDirty[kind]) structure[kind].add(id);
+      for (const piece of waiting) for (const id of piece.structure[kind]) structure[kind].add(id);
+    }
     const settings = this.settingsDirty || waiting.some((piece) => piece.settings);
-    if (!this.pending && dirty.size === 0 && !settings) return null;
-    return { inFlight: this.pending?.request ?? null, dirty, settings };
+    const structureCount = STRUCTURE_KINDS.reduce((n, kind) => n + structure[kind].size, 0);
+    if (!this.pending && dirty.size === 0 && structureCount === 0 && !settings) return null;
+    return { inFlight: this.pending?.request ?? null, dirty, structure, settings };
   }
 
   private schedule(): void {
@@ -320,8 +415,16 @@ export class MindMapSync {
     return this.frozen?.topics ?? this.options.topics();
   }
 
+  private currentStructure(): MindMapStructure {
+    return this.frozen?.structure ?? this.options.structure?.() ?? EMPTY_STRUCTURE;
+  }
+
   private currentSettings(): MindMapSettings | null {
     return this.frozen ? this.frozen.settings : this.options.settings();
+  }
+
+  private records(kind: StructureKind): ConfirmedRecords<StructureObject<StructureKind>> {
+    return this.server.structure[kind];
   }
 
   /** A prepared batch of `operations` (a fresh operation id unless `request` is re-sent unchanged). */
@@ -332,6 +435,7 @@ export class MindMapSync {
   ): PendingBatch {
     return {
       ids: topicIdsOf(operations),
+      structure: structureIdsOf(operations),
       settings: operations.some((op) => op.type === 'UPDATE_MAP'),
       adopted,
       request: request ?? {
@@ -345,44 +449,19 @@ export class MindMapSync {
   }
 
   private nextBatch(): PendingBatch | null {
-    const current = this.currentTopics();
-    // Parents before children (adds, restores and moves under new topics need their parent), deletions last.
-    const depth = (id: string): number => {
-      let result = 0;
-      const seen = new Set<string>();
-      for (let topic = current[id]; topic?.parentId && !seen.has(topic.id); result++) {
-        seen.add(topic.id);
-        topic = current[topic.parentId];
-      }
-      return result;
-    };
-    const rank = (id: string) => (current[id] ? depth(id) : Number.MAX_SAFE_INTEGER);
-    const ids = [...this.dirty].sort((a, b) => rank(a) - rank(b));
-    // Only the topmost deletion is sent: the server deletes the subtree and reports it in the result.
-    const removed = new Set(ids.filter((id) => !current[id] && this.server.get(id)));
-    const implied = (id: string) => {
-      const base = this.server.get(id);
-      return !!base && !current[id] && base.parentId !== null && removed.has(base.parentId);
-    };
-
-    const operations: MindMapOperation[] = [];
-    for (const id of ids) {
-      if (implied(id)) continue;
-      const confirmed = this.server.get(id);
-      const base = confirmed && {
-        ...confirmed,
-        version: this.adoption.expectedVersion(id, confirmed.version),
-      };
-      const diff = diffTopic(base, current[id], this.server.tombstone(id));
-      if (!diff) {
-        this.dirty.delete(id);
-        this.adoption.forget(id);
-        continue;
-      }
-      if (operations.length >= MAX_BATCH_OPERATIONS) break;
-      operations.push(diff.operation);
-      if (!diff.partial) this.dirty.delete(id);
-    }
+    const operations = buildBatch({
+      topics: this.currentTopics(),
+      structure: this.currentStructure(),
+      server: this.server,
+      dirty: this.dirty,
+      structureDirty: this.structureDirty,
+      expectedVersion: (id, confirmed) => this.adoption.expectedVersion(id, confirmed),
+      expectedStructureVersion: (kind, id, confirmed) =>
+        this.adoption.expectedStructureVersion(kind, id, confirmed),
+      settled: (id) => this.adoption.forget(id),
+      settledStructure: (kind, id) => this.adoption.forgetStructure(kind, id),
+      limit: MAX_BATCH_OPERATIONS,
+    });
 
     const local = this.currentSettings();
     if (this.settingsDirty && operations.length < MAX_BATCH_OPERATIONS) {
@@ -398,7 +477,20 @@ export class MindMapSync {
         this.adoption.forgetSettings();
       }
     }
+    if (operations.length === 0) this.settleLeftovers();
     return operations.length > 0 ? this.batchOf(operations, null) : null;
+  }
+
+  /**
+   * Nothing could be sent, yet changes are left (waiting for a cascade of an operation that was not sent, e.g.
+   * reverted): the server state of those objects is taken, so the editor matches what is stored.
+   */
+  private settleLeftovers(): void {
+    const ids = [...this.dirty];
+    const structure = noStructureIds();
+    for (const kind of STRUCTURE_KINDS) structure[kind] = [...this.structureDirty[kind]];
+    if (ids.length === 0 && STRUCTURE_KINDS.every((kind) => structure[kind].length === 0)) return;
+    this.revert(ids, false, structure);
   }
 
   /** Returns false when sending must stop until a retry. */
@@ -450,7 +542,7 @@ export class MindMapSync {
         await this.adoption.discardAll();
         this.pieces.splice(0, this.pieces.length, ...this.pieces.filter((p) => !p.adopted));
       } else {
-        this.revert(batch.ids, batch.settings);
+        this.revert(batch.ids, batch.settings, batch.structure);
         const message = error instanceof Error ? error.message : 'unknown error';
         this.notice = {
           status: 'error',
@@ -519,7 +611,14 @@ export class MindMapSync {
         this.rejected.push(local.title);
     }
     if (id) this.adoption.forget(id);
-    if (!batch.adopted) this.revert(id ? [id] : [], id === null);
+    const target = structureTargetOf(operation);
+    if (target) this.adoption.forgetStructure(target.kind, target.id);
+    if (!batch.adopted)
+      this.revert(
+        topicIdsOf([operation]),
+        operation.type === 'UPDATE_MAP',
+        structureIdsOf([operation]),
+      );
   }
 
   private async commit(batch: PendingBatch, result: MindMapOperationResult): Promise<void> {
@@ -537,6 +636,19 @@ export class MindMapSync {
       (this.dirty.has(topic.id) ? acknowledged : authoritative).push(topic);
     }
     for (const id of batch.ids) this.adoption.forget(id);
+    const structureAuthoritative = emptyStructureUpdate();
+    const structureAcknowledged = emptyStructureUpdate();
+    for (const kind of STRUCTURE_KINDS) {
+      const records = this.records(kind);
+      for (const item of (result[kind] ?? []) as readonly StructureObject<StructureKind>[]) {
+        const known = records.known(item.id);
+        if (known && known.version > item.version) continue;
+        records.remember(item);
+        const edited = this.structureDirty[kind].has(item.id);
+        pushUpdate(edited ? structureAcknowledged : structureAuthoritative, kind, item);
+      }
+      for (const id of batch.structure[kind]) this.adoption.forgetStructure(kind, id);
+    }
     let settingsAuthoritative: MindMapSettings | undefined;
     let settingsAcknowledged: MindMapSettings | undefined;
     if (batch.settings) this.adoption.forgetSettings();
@@ -546,10 +658,14 @@ export class MindMapSync {
       else settingsAuthoritative = result.settings;
     }
     if (!this.frozen) {
-      if (authoritative.length > 0 || settingsAuthoritative)
-        this.options.applyAuthoritative(authoritative, settingsAuthoritative);
-      if (acknowledged.length > 0 || settingsAcknowledged)
-        this.options.acknowledge(acknowledged, settingsAcknowledged);
+      this.applyToEditor({
+        topics: authoritative,
+        settings: settingsAuthoritative,
+        structure: structureAuthoritative,
+      });
+      const ack = { topics: acknowledged, settings: settingsAcknowledged };
+      if (hasUpdate({ ...ack, structure: structureAcknowledged }))
+        this.options.acknowledge(acknowledged, settingsAcknowledged, structureAcknowledged);
       this.applyResolutions(batch, result);
     }
     if (gap) {
@@ -563,12 +679,25 @@ export class MindMapSync {
   /**
    * The server placed topics elsewhere than asked (parent deleted → re-attached, move would create a cycle →
    * rejected). Topics edited again in flight only had their metadata acknowledged: take the server placement too,
-   * unless the user moved them again meanwhile.
+   * unless the user moved them again meanwhile. A relationship the server dropped (an endpoint was deleted meanwhile)
+   * takes its server state silently. Normalised ranges came with the result (`RANGE_NORMALISED` needs nothing more).
    */
   private applyResolutions(batch: PendingBatch, result: MindMapOperationResult): void {
     const current = this.currentTopics();
     const placed: MindMapTopic[] = [];
+    const dropped = emptyStructureUpdate();
+    const now = new Date().toISOString();
     for (const resolution of result.resolutions) {
+      if (resolution.kind === 'RELATIONSHIP_DROPPED') {
+        const id = resolution.relationshipId;
+        this.structureDirty.relationships.delete(id);
+        this.adoption.forgetStructure('relationships', id);
+        const known = this.server.structure.relationships.known(id);
+        const local = this.currentStructure().relationships[id];
+        if (known) pushUpdate(dropped, 'relationships', known);
+        else if (local) pushUpdate(dropped, 'relationships', { ...local, deletedAt: now });
+        continue;
+      }
       if (!('topicId' in resolution)) continue;
       const { topicId } = resolution;
       const server = this.server.get(topicId);
@@ -579,7 +708,7 @@ export class MindMapSync {
       const { parentId, orderKey, side, version, updatedBy, updatedAt } = server;
       placed.push({ ...local, parentId, orderKey, side, version, updatedBy, updatedAt });
     }
-    if (placed.length > 0) this.options.applyAuthoritative(placed);
+    this.applyToEditor({ topics: placed, settings: undefined, structure: dropped });
   }
 
   /** Takes the server state of conflicting targets, drops the local change to them and re-sends the rest. */
@@ -591,6 +720,8 @@ export class MindMapSync {
 
     const out: MindMapTopic[] = [];
     const now = new Date().toISOString();
+    const structure = emptyStructureUpdate();
+    const conflictingStructure = this.takeStructureConflicts(conflicts, structure, now);
     for (const conflict of conflicts) {
       if (conflict.target !== 'TOPIC') continue;
       const { id, current: server } = conflict;
@@ -619,15 +750,21 @@ export class MindMapSync {
 
     if (batch.adopted) {
       // The editor does not hold an adopted batch: send its compatible rest as a new batch.
-      const rest = batch.request.operations.filter((op) =>
-        'topicId' in op ? !conflicting.has(op.topicId) : op.type === 'UPDATE_MAP' && !map,
-      );
+      const rest = batch.request.operations.filter((op) => {
+        const target = structureTargetOf(op);
+        if (target) return !conflictingStructure[target.kind].has(target.id);
+        return 'topicId' in op ? !conflicting.has(op.topicId) : op.type === 'UPDATE_MAP' && !map;
+      });
       if (rest.length > 0) this.pieces.unshift(this.batchOf(rest, batch.adopted));
     } else {
       for (const id of batch.ids) if (!conflicting.has(id)) this.dirty.add(id);
+      for (const kind of STRUCTURE_KINDS)
+        for (const id of batch.structure[kind])
+          if (!conflictingStructure[kind].has(id)) this.structureDirty[kind].add(id);
       if (batch.settings && !map) this.settingsDirty = true;
     }
-    this.applyToEditor({ topics: out, settings });
+    this.resyncAround(conflicting, structure, out, now);
+    this.applyToEditor({ topics: out, settings, structure });
     this.notice = { status: 'saved', message: CONFLICT_MESSAGE };
     if (!this.frozen)
       this.options.onConflict(CONFLICT_MESSAGE, lost.length > 0 ? lost.join('\n') : undefined);
@@ -650,9 +787,58 @@ export class MindMapSync {
     return undefined;
   }
 
-  /** Restores the confirmed state of topics (and settings) whose changes the server rejected. */
-  private revert(ids: readonly string[], settings: boolean): void {
+  /**
+   * Conflicting relationships, boundaries and summaries take their server state (or disappear when they do not exist
+   * there); their local changes are dropped. Returns their ids.
+   */
+  private takeStructureConflicts(
+    conflicts: readonly MindMapConflict[],
+    update: MutableUpdate,
+    now: string,
+  ): StructureSets {
+    const kinds = {
+      RELATIONSHIP: 'relationships',
+      BOUNDARY: 'boundaries',
+      SUMMARY: 'summaries',
+    } as const;
+    const ids = {
+      relationships: new Set<string>(),
+      boundaries: new Set<string>(),
+      summaries: new Set<string>(),
+    };
+    for (const conflict of conflicts) {
+      if (conflict.target === 'TOPIC' || conflict.target === 'MAP') continue;
+      const kind = kinds[conflict.target];
+      const { id } = conflict;
+      const server = conflict.current;
+      const records = this.records(kind);
+      ids[kind].add(id);
+      this.structureDirty[kind].delete(id);
+      this.adoption.forgetStructure(kind, id);
+      records.unstash(id);
+      if (server) {
+        records.remember(server);
+        pushUpdate(update, kind, server);
+      } else {
+        const known = records.get(id) ?? this.currentStructure()[kind][id];
+        records.forget(id);
+        if (known) pushUpdate(update, kind, { ...known, deletedAt: now });
+      }
+    }
+    return ids;
+  }
+
+  /**
+   * Restores the confirmed state of topics, structure objects (and settings) whose changes the server rejected, with
+   * the structure the store derived from the reverted topics (`resyncAround`).
+   */
+  private revert(
+    ids: readonly string[],
+    settings: boolean,
+    structure: StructureIds = noStructureIds(),
+  ): void {
     const out: MindMapTopic[] = [];
+    const update = emptyStructureUpdate();
     const now = new Date().toISOString();
     const current = this.currentTopics();
     for (const id of ids) {
@@ -661,8 +847,70 @@ export class MindMapSync {
       if (confirmed) out.push(confirmed);
       else if (current[id]) out.push({ ...current[id], deletedAt: now });
     }
+    const local = this.currentStructure();
+    for (const kind of STRUCTURE_KINDS) {
+      for (const id of structure[kind]) {
+        this.structureDirty[kind].delete(id);
+        const confirmed = this.records(kind).get(id);
+        const mine = local[kind][id];
+        if (confirmed) pushUpdate(update, kind, confirmed);
+        else if (mine) pushUpdate(update, kind, { ...mine, deletedAt: now });
+      }
+    }
+    this.resyncAround(new Set(ids), update, out, now);
     if (settings) this.settingsDirty = false;
-    this.applyToEditor({ topics: out, settings: settings ? this.server.settings : undefined });
+    this.applyToEditor({
+      topics: out,
+      settings: settings ? this.server.settings : undefined,
+      structure: update,
+    });
+  }
+
+  /**
+   * Topics that take their server state (reverted, conflicting) take back the structure the store derived from their
+   * local changes: relationships touching them, ranges of their parents and their summaries — those without changes of
+   * their own get the server state. A summary coming back brings back its summary topic.
+   */
+  private resyncAround(
+    topicIds: ReadonlySet<string>,
+    update: MutableUpdate,
+    out: MindMapTopic[],
+    now: string,
+  ): void {
+    if (topicIds.size === 0) return;
+    const current = this.currentTopics();
+    const local = this.currentStructure();
+    const parents = new Set(topicIds);
+    for (const id of topicIds)
+      for (const topic of [this.server.get(id), current[id]])
+        if (topic?.parentId) parents.add(topic.parentId);
+    const related = (object: StructureObject<StructureKind>): boolean =>
+      'fromTopicId' in object
+        ? topicIds.has(object.fromTopicId) || topicIds.has(object.toTopicId)
+        : parents.has(object.parentTopicId) ||
+          ('topicId' in object && topicIds.has(object.topicId));
+    const taken = new Set(
+      STRUCTURE_KINDS.flatMap((kind) => update[kind].map((o) => `${kind}:${o.id}`)),
+    );
+    for (const kind of STRUCTURE_KINDS) {
+      const records = this.records(kind);
+      const mine = local[kind] as Readonly<Record<string, StructureObject<StructureKind>>>;
+      const candidates = new Set([...Object.keys(mine), ...records.liveIds()]);
+      for (const id of candidates) {
+        if (this.structureDirty[kind].has(id) || taken.has(`${kind}:${id}`)) continue;
+        const confirmed = records.get(id);
+        const object = confirmed ?? mine[id]!;
+        if (!related(object) || sameStructureObject(kind, mine[id], confirmed)) continue;
+        pushUpdate(update, kind, confirmed ?? { ...object, deletedAt: now });
+        if (kind !== 'summaries' || !confirmed || !('topicId' in confirmed)) continue;
+        const topicId = confirmed.topicId;
+        const topic = this.server.get(topicId);
+        if (topic && !current[topicId]) {
+          this.dirty.delete(topicId);
+          out.push(topic);
+        }
+      }
+    }
   }
 
   private async fetchChanges(): Promise<void> {
@@ -692,6 +940,18 @@ export class MindMapSync {
     ]);
   }
 
+  private structureBusy(): StructureSets {
+    const busy = {
+      relationships: new Set(this.structureDirty.relationships),
+      boundaries: new Set(this.structureDirty.boundaries),
+      summaries: new Set(this.structureDirty.summaries),
+    };
+    for (const batch of [...(this.pending ? [this.pending] : []), ...this.pieces])
+      for (const kind of STRUCTURE_KINDS)
+        for (const id of batch.structure[kind]) busy[kind].add(id);
+    return busy;
+  }
+
   private settingsBusy(): boolean {
     return (
       this.settingsDirty || (this.pending?.settings ?? false) || this.pieces.some((p) => p.settings)
@@ -700,12 +960,14 @@ export class MindMapSync {
 
   /** Applies stashed remote states of topics whose local changes have settled. */
   private releaseStash(): void {
-    this.applyToEditor(this.server.release(this.busyIds(), this.settingsBusy()));
+    this.applyToEditor(
+      this.server.release(this.busyIds(), this.settingsBusy(), this.structureBusy()),
+    );
   }
 
-  private applyToEditor({ topics, settings }: EditorUpdate): void {
-    if (!this.frozen && (topics.length > 0 || settings))
-      this.options.applyAuthoritative(topics, settings);
+  private applyToEditor(update: EditorUpdate): void {
+    if (!this.frozen && hasUpdate(update))
+      this.options.applyAuthoritative(update.topics, update.settings, update.structure);
   }
 
   private status(status: SyncStatus, message: string | null): void {

@@ -2,22 +2,42 @@ import 'fake-indexeddb/auto';
 
 import { DEFAULT_MAP_APPEARANCE, type MindMapSettings, type MindMapTopic } from '@board/contracts';
 import { ApiError } from '@board/api-client';
-import { addChild, removeTopics } from '@board/mindmap-engine';
+import {
+  addBoundary,
+  addChild,
+  addSummary,
+  detach,
+  moveTo,
+  removeTopics,
+} from '@board/mindmap-engine';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { RETRY_DELAYS_MS } from '~/lib/sync/retry';
 import { useSyncStore } from '~/lib/sync/sync-store';
 
-import { useMindMapStore } from '../stores/mindmap-store';
-import { BOARD, FakeLocks, SESSION, snapshot, topic, treeOf, USER, uuid } from '../test-fixtures';
+import { MindMapHistory, storeHistoryTarget } from '../history/mindmap-history';
+import { subscribeMindMapChanges, useMindMapStore } from '../stores/mindmap-store';
+import {
+  BOARD,
+  boundary,
+  FakeLocks,
+  relationship,
+  SESSION,
+  snapshot,
+  summary,
+  topic,
+  treeOf,
+  USER,
+  uuid,
+} from '../test-fixtures';
 import {
   connectMindMapSync,
   mindMapSyncReleased,
   type MindMapSyncConnection,
   RELEASE_WAIT_MS,
 } from './connect-mindmap-sync';
-import { SAVE_DEBOUNCE_MS } from './mindmap-sync';
+import { CONFLICT_MESSAGE, REJECTED_MESSAGE, SAVE_DEBOUNCE_MS } from './mindmap-sync';
 import { type MindMapQueue, OfflineQueue, type QueueEntry, type QueueKey } from './offline-queue';
 import { PERSIST_DEBOUNCE_MS } from './queue-persister';
 import { FakeMindMapServer } from './test-server';
@@ -553,6 +573,418 @@ describe('MindMapSync', () => {
   });
 });
 
+describe('structure', () => {
+  const C1 = uuid(21);
+  const C2 = uuid(22);
+  const C3 = uuid(23);
+  const R = uuid(300);
+  const G = uuid(400);
+  const S = uuid(500);
+  const T = uuid(501);
+
+  let history: MindMapHistory;
+  let stopHistory: () => void;
+  beforeEach(() => {
+    history = new MindMapHistory(storeHistoryTarget());
+    stopHistory = subscribeMindMapChanges(
+      ({ ids, previous, settingsPrevious, selectionPrevious, structure }) =>
+        history.record(ids, previous, { settingsPrevious, selectionPrevious, structure }),
+    );
+  });
+  afterEach(() => stopHistory());
+
+  /** A with children C1, C2, C3 (and A1 → A2), B on the left; extra structure objects. */
+  function withChildren(structure: Parameters<typeof snapshot>[1] = {}): FakeMindMapServer {
+    return new FakeMindMapServer(
+      snapshot(
+        [
+          topic(A, BOARD, 'a0', { side: 'RIGHT' }),
+          topic(A1, A, 'Zz'),
+          topic(A2, A1, 'a0'),
+          topic(C1, A, 'a1'),
+          topic(C2, A, 'a2'),
+          topic(C3, A, 'a3'),
+          topic(B, BOARD, 'a1', { side: 'LEFT' }),
+        ],
+        structure,
+      ),
+    );
+  }
+  const types = (batch: number) => server.sent[batch]!.operations.map((op) => op.type);
+  const tree = () => treeOf(store().topics, store());
+
+  it('ADD_SUMMARY batch contains no ADD_TOPIC for the summary topic', async () => {
+    server = withChildren();
+    const { sync } = connect();
+    store().applyEdit(addSummary(tree(), [C1, C2], S, T)!);
+    store().rename(T, 'Total');
+    // A child of the summary topic, added before the summary was saved, follows in the next batch.
+    store().applyEdit(addChild(tree(), T, () => uuid(502)));
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.sent[0]!.operations).toEqual([
+      {
+        type: 'ADD_SUMMARY',
+        summaryId: S,
+        payload: { parentTopicId: A, memberIds: [C1, C2], topicId: T, title: 'Total' },
+      },
+    ]);
+    expect(server.sent[1]!.operations).toEqual([
+      expect.objectContaining({ type: 'ADD_TOPIC', topicId: uuid(502) }),
+    ]);
+    expect(server.topics.get(T)).toMatchObject({ summaryId: S, title: 'Total', parentId: A });
+    expect(store().summaries[S]).toMatchObject({ memberIds: [C1, C2], version: 1 });
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('deleting a topic sends one DELETE_TOPIC: its relationships go with it on the server', async () => {
+    server = withChildren({ relationships: [relationship(R, A2, B)] });
+    const { sync } = connect();
+    store().applyEdit(removeTopics(tree(), [A]));
+    expect(store().relationships[R]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['DELETE_TOPIC']]);
+    expect(server.relationships.get(R)?.deletedAt).not.toBeNull();
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('undo of a delete restores topic then relationship in one batch, in that order', async () => {
+    server = withChildren({ relationships: [relationship(R, A2, B, { label: 'Needs' })] });
+    const { sync } = connect();
+    store().applyEdit(removeTopics(tree(), [A]));
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(history.undo()).toBe('applied');
+    expect(store().relationships[R]).toMatchObject({ label: 'Needs' });
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.sent).toHaveLength(2);
+    const restored = types(1);
+    expect(restored.at(-1)).toBe('RESTORE_RELATIONSHIP');
+    expect(restored.slice(0, -1).every((type) => type === 'RESTORE_TOPIC')).toBe(true);
+    expect(server.relationships.get(R)?.deletedAt).toBeNull();
+    expect(store().relationships[R]?.version).toBe(server.relationships.get(R)!.version);
+    expect(sync.unsaved).toBe(false);
+    expect(conflicts).toEqual([]);
+  });
+
+  it('undo leaves a relationship gone silently when its other endpoint was deleted meanwhile', async () => {
+    server = withChildren({ relationships: [relationship(R, A2, B)] });
+    const { sync } = connect();
+    store().applyEdit(removeTopics(tree(), [A]));
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    history.undo();
+    // Someone else deletes the other endpoint before the undo arrives: the server drops the relationship.
+    server.commitOther([{ type: 'DELETE_TOPIC', topicId: B, expectedVersion: 1, payload: {} }]);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(types(1).at(-1)).toBe('RESTORE_RELATIONSHIP');
+    expect(server.topics.get(A2)?.deletedAt).toBeNull();
+    expect(server.relationships.get(R)?.deletedAt).not.toBeNull();
+    expect(store().topics[A2]).toBeDefined();
+    expect(store().topics[B]).toBeUndefined();
+    expect(store().relationships[R]).toBeUndefined();
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('undo sends no relationship whose other endpoint someone else deleted before the undo', async () => {
+    server = withChildren({ relationships: [relationship(R, A2, B)] });
+    const { sync } = connect();
+    store().applyEdit(removeTopics(tree(), [A]));
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    server.commitOther([{ type: 'DELETE_TOPIC', topicId: B, expectedVersion: 1, payload: {} }]);
+    await sync.pull();
+    expect(store().topics[B]).toBeUndefined();
+
+    expect(history.undo()).toBe('applied');
+    expect(store().topics[A2]).toBeDefined();
+    expect(store().relationships[R]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(types(1).every((type) => type === 'RESTORE_TOPIC')).toBe(true);
+    expect(server.topics.get(A2)?.deletedAt).toBeNull();
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('a boundary member dragged to another parent shrinks the boundary; undo brings both back', async () => {
+    server = withChildren({ boundaries: [boundary(G, A, [C1, C2], { title: 'Scope' })] });
+    const { sync } = connect();
+    store().applyEdit(moveTo(tree(), C2, { parentId: B, index: 0 })!);
+    expect(store().boundaries[G]?.memberIds).toEqual([C1]);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    // The server shrinks the boundary itself.
+    expect(types(0)).toEqual(['MOVE_TOPIC']);
+    expect(server.boundaries.get(G)).toMatchObject({ memberIds: [C1], version: 2 });
+    expect(store().boundaries[G]).toMatchObject({ memberIds: [C1], version: 2 });
+
+    expect(history.undo()).toBe('applied');
+    expect(store().topics[C2]?.parentId).toBe(A);
+    expect(store().boundaries[G]?.memberIds).toEqual([C1, C2]);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.sent[1]!.operations).toEqual([
+      expect.objectContaining({ type: 'MOVE_TOPIC', topicId: C2 }),
+      {
+        type: 'UPDATE_BOUNDARY',
+        boundaryId: G,
+        expectedVersion: 2,
+        payload: { changes: { memberIds: [C1, C2] } },
+      },
+    ]);
+    expect(server.boundaries.get(G)?.memberIds).toEqual([C1, C2]);
+    expect(store().boundaries[G]?.memberIds).toEqual([C1, C2]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('a boundary whose last member is dragged away disappears; undo restores it', async () => {
+    server = withChildren({ boundaries: [boundary(G, A, [C2])] });
+    const { sync } = connect();
+    store().applyEdit(moveTo(tree(), C2, { parentId: B, index: 0 })!);
+    expect(store().boundaries[G]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(types(0)).toEqual(['MOVE_TOPIC']);
+    expect(server.boundaries.get(G)?.deletedAt).not.toBeNull();
+
+    history.undo();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(types(1)).toEqual(['RESTORE_BOUNDARY', 'MOVE_TOPIC']);
+    expect(server.boundaries.get(G)).toMatchObject({ deletedAt: null, memberIds: [C2] });
+    expect(store().boundaries[G]?.memberIds).toEqual([C2]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('a range the server normalised is taken over silently', async () => {
+    server = withChildren();
+    const { sync } = connect();
+    store().applyEdit(addBoundary(tree(), [C1, C2], G)!);
+    // Someone else moves C2 away before the add arrives.
+    server.commitOther([
+      {
+        type: 'MOVE_TOPIC',
+        topicId: C2,
+        expectedVersion: 1,
+        payload: { parentId: B, orderKey: 'a0', side: null, floatingPosition: null },
+      },
+    ]);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.boundaries.get(G)?.memberIds).toEqual([C1]);
+    expect(store().boundaries[G]?.memberIds).toEqual([C1]);
+    expect(store().topics[C2]?.parentId).toBe(B);
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('deleting a summary topic sends DELETE_SUMMARY only; undo sends RESTORE_SUMMARY, then the children', async () => {
+    server = withChildren();
+    const { sync } = connect();
+    store().applyEdit(addSummary(tree(), [C1, C2], S, T)!);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    store().applyEdit(addChild(tree(), T, () => uuid(502)));
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.sent).toHaveLength(2);
+
+    store().applyEdit(removeTopics(tree(), [T]));
+    expect(store().summaries[S]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.sent[2]!.operations).toEqual([
+      { type: 'DELETE_SUMMARY', summaryId: S, expectedVersion: 1, payload: {} },
+    ]);
+    expect(server.topics.get(uuid(502))?.deletedAt).not.toBeNull();
+
+    history.undo();
+    expect(store().summaries[S]).toBeDefined();
+    expect(store().topics[uuid(502)]?.parentId).toBe(T);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    // Never RESTORE_TOPIC of the summary topic together with RESTORE_SUMMARY.
+    expect(types(3)).toEqual(['RESTORE_SUMMARY']);
+    expect(server.sent[4]!.operations).toEqual([
+      expect.objectContaining({ type: 'RESTORE_TOPIC', topicId: uuid(502) }),
+    ]);
+    expect(server.topics.get(uuid(502))?.deletedAt).toBeNull();
+    expect(server.topics.get(T)?.deletedAt).toBeNull();
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('a summary whose members are all deleted goes with them, without operations of its own', async () => {
+    server = withChildren({ summaries: [summary(S, A, [C1], T)] });
+    server.topics.set(T, topic(T, A, 'a0', { summaryId: S, title: 'Sum' }));
+    const { sync } = connect();
+    store().applyEdit(removeTopics(tree(), [C1]));
+    expect(store().summaries[S]).toBeUndefined();
+    expect(store().topics[T]).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([['DELETE_TOPIC']]);
+    expect(server.summaries.get(S)?.deletedAt).not.toBeNull();
+    expect(server.topics.get(T)?.deletedAt).not.toBeNull();
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('sends relationship and boundary edits as updates with the confirmed versions', async () => {
+    server = withChildren({
+      relationships: [relationship(R, C1, B)],
+      boundaries: [boundary(G, A, [C1, C2])],
+    });
+    connect();
+    store().updateRelationship(R, { label: 'Blocks', endArrow: 'NONE' });
+    store().renameBoundary(G, 'Phase 1');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.sent[0]!.operations).toEqual([
+      {
+        type: 'UPDATE_BOUNDARY',
+        boundaryId: G,
+        expectedVersion: 1,
+        payload: { changes: { title: 'Phase 1' } },
+      },
+      {
+        type: 'UPDATE_RELATIONSHIP',
+        relationshipId: R,
+        expectedVersion: 1,
+        payload: { changes: { label: 'Blocks', endArrow: 'NONE' } },
+      },
+    ]);
+    expect(store().relationships[R]?.version).toBe(2);
+    history.undo();
+    history.undo();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.relationships.get(R)).toMatchObject({ label: '', endArrow: 'ARROW' });
+    expect(server.boundaries.get(G)?.title).toBe('');
+  });
+
+  it('orders a batch: topic adds, range adds, relationship adds, updates, then deletes', async () => {
+    server = withChildren({
+      relationships: [relationship(R, C1, B)],
+      boundaries: [boundary(G, A, [C3])],
+    });
+    connect();
+    const X = uuid(600);
+    store().applyEdit(addChild(tree(), B, () => X));
+    store().applyEdit({
+      ranges: { add: [{ id: uuid(601), kind: 'BOUNDARY', parentTopicId: B, memberIds: [X] }] },
+      relationships: {
+        add: [
+          {
+            id: uuid(602),
+            fromTopicId: X,
+            toTopicId: C2,
+            controls: [
+              { dx: 0, dy: 0 },
+              { dx: 0, dy: 0 },
+            ],
+          },
+        ],
+        remove: [R],
+      },
+      select: X,
+      edit: false,
+    });
+    store().rename(C2, 'Renamed');
+    store().applyEdit({ ranges: { remove: [G] }, select: X, edit: false });
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(types(0)).toEqual([
+      'ADD_TOPIC',
+      'ADD_BOUNDARY',
+      'ADD_RELATIONSHIP',
+      'UPDATE_TOPIC',
+      'DELETE_RELATIONSHIP',
+      'DELETE_BOUNDARY',
+    ]);
+    expect(conflicts).toEqual([]);
+  });
+
+  it('a relationship conflict takes the server state and keeps the rest', async () => {
+    server = withChildren({ relationships: [relationship(R, C1, B)] });
+    connect();
+    server.commitOther([
+      {
+        type: 'UPDATE_RELATIONSHIP',
+        relationshipId: R,
+        expectedVersion: 1,
+        payload: { changes: { label: 'Theirs' } },
+      },
+    ]);
+    store().updateRelationship(R, { label: 'Mine' });
+    store().rename(C1, 'Kept');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(store().relationships[R]?.label).toBe('Theirs');
+    expect(server.topics.get(C1)?.title).toBe('Kept');
+    expect(conflicts.map((c) => c.message)).toEqual([CONFLICT_MESSAGE]);
+  });
+
+  it('a rejected relationship or summary is undone; the rest of the batch is saved', async () => {
+    server = withChildren();
+    server.relationshipLimit = 0;
+    server.topicLimit = 8;
+    const { sync } = connect();
+    store().applyEdit({
+      relationships: {
+        add: [
+          {
+            id: R,
+            fromTopicId: C1,
+            toTopicId: B,
+            controls: [
+              { dx: 0, dy: 0 },
+              { dx: 0, dy: 0 },
+            ],
+          },
+        ],
+      },
+      select: C1,
+      edit: false,
+    });
+    store().applyEdit(addSummary(tree(), [C2, C3], S, T)!);
+    store().rename(T, 'Lost summary');
+    store().rename(C1, 'Saved');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.topics.get(C1)?.title).toBe('Saved');
+    expect(server.relationships.has(R)).toBe(false);
+    expect(server.summaries.has(S)).toBe(false);
+    expect(store().relationships[R]).toBeUndefined();
+    expect(store().summaries[S]).toBeUndefined();
+    expect(store().topics[T]).toBeUndefined();
+    expect(conflicts).toEqual([{ message: REJECTED_MESSAGE, lost: 'Lost summary' }]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('detaches a topic as a floating topic and moves it', async () => {
+    server = withChildren();
+    connect();
+    store().applyEdit(detach(tree(), C1, { x: 300, y: -200 })!);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.sent[0]!.operations).toEqual([
+      {
+        type: 'MOVE_TOPIC',
+        topicId: C1,
+        expectedVersion: 1,
+        payload: {
+          parentId: null,
+          orderKey: 'a1',
+          side: null,
+          floatingPosition: { x: 300, y: -200 },
+        },
+      },
+    ]);
+    expect(server.topics.get(C1)).toMatchObject({
+      parentId: null,
+      floatingPosition: { x: 300, y: -200 },
+    });
+
+    history.undo();
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.topics.get(C1)).toMatchObject({ parentId: A, floatingPosition: null });
+  });
+});
+
 describe('offline queue', () => {
   let factory: IDBFactory;
   let locks: FakeLocks;
@@ -826,5 +1258,90 @@ describe('offline queue', () => {
       version: server.topics.get(X)!.version,
     });
     expect(conflicts).toEqual([]);
+  });
+  it('offline queue round-trips dirty relationships', async () => {
+    const R = uuid(300);
+    const tab = connect(queue());
+    server.failures.push(new ApiError(0, 'NETWORK_ERROR', 'offline'));
+    store().applyEdit({
+      relationships: {
+        add: [
+          {
+            id: R,
+            fromTopicId: A1,
+            toTopicId: B,
+            controls: [
+              { dx: 10, dy: 0 },
+              { dx: -10, dy: 0 },
+            ],
+          },
+        ],
+      },
+      select: A1,
+      edit: false,
+    });
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    await eventually(() => expect(server.apply).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('retrying'));
+    // Edited again while the add waits for its retry.
+    store().updateRelationship(R, { label: 'Offline label' });
+    await vi.advanceTimersByTimeAsync(PERSIST_DEBOUNCE_MS + 1);
+    await eventually(async () => {
+      const [entry] = await stored();
+      expect(entry?.inFlight?.operations).toEqual([
+        expect.objectContaining({ type: 'ADD_RELATIONSHIP', relationshipId: R }),
+      ]);
+      expect(entry?.relationships?.[R]?.label).toBe('Offline label');
+    });
+    await closeOffline(tab);
+
+    connect(queue());
+    await eventually(() => expect(server.relationships.get(R)?.label).toBe('Offline label'));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+    expect(server.sent.flatMap((b) => b.operations.map((op) => op.type))).toEqual([
+      'ADD_RELATIONSHIP',
+      'ADD_RELATIONSHIP',
+      'ADD_RELATIONSHIP',
+      'UPDATE_RELATIONSHIP',
+    ]);
+    expect(store().relationships[R]).toMatchObject({
+      label: 'Offline label',
+      version: server.relationships.get(R)!.version,
+    });
+    await eventually(async () => expect(await stored()).toEqual([]));
+    expect(conflicts).toEqual([]);
+  });
+
+  it('adopts a queue written by MM2 (no structure records, topics without summaryId or floatingPosition)', async () => {
+    const { summaryId, floatingPosition, ...mm2 } = topic(B, BOARD, 'a1', {
+      side: 'LEFT',
+      title: 'Renamed in MM2',
+    });
+    void [summaryId, floatingPosition];
+    await queue().save({
+      boardId: BOARD,
+      userId: USER,
+      clientId: 'mm2-tab',
+      inFlight: null,
+      dirty: { [B]: mm2 as MindMapTopic, [A2]: null },
+      updatedAt: '2026-12-02T10:00:00.000Z',
+    });
+
+    const { sync } = connect(queue());
+    await eventually(() => expect(server.topics.get(B)?.title).toBe('Renamed in MM2'));
+    await eventually(() => expect(useSyncStore.getState().status).toBe('saved'));
+    expect(server.sent.flatMap((b) => b.operations)).toEqual([
+      expect.objectContaining({
+        type: 'UPDATE_TOPIC',
+        topicId: B,
+        payload: { changes: { title: 'Renamed in MM2' } },
+      }),
+      expect.objectContaining({ type: 'DELETE_TOPIC', topicId: A2 }),
+    ]);
+    expect(store().topics[B]).toMatchObject({ summaryId: null, floatingPosition: null });
+    expect(store().topics[A2]).toBeUndefined();
+    expect(sync.unsaved).toBe(false);
+    expect(conflicts).toEqual([]);
+    await eventually(async () => expect(await stored()).toEqual([]));
   });
 });

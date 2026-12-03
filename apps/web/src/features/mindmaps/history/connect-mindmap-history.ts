@@ -37,10 +37,11 @@ export function connectMindMapHistory(): () => void {
   const history = new MindMapHistory(storeHistoryTarget());
   active = history;
   const unsubscribe = subscribeMindMapChanges(
-    ({ ids, previous, settingsPrevious, selectionPrevious }) => {
+    ({ ids, previous, settingsPrevious, selectionPrevious, structure }) => {
       history.record(ids, previous, {
         ...(settingsPrevious ? { settingsPrevious } : {}),
         selectionPrevious,
+        ...(structure ? { structure } : {}),
       });
       publish();
     },

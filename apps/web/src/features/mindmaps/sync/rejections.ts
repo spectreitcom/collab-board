@@ -58,7 +58,9 @@ export function rejectedTitle(
     case 'DELETE_TOPIC':
     case 'RESTORE_TOPIC':
       return local?.title ?? '';
-    // Structure operations carry no topic title (they are not sent by the web client yet).
+    // ADD_SUMMARY creates the summary topic with its title; other structure operations carry no topic title.
+    case 'ADD_SUMMARY':
+      return operation.payload.title;
     case 'ADD_RELATIONSHIP':
     case 'UPDATE_RELATIONSHIP':
     case 'DELETE_RELATIONSHIP':
@@ -67,7 +69,6 @@ export function rejectedTitle(
     case 'UPDATE_BOUNDARY':
     case 'DELETE_BOUNDARY':
     case 'RESTORE_BOUNDARY':
-    case 'ADD_SUMMARY':
     case 'UPDATE_SUMMARY':
     case 'DELETE_SUMMARY':
     case 'RESTORE_SUMMARY':

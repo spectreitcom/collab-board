@@ -75,17 +75,23 @@ export function connectMindMapSync(
     api: options.api ?? mindMapsApi,
     queue,
     topics: () => store().topics,
+    structure: () => store(),
     settings: () => store().settings,
-    applyAuthoritative: (topics, settings) => store().applyAuthoritative(topics, settings),
-    acknowledge: (topics, settings) => store().acknowledge(topics, settings),
-    restoreLocal: (states, settings) => store().restoreStates(states, settings ? { settings } : {}),
+    applyAuthoritative: (topics, settings, structure) =>
+      store().applyAuthoritative(topics, settings, structure),
+    acknowledge: (topics, settings, structure) => store().acknowledge(topics, settings, structure),
+    restoreLocal: (states, settings, structure) =>
+      store().restoreStates(states, {
+        ...(settings ? { settings } : {}),
+        ...(structure ? { structure } : {}),
+      }),
     onStatus: (next, message) => useSyncStore.getState().setStatus(next, message),
     onConflict: (message, lostText) => options.onConflict?.(message, lostText),
     onPersistFailure: (message) => options.onPersistFailure?.(message),
     onRevision: (revision) => useSyncStore.getState().setRevision(revision),
   });
-  const unsubscribe = subscribeMindMapChanges(({ ids, settingsPrevious }) =>
-    sync.markChanged(ids, settingsPrevious !== undefined),
+  const unsubscribe = subscribeMindMapChanges(({ ids, settingsPrevious, structure }) =>
+    sync.markChanged(ids, settingsPrevious !== undefined, structure?.ids),
   );
 
   let connected = true;
