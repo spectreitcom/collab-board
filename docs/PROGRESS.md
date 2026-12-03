@@ -1522,3 +1522,160 @@ Weryfikacja (worktree `feat/mind-maps`):
 
 **Następny krok:** MM4 — widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego
 tekstu / list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.
+
+## Faza 8c MM4 – Mapy myśli: widoki i wymiana — ukończone (2026-12-03); Faza 8c ukończona
+
+Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md` (część MM4), plan
+`docs/superpowers/plans/2026-12-02-mind-maps-mm4-views-exchange.md` (zadania odhaczone), gałąź `feat/mind-maps`.
+Decyzje: addendum „MM4 – views and exchange” w ADR-020.
+
+Co się zmieniło:
+
+- `@board/mindmap-engine` (`09a300e`, `36e073d`, `f3b732a`): `exportMarkdown` (poziomy 0–2 jako `#`/`##`/`###`, głębiej
+  listy, notatki jako cytaty, etykiety jako `code`, hiperłącza jako linki, `Σ` dla tematów podsumowania, sekcja
+  `## Floating topics`, opcja pominięcia zwiniętych gałęzi), `importOutline` (nagłówki, listy `- * + •` i numerowane,
+  wcięcia spacjami / tabami, cytaty → notatka, link całego tytułu → hiperłącze, końcowe `code` → etykiety), schowek
+  gałęzi `serializeBranches` / `instantiateBranches` / `importedToEdit` (nowe id, relacje wewnątrz, granice i
+  podsumowania, tematy swobodne), `focusedTree`.
+- API (`765d81f`): port `BOARD_CONTENT_COPIERS` (`BoardContentCopierRegistry`) w module boards, `CopyMindMapContent`
+  rejestrowany przez moduł mindmaps; `DuplicateBoardHandler` kopiuje treść mapy w tej samej transakcji (nowe id,
+  korzeń = id kopii, ustawienia mapy, rewizja 1, jeden wpis dziennika `COPY`); endpoint `changes` zwraca
+  `operations: []` dla wpisu `COPY`. Bez migracji (kolumna `type` dziennika to `VARCHAR`).
+- Web — eksport (`4b8d1c8`): menu `⋯` w pasku (`Export…`), dialog `Export` (PNG / Markdown, cała mapa / zaznaczona
+  gałąź, rozdzielczość 1–3×, przezroczyste tło, „Include collapsed branches”), PNG rysowany tymi samymi komponentami
+  Konva poza ekranem (limit 8 192 px na bok, obrazy czekają do 10 s, brakujące jako zastępnik), wspólny moduł
+  `lib/download.ts` z eksportem tablic.
+- Web — schowek (`5604c02`, `bd1accc`): Mod + C / X / V przez zdarzenia `copy` / `cut` / `paste` (JSON typu
+  `web application/x-board-mindmap` + Markdown jako `text/plain`), wklejanie tekstu jako konspektu, Mod + D
+  (duplikat gałęzi zaraz po temacie), Copy / Cut / Paste / Duplicate w menu kontekstowym (`execCommand('copy')` i
+  async Clipboard API), limity (2 000 tematów na wklejenie, limity mapy) i dopasowanie treści do kontraktu z
+  komunikatami; każda operacja to jeden krok undo.
+- Web — fokus i zen (`dcebd35`, `faf8c1e`): `focusId` / `zen` w `mindmap-store` (poza historią i zapisem), fokus
+  Mod + Shift + F (ścieżka okruszków „Focus path”, każdy klikalny), zen Mod + Shift + . (ukrywa pasek, panel boczny,
+  narzędzia struktury i okruszki; przycisk `Exit zen` po najechaniu na górną krawędź), Esc wychodzi o jeden poziom,
+  konspekt i wyszukiwanie w obrębie fokusu, wpisy w menu `⋯` i kontekstowym; okno skrótów zawiera wszystkie klawisze
+  MM1–MM4 (test sprawdza to przez resolver).
+- E2E stack (`e2e/stack/mindmap.spec.ts`), 7 nowych testów: wklejenie trzypoziomowego wciętego tekstu (konspekt,
+  rodzice na serwerze, jedno undo cofa całość); gałąź z granicą skopiowana Mod + C na jednej mapie i wklejona Mod + V
+  na drugiej (granica na serwerze dowodzi, że przeszedł typ JSON, nie tylko Markdown; także po przeładowaniu); obraz
+  zostaje przy Mod + D na tej samej mapie, a na innej mapie znika z komunikatem „Images were not copied…”; Mod + X /
+  Mod + V, menu kontekstowe Copy / Paste, Mod + D (adres strony bez zmian; konspekt i serwer, po przeładowaniu);
+  duplikat mapy z ustawień tablicy (te same tematy, kopia niezależna od oryginału); eksport Markdown (plik
+  `Exported map.md` z `# Central Topic`, `## Goal`, `### Step`) i PNG (prawidłowy plik, 2×); fokus na gałęzi
+  (okruszki `Plan › Risks`, inne gałęzie nie rysowane, Enter dodaje dziecko), zen (przycisk `Exit zen` przy górnej
+  krawędzi), Esc wychodzi z zen, potem z fokusu. Uprawnienia `clipboard-read` / `clipboard-write` nadane kontekstowi;
+  kopiowanie i wklejanie idzie prawdziwą ścieżką klawiatury (przeglądarka wywołuje zdarzenia schowka).
+- Błędy znalezione w prawdziwej przeglądarce: brak — wszystkie scenariusze przeszły za pierwszym uruchomieniem
+  (jedyna poprawka dotyczyła samego testu: po wgraniu obrazu przez panel boczny fokus klawiatury jest na przycisku
+  panelu, więc test klika temat przed Mod + C / Mod + D — zachowanie zgodne z MM1, patrz znane ograniczenia).
+  Obejrzane ręcznie: wyeksportowany PNG (trzy tematy, linie, tło motywu, bez zaznaczenia), zrzuty fokusu i zen.
+- Dokumentacja: addendum MM4 w ADR-020 (port kopiowania treści, wpis `COPY`, obrazy, format schowka, eksport,
+  fokus i zen, zmiana klawisza fokusu F6 → Mod + Shift + F, menu `⋯`), `DOMAIN_MODEL.md` (port, MM4), tabela skrótów w
+  projekcie (F6 → Mod + Shift + F), `API.md` (notka przy duplikowaniu — z zadania 2), `IMPLEMENTATION_PLAN.md` (MM4
+  odhaczone, Faza 8c ukończona, „Następny krok”).
+- Brak nowych zależności.
+
+Weryfikacja (uruchomione w worktree `feat/mind-maps`, na `faf8c1e` + E2E i dokumentacja):
+
+| Sprawdzenie                                                                                                         | Wynik                                                                                                                                                               |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`                                                                                                 | Pliki w repozytorium OK (`prettier --check --ignore-unknown` na `git ls-files`); `pnpm format:check` zgłasza tylko 12 git-ignorowanych notatek `.superpowers/sdd/…` |
+| `pnpm lint`, `pnpm typecheck`                                                                                       | OK — 14/14, 13/13 (web: 0 błędów, 5 wcześniejszych ostrzeżeń)                                                                                                       |
+| `pnpm test --force`                                                                                                 | OK — web 672, mindmap-engine 442, api 299, canvas-engine 97, contracts 86, api-client 15, ui 7, utils 6                                                             |
+| `pnpm build --force`                                                                                                | OK — 7/7                                                                                                                                                            |
+| `pnpm test:integration --force`                                                                                     | OK — 12 zestawów / 106 testów                                                                                                                                       |
+| Playwright full-stack (`playwright test --config playwright.stack.config.ts`, `E2E_BASE_URL=http://localhost:8088`) | OK — cały zestaw stack 62/62; `mindmap` 20/20 (w tym 7 nowych); nowe testy `--repeat-each=3`: 21/21                                                                 |
+
+Stack do E2E jako osobny projekt Compose `mm-e2e` (`docker compose -p mm-e2e -f docker-compose.yml -f
+docker-compose.dev.yml -f <tymczasowy override poza repozytorium> up --build --renew-anon-volumes -d --wait`): nginx na
+`127.0.0.1:8088`, bez publikowania portów Postgresa / Redisa / MinIO / API, `WEB_URL` i `S3_PUBLIC_ENDPOINT` na
+`http://localhost:8088`, osobne tagi obrazów (`mm-e2e/*`); stack użytkownika (`board`, port 80) nietknięty. Po testach
+`down -v` tylko projektu `mm-e2e`.
+
+Decyzje (rulingi) w trakcie MM4 odbiegające od planu / specyfikacji:
+
+- P1: `exportMarkdown` przyjmuje `collapsed` i `includeCollapsed` (plan: zawsze z zwiniętymi) — wymaga tego opcja
+  dialogu „Include collapsed branches”.
+- P2: wpis dziennika `COPY` (wygenerowany `operationId`, `clientId` `server-copy`, payload `{ sourceBoardId,
+sourceRevision }`, wynik z pustymi tablicami), czytelny dla każdego czytnika dziennika; klienci go nie odtwarzają.
+- P3: kolejność Esc: otwarty edytor / wyszukiwanie / dialog / menu → narzędzie relacji → zen → fokus, jeden poziom na
+  naciśnięcie.
+- P4: skróty sprawdzone tylko w headless Chromium (klawisze docierają do strony i dają się zablokować) i przez analizę
+  domyślnych skrótów Firefoksa / Safari — sprawdzenie w prawdziwych przeglądarkach na liście niżej.
+- P5: duplikat mapy zachowuje odwołania do assetów tablicy źródłowej (brak portu kopiowania assetów; należy do
+  Fazy 9).
+- P6 → P6b: wklejenie na tej samej tablicy zachowuje obrazy; na innej tablicy obrazy są pomijane (serwer odrzuca
+  obce assety i cofnąłby całą zmianę treści) z komunikatem.
+- P7: zadanie 5 podzielone na 5a (fokus, zen, okno skrótów) i 5b (E2E, dokumentacja, pełne sprawdzenie, DoD).
+- P8: undo / redo kroku, który niczego nie zmienia w obrębie fokusu, kończy fokus (zmiana staje się widoczna).
+- Zmiana klawisza fokusu ze specyfikacji: F6 (pasek adresu przeglądarki) → Mod + Shift + F; zen Mod + Shift + .
+  Zapasowy klawisz, gdyby przeglądarka zatrzymała ⇧⌘F: Mod + Shift + , (nie wprowadzony).
+- Ponad plan / doprecyzowania: duplikowanie mapy jest dostępne w ustawieniach tablicy (jedyne miejsce z „Duplicate”;
+  plan mówił o dashboardzie); wyszukiwanie ograniczone do fokusu; eksport „Entire map” ignoruje fokus, wklejenie bez
+  zaznaczenia trafia pod temat fokusu; podsumowania nad korzeniami przy duplikacie tematu swobodnego stają się
+  dodatkowymi tematami swobodnymi, granice nad nimi są pomijane z komunikatem; menu `⋯` napisane ręcznie (bez nowej
+  zależności).
+
+Znane ograniczenia (widoczne dla użytkownika):
+
+- Obrazy w duplikacie mapy wskazują assety tablicy źródłowej (P5): osoby bez dostępu do źródła widzą zastępnik, a po
+  usunięciu źródła obrazy znikają. Wklejenie gałęzi na inną tablicę pomija obrazy (P6b) — trzeba je dodać ponownie.
+- Wzór tła (kropki / kratka) nie jest eksportowany do PNG (tylko kolor tła motywu albo przezroczystość).
+- Końcowe `code` w zwykłym wklejanym tekście staje się etykietą (np. linia ``Uruchom `npm test` `` → tytuł
+  „Uruchom” z etykietą `npm test`).
+- W fokusie nie można odpiąć tematu ani utworzyć tematu swobodnego (korzeń mapy nie jest wtedy rozłożony); fokus na
+  temacie innym niż korzeń w układzie `MAP` rozkłada dzieci tylko po jednej stronie; relacja z tematu fokusu do tematu
+  poza nim nie jest rysowana.
+- Duplikat kilku zaznaczonych gałęzi trafia pod rodzica tematu głównego zaznaczenia.
+- Gdy fokus klawiatury jest na przycisku (pasek, panel boczny), skróty edytora (w tym Mod + D) nie działają — działają
+  tylko Mod + F, fokus, zen i Esc (zachowanie z MM1); w prawdziwej przeglądarce Mod + D otworzy wtedy dodawanie
+  zakładki. Kliknięcie mapy oddaje klawiaturę edytorowi.
+- Menu `Paste` w drugiej karcie prawdopodobnie dostaje tylko Markdown (async Clipboard API nie widzi typu z
+  `DataTransfer`) — granice / relacje / style przechodzą tylko przez Mod + V albo w tej samej karcie.
+- Zachowanie schowka i skrótów w Safari i Firefoksie niesprawdzone (patrz lista niżej).
+
+Do sprawdzenia ręcznie (tylko człowiek w prawdziwej przeglądarce; agent miał wyłącznie headless Chromium):
+
+1. ⇧⌘F w Chrome na macOS (menu „Always Show Toolbar in Full Screen”) i w Firefoksie na macOS (pełny ekran): czy
+   strona dostaje klawisz i włącza fokus, a przeglądarka nic nie robi. Jeśli nie — zmiana na Mod + Shift + ,.
+2. ⇧⌘. w Safari: czy włącza zen.
+3. Mod + D na zaznaczonym temacie (Chrome, Firefox, Safari): duplikuje gałąź i nie otwiera okna dodawania zakładki.
+4. Safari: Mod + C / Mod + X bez zaznaczonego tekstu na stronie wywołują zdarzenia `copy` / `cut` (temat zostaje
+   skopiowany / wycięty).
+5. Typ schowka mapy (`web application/x-board-mindmap`) przechodzi między kartami i oknami w Chrome, Firefoksie i
+   Safari: skopiuj gałąź z granicą w jednej karcie, wklej Mod + V na mapie w drugiej — granica musi przyjść (inaczej
+   przyszedł tylko Markdown).
+6. Menu kontekstowe `Paste`: czy i jak przeglądarka pyta o dostęp do schowka (Chrome: monit uprawnień, Safari:
+   dymek „Paste”, Firefox: menu „Paste”), i że po odmowie pojawia się komunikat z podpowiedzią klawiszy.
+7. Eksport PNG dużej mapy z obrazami: piksele (tekst, zwężające się linie, obrazy, zastępnik brakującego obrazu),
+   rozdzielczość 3× z komunikatem o zmniejszeniu.
+8. Eksport mapy z ok. 2 000 tematów (PNG i Markdown): czas, pamięć, brak zawieszenia karty.
+
+**Definition of Done (sekcja 39) dla MM4:**
+
+| Punkt                 | Wynik                                                                                                                                                           |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Wymagania biznesowe   | ✔ fokus, zen, eksport PNG / Markdown, wklejanie wciętego tekstu, duplikowanie z treścią, kopiowanie gałęzi między mapami; ręczna lista w przeglądarkach otwarta |
+| Reguły domenowe       | ✔ kopiowanie treści w domenie / aplikacji API (remapowanie id, spójność referencji), limity wklejania i dopasowanie treści do kontraktu po stronie klienta      |
+| Autoryzacja           | ✔ duplikat: dotychczasowe reguły (każdy oprócz gości, kopia należy do wykonującego); wklejenie / wycięcie / duplikat tematu przez endpoint operacji (edytorzy)  |
+| Walidacja wejścia     | ✔ wklejana treść przechodzi przez schematy kontraktów przed wysłaniem; serwer waliduje operacje jak dotąd                                                       |
+| Obsługa błędów        | ✔ komunikaty przy limitach, obrazach, zablokowanym schowku i nieudanym eksporcie; ✘ błąd renderowania sceny eksportu PNG zawiesza eksport (odłożone, niżej)     |
+| Testy jednostkowe     | ✔ silnik, handler kopiowania, store, schowek, eksport, fokus / zen, skróty                                                                                      |
+| Testy integracyjne    | ✔ `mindmaps.int-spec.ts`: duplikat z treścią, wpis `COPY` w `changes`; E2E stack 7 nowych                                                                       |
+| Dokumentacja API      | ✔ `API.md` (duplikat mapy); kształt odpowiedzi bez zmian (Swagger bez zmian)                                                                                    |
+| Migracje              | ✔ niepotrzebne (brak zmian schematu)                                                                                                                            |
+| TypeScript            | ✔ `pnpm typecheck` 13/13                                                                                                                                        |
+| ESLint                | ✔ `pnpm lint` 14/14 (0 błędów)                                                                                                                                  |
+| Docker                | ✔ stack dev zbudowany od zera jako `mm-e2e` i przetestowany E2E                                                                                                 |
+| Brak krytycznych TODO | ✔ brak TODO / FIXME / „not implemented” w plikach zmienionych w MM4                                                                                             |
+| Dokumentacja          | ✔ ADR-020, `DOMAIN_MODEL.md`, projekt, plan, `IMPLEMENTATION_PLAN.md`, ten wpis                                                                                 |
+
+Odłożone (do końcowego review gałęzi, z notatek SDD): błąd renderowania sceny eksportu PNG zawiesza eksport (brak
+error boundary / limitu czasu gotowości); po zamknięciu dialogu `Export` fokus trafia do `body`; zamknięcie dialogu w
+trakcie eksportu nadal pobiera plik; menu `⋯` bez zamykania przy utracie fokusu; test równoległego duplikatu i paczki
+wymusza tylko kolejność „paczka pierwsza”; sprawdzenie tej samej tablicy przy wklejaniu ufa `boardId` z treści
+schowka; zakres częściowo nieosiągalny zostaje przy duplikacie z mniejszą liczbą członków; brak testu jednostkowego
+okablowania `DuplicateBoardHandler`.
+
+**Następny krok:** ręczne sprawdzenie listy wyżej, końcowe review gałęzi `feat/mind-maps` i scalenie do `main` (po
+zgodzie użytkownika); potem 8.2 (powiadomienia), 8.3 (komentarze i wzmianki), 8b.2 (schematy blokowe).

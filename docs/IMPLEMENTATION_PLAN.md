@@ -278,8 +278,12 @@ klawiatury. Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, de
       przeciągnięciem, przypinanie); normalizacja zakresów na serwerze, narzędzia w pasku na dole mapy, skróty
       Mod + R / Mod + Shift + B / Mod + ], menu kontekstowe, konspekt (`Σ`, „Floating topics”) — plan
       `docs/superpowers/plans/2026-12-02-mind-maps-mm3-structure.md`, decyzje w addendum ADR-020.
-- [ ] **MM4** Widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego tekstu /
-      list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.
+- [x] **MM4** Widoki i wymiana: fokus na gałęzi (Mod + Shift + F, ścieżka okruszków), tryb zen (Mod + Shift + .),
+      eksport PNG i Markdown (menu `⋯`), wklejanie wciętego tekstu / list Markdown, schowek gałęzi (Mod + C / X / V,
+      Mod + D, menu kontekstowe) także między mapami, duplikowanie mapy z treścią (port kopiowania treści) — plan
+      `docs/superpowers/plans/2026-12-02-mind-maps-mm4-views-exchange.md`, decyzje w addendum ADR-020.
+
+**Faza 8c ukończona (2026-12-03).**
 
 ### Faza 9 – Assety i szablony (sekcje 14, 16)
 
@@ -312,6 +316,7 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-MVP ukończone (Fazy 1–6b), Faza 7 i z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki). Faza 8c
-(mapy myśli): MM1, MM2, MM2b i MM3 gotowe — dalej **MM4** (widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG
-i Markdown, wklejanie wciętego tekstu, duplikowanie z treścią, kopiowanie gałęzi między mapami). Po Fazie 8c: 8.2 (powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).
+MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), oraz
+Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Przed scaleniem `feat/mind-maps` do `main`: ręczne sprawdzenie w
+przeglądarkach (lista „do sprawdzenia ręcznie” w `PROGRESS.md`, MM4) i końcowe review gałęzi. Dalej: 8.2
+(powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).

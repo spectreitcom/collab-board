@@ -98,7 +98,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
     - It rejects (returns `null`) a clipboard whose `format` / `version` does not match.
   - `importedToEdit(nodes, target, newId): TreeEdit` turns imported text into the same edit shape.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - Export of a fixture map gives an exact expected string, including the note, labels, link, floating section and
     summary.
   - Import examples:
@@ -113,11 +113,11 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
     random titles containing `#*_\`1.`, 200 runs; use a seeded generator, no new dependency).
   - `serializeBranches` drops a relationship to an outside topic.
   - `instantiateBranches` twice gives disjoint ids.
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/mindmap-engine test`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass;** then build.
-- [ ] **Step 5: Commit.** `git commit -m "feat(mindmap-engine): markdown import/export and branch clipboard"`
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass;** then build.
+- [x] **Step 5: Commit.** `git commit -m "feat(mindmap-engine): markdown import/export and branch clipboard"`
 
 ### Task 2: API – duplicate copies mind-map content
 
@@ -152,7 +152,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
        `COPY` (payload `{ sourceBoardId, sourceRevision }`).
   - It does not copy view states (folding is personal) or the source journal.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - Unit (in-memory fakes): `copies tree with remapped ids, root id = target board id, relationships and ranges remapped, summary topics keep summaryId mapping`.
   - Integration:
     - `POST /boards/:id/duplicate` on a mind map gives a snapshot of the copy with the same titles and structure,
@@ -160,11 +160,11 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
     - Duplicating a whiteboard behaves as before.
     - The source edited in parallel (`Promise.all` of duplicate + batch) gives a copy that equals either the
       pre-batch or the post-batch state, never a mix.
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/api test -- copy-mindmap && pnpm --filter @board/api test:integration -- mindmaps boards`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass.**
-- [ ] **Step 5: Commit.** `git commit -m "feat(mindmaps): duplicate copies mind map content"`
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass.**
+- [x] **Step 5: Commit.** `git commit -m "feat(mindmaps): duplicate copies mind map content"`
 
 ### Task 3: Web – PNG and Markdown export
 
@@ -191,16 +191,16 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
   - The dialog offers format (PNG / Markdown), scope, scale, transparent background and
     `Include collapsed branches`. It is available to viewers too.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - With a stubbed image loader that never resolves, the export finishes after the timeout using placeholders.
   - A map whose bounds × scale exceed 8 192 gives `downscaled: true`.
   - `scope: 'branch'` bounds are smaller than the map's.
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/web test -- export-mindmap`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass.** Also run `pnpm --filter @board/web test -- export-png` (the canvas export
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass.** Also run `pnpm --filter @board/web test -- export-png` (the canvas export
       still passes after the helper move).
-- [ ] **Step 5: Commit.** `git commit -m "feat(web): mind map PNG and Markdown export"`
+- [x] **Step 5: Commit.** `git commit -m "feat(web): mind map PNG and Markdown export"`
 
 ### Task 4: Web – clipboard (copy, cut, paste, duplicate) and text paste
 
@@ -230,17 +230,17 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
   - Each paste, cut or duplicate is one undo step. The limit from Global Constraints gives `{ error }`, shown as a
     notice.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - Pasting the JSON of map A into map B's state gives new ids, with roots under the selected topic.
   - Pasting 2 001 lines gives an error and changes nothing.
   - Pasting whiteboard JSON with a `text/plain` fallback uses the text.
   - Mod+V while editing gives `null` (native paste).
   - Undo after a paste removes all pasted topics.
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/web test -- mindmap-clipboard mindmap-shortcuts`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass.**
-- [ ] **Step 5: Commit.** `git commit -m "feat(web): mind map clipboard and outline paste"`
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass.**
+- [x] **Step 5: Commit.** `git commit -m "feat(web): mind map clipboard and outline paste"`
 
 ### Task 5: Web – focus (drill down) and zen mode; E2E; docs
 
@@ -271,7 +271,7 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
     edge. Esc exits.
   - Shortcuts: `enterFocus` / `exitFocus` and `toggleZen`, with the keys from Global Constraints.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - Shortcut tests.
   - Store: entering focus does not change `canUndo`.
   - Enter on the focus root gives `addChild`.
@@ -281,10 +281,10 @@ subtree, copy/paste of branches within and across maps, and duplicating a mind-m
     - Duplicate a mind map from the dashboard; the copy has the same topics.
     - Export Markdown downloads a file containing `# Central Topic`.
     - Focus on a branch shows the breadcrumb; Esc returns.
-- [ ] **Step 2: Run and confirm failure.**
-- [ ] **Step 3: Implement**, plus docs (Polish notes in the plan and progress files; English ADR and API).
-- [ ] **Step 4: Run the full check.**
+- [x] **Step 2: Run and confirm failure.**
+- [x] **Step 3: Implement**, plus docs (Polish notes in the plan and progress files; English ADR and API).
+- [x] **Step 4: Run the full check.**
   - Run: `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:integration`,
     then the stack E2E as in MM1 Task 13.
   - Expected: PASS. Run the section 39 Definition of Done review and record the result in `PROGRESS.md`.
-- [ ] **Step 5: Commit.** `git commit -m "feat(web): mind map focus and zen; docs: phase 8c done"`
+- [x] **Step 5: Commit.** `git commit -m "feat(web): mind map focus and zen; docs: phase 8c done"`

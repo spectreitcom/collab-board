@@ -245,7 +245,7 @@ Screen sketch:
 | ⌘/Ctrl + K                     | Hyperlink                                                                               |
 | ⌘/Ctrl + R                     | Relationship from the selected topic (then click target)                                |
 | ⌘/Ctrl + B / Shift + B?        | Boundary / summary around selected siblings — builder picks keys not clashing with bold |
-| F6 / Esc                       | Focus on branch / back                                                                  |
+| Mod + Shift + F / Esc          | Focus on branch / back (F6 replaced in MM4, see ADR-020)                                |
 | ⌘/Ctrl + Shift + O             | Toggle Map / Outline view                                                               |
 | ⌘/Ctrl + Z, ⌘/Ctrl + Shift + Z | Undo / redo                                                                             |
 | ⌘/Ctrl + C / X / V, ⌘/Ctrl + D | Copy / cut / paste branch, duplicate                                                    |

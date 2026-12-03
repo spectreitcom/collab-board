@@ -151,6 +151,9 @@ favorites, recent).
 
 **Consumers:** `workspaces.workspace-deleted` → all boards of the workspace become `DELETED` (idempotent).
 
+**Published port:** `BoardContentCopierRegistry` (`BOARD_CONTENT_COPIERS`): a module registers a copier for a board
+kind, and `DuplicateBoard` calls it in the duplicate's transaction (mind maps since MM4, ADR-020).
+
 **Deferred:** duplicating canvas elements with new ids and remapped references — moved from Phase 5 to Phase 9:
 image elements reference assets of the source board, so content is copied together with assets (ADR-010).
 
@@ -288,7 +291,12 @@ drop members the moves bring in; a new floating topic is sent as `ADD_TOPIC` und
 detaching it, in one batch. The relationship tool, the label / title being edited and the structure selection are
 local UI state, not undo history.
 
-**Deferred (MM4):** focus, zen mode, export, paste of indented text, copying content when a board is duplicated.
+**MM4 (views and exchange):** duplicating a mind-map board copies its live content through the boards module's
+content-copier port (`BoardContentCopierRegistry`, `CopyMindMapContent` registered for `MIND_MAP`, same transaction as
+the board copy; new ids, the copy starts at revision 1 with one `COPY` journal entry; images keep the source's asset
+references). Branch copy / paste and Markdown import / export are pure functions of `@board/mindmap-engine`
+(`serializeBranches`, `instantiateBranches`, `importOutline`, `exportMarkdown`); the web client turns them into one
+undoable edit. Focus and zen are local UI state, never saved or undone (ADR-020, MM4 addendum).
 
 ### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
 

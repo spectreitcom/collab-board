@@ -72,7 +72,8 @@ from the start (roughly twice the initial work).
   `changes?afterRevision=` when the committed revision skips ahead) or when the tab becomes visible again. Live
   co-editing will broadcast the same journal over Socket.IO later, without changing the operation format.
 - COMMENTER acts as VIEWER on mind maps until comments exist (Phase 8.3).
-- Board duplication does not copy mind-map content yet (planned for MM4).
+- Board duplication copies mind-map content since MM4 (see the MM4 addendum); whiteboard content is copied from
+  Phase 9.
 - IndexedDB and Web Locks are required for the offline queue; without them edits are still saved online, but not kept
   across tab close.
 - The remaining XMind features (notes, markers, styles, relationships, boundaries, summaries, floating topics, export,
@@ -211,3 +212,63 @@ Decisions made while implementing relationships, boundaries, summaries and float
 - **Structure selection and tools are UI state.** Selecting a relationship or a boundary, the relationship tool and the
   label / title being edited are not recorded in the undo history; undo of a delete brings the object back without
   reselecting it.
+
+## Addendum (2026-12-03): MM4 – views and exchange
+
+Decisions made while implementing the Markdown and branch clipboard, duplicate with content, PNG / Markdown export,
+focus and zen:
+
+- **Duplicate copies the content through a content-copier port.** `BoardsModule` owns a `BoardContentCopierRegistry`
+  (`BOARD_CONTENT_COPIERS`, `shared/application/module-ports.ts`); `MindMapsModule` registers `CopyMindMapContent`
+  for `MIND_MAP` on module init. `DuplicateBoardHandler` creates the board copy and calls the copier for the board's
+  kind inside the same transaction, so a failed copy rolls back the new board. The boards module never touches the
+  mind-map repositories. The copier locks the source map, copies the live topics, relationships and ranges with new
+  ids (the source root becomes the copy's board id; every reference is remapped), keeps the map settings, and starts
+  the copy at revision 1 with settings version 1. View states (folds), the journal and soft-deleted rows are not
+  copied. Whiteboards have no copier yet (Phase 9).
+- **`COPY` journal entry (ruling P2).** The copy gets one journal row: a generated `operationId`, `clientId`
+  `server-copy`, `type` `COPY`, payload `{ sourceBoardId, sourceRevision }` and a result with empty state arrays.
+  Clients load the copy's snapshot at revision 1 and never replay it; the catch-up endpoint maps a non-array payload
+  to `operations: []`, so every reader of the journal accepts it.
+- **Images are not copied across boards (rulings P5, P6b).** A duplicated map keeps the source board's asset
+  references (no asset-copy port exists yet; it belongs with the Phase 9 content-copier work): people who can open
+  the copy but not the source see the missing-image placeholder, and the images disappear when the source assets are
+  cleaned up. Pasting branches on the same board keeps their images; pasting on another board drops them (the server
+  rejects foreign asset ids and would revert the whole content update) and shows
+  `Images were not copied: they belong to another board.`
+- **Clipboard format.** Copy writes the branches twice: the JSON `BranchClipboard`
+  (`{ format: 'board-mindmap', version: 1, roots, topics, relationships, boundaries, summaries, boardId }`) under
+  `web application/x-board-mindmap`, and Markdown under `text/plain`. Paste prefers the JSON, then the tab's last copy
+  when only its Markdown came back, then parses the text as an outline (headings, `-`/`*`/`+`/`•`/numbered lists,
+  indentation; quotes become notes). Every id is new; content is fitted to the contract limits; pastes above 2 000
+  topics or the map's topic / relationship limits are refused with a notice. Keyboard copy / cut / paste use the
+  `copy` / `cut` / `paste` events (no permission needed); the context menu uses `execCommand('copy')` and the async
+  Clipboard API (the browser may ask for permission; without it a notice points to the keys). Mod + D duplicates the
+  selected branches right after the primary topic (one undo step); Mod + Shift + C / X / V / D stay with the browser.
+- **Markdown export (ruling P1).** `exportMarkdown` writes depths 0–2 as `#` / `##` / `###` and deeper topics as list
+  items; notes become quotes, labels code chips, hyperlinks links, summary topics `Σ title` after their last member,
+  and floating topics a `## Floating topics` section (map scope only). `Include collapsed branches` off leaves out the
+  descendants of folded topics. Import of that file restores the structure. A trailing inline code span on a pasted
+  line becomes a label.
+- **PNG export** draws the map with the editor's own Konva components on an off-screen 1 × 1 stage and calls
+  `toBlob` with the export rectangle, capped at 8 192 px per side (the scale is lowered and reported). Images are
+  awaited for at most 10 s; missing ones are drawn as placeholders. The background pattern is not exported (plain
+  theme background or transparent).
+- **Focus and zen are per-tab UI state** (`focusId`, `zen` in `mindmap-store`), never saved and never undoable. The
+  focus topic acts as the root: only its subtree is drawn and listed in the outline, relationships to topics outside
+  are drawn dashed to the focus topic, Enter on it adds a child, and edits whose result would land outside the focus
+  (sibling, insert parent, outdent of its children, folding it, ranges including it, duplicating it, detaching or
+  creating floating topics) are not offered. Search is confined to the focus. Undo / redo of a step that changes
+  nothing inside the focus leaves the focus, so the change is visible (ruling P8). Export of the entire map ignores the
+  focus; paste with nothing selected targets the focus topic. In the `MAP` layout a non-root focus lays its children
+  out on one side.
+- **Shortcut change: focus is Mod + Shift + F, not F6.** The spec's F6 focuses the browser's address bar. Focus is
+  **Mod + Shift + F** (pressed on the focus topic, on the root or with nothing selected it leaves the focus; Mod + F
+  stays the search), zen is **Mod + Shift + .** (matched by the physical key, so Shift + `;` on AZERTY works too).
+  Escape leaves one level per press (ruling P3): an open editor, search, dialog or menu first, then the relationship
+  tool, then zen, then the focus. Both keys were checked only in headless Chromium (they reach the page and can be
+  prevented); on macOS ⇧⌘F is a Chrome menu accelerator and Firefox's full screen, which needs a check in real
+  browsers. If a browser keeps it, the fallback is **Mod + Shift + ,** (and the `⋯` menu and the context menu already
+  offer focus and zen). The shortcuts dialog lists every MM1–MM4 key.
+- **The toolbar `⋯` menu is hand-written** (`@board/ui` has no dropdown; adding `@radix-ui/react-dropdown-menu` would
+  be a new dependency). It holds Export…, Focus on topic, Exit focus and Zen mode.
