@@ -1252,4 +1252,70 @@ pozostałe układy i motywy.
   `pnpm --filter @board/api test:integration` 12 zestawów / 98 testów; stack E2E (`mm-e2e`, port 8088) 8/8, potem
   `down -v`.
 
+## Faza 8c MM2b – Mapy myśli: style — ukończone (2026-12-03)
+
+Projekt: `docs/superpowers/specs/2026-12-03-mind-map-styles-design.md`, plan
+`docs/superpowers/plans/2026-12-03-mind-maps-mm2b-styles.md`, gałąź `feat/mind-map-styles` (od `main` @ `a4fc424`,
+równolegle z MM3 na `feat/mind-maps`). Decyzje: addendum „MM2b – styles” w ADR-020.
+
+Co się zmieniło:
+
+- Kontrakty (`81308a8`): 7 nowych motywów (`pastel`, `midnight`, `graphite`, `forest`, `ocean`, `sunset`,
+  `contrast`), kolorowanie `MONO` / `LEVEL` / `RAINBOW_FILL`, kształty `DIAMOND` / `HEXAGON` / `CAPSULE` /
+  `PARALLELOGRAM` / `CLOUD`, nowe ustawienia mapy (`spacing`, `lineWidth`, `taperedBranches`, `fontFamily`,
+  `backgroundPattern`, wszystkie z domyślnymi wartościami) i pola stylu tematu (`borderWidth` 0–8, `borderStyle`,
+  `textAlign`, `underline`, `strikethrough`, `lineColor`, `lineWidth` 0,5–12 co 0,5). Nazwy enumów:
+  `TopicBorderStyleSchema` / `TopicTextAlignSchema` (`BorderStyleSchema` / `TextAlignSchema` zajęte przez canvas).
+- `@board/mindmap-engine` (`2477640`): 12 motywów z `accent`, `patternColor` i `borderWidth` (stare motywy: 1,5 px),
+  `resolveTopicStyle` z obiektem wejściowym (tryby kolorowania, dziedziczenie nadpisań linii), `spacingLayoutOptions`,
+  `LINE_WIDTH_SCALE`, `readableTextOn`, `taperedOutline`; testy kontrastu dla wszystkich motywów (`contrast` ≥ 7 : 1).
+- API (`89e74e3`): migracja `20261203095749_mindmap_styles` (5 kolumn w `mind_maps` z domyślnymi wartościami), domena,
+  repozytoria, read model i dziennik; pola stylu tematu w istniejącym JSON `style` (bez migracji).
+- Web — model (`a3502d2`): `MapAppearance` z nowymi ustawieniami, historia, normalizacja kolejki offline, czcionki
+  systemowe (`FONT_STACKS`), `topic-shapes.ts` (`shapeBox` / `shapeOutline`, treść zawsze wewnątrz obrysu).
+- Web — rysowanie (`3c9f610`, `5ec7806`): nowe kształty, grubość i styl obramowania, wyrównanie i dekoracje tekstu,
+  zwężające się gałęzie od widocznego korzenia, wzór tła (CSS na kontenerze, przesuwa się i skaluje z mapą).
+- Web — panel Format (`c8625ea`, `4736073`): wybór motywu z podglądami (12), kolorowanie gałęzi, grubość linii i
+  odstępy (przełączniki segmentowe), zwężające się gałęzie, czcionka, wzór tła; w temacie nowe kształty, paleta kolorów
+  (tęcza motywu + neutralne), podkreślenie / przekreślenie, grubość i styl obramowania, wyrównanie, kolor i grubość
+  linii gałęzi z „Reset”. Każda zmiana to jeden krok undo.
+- E2E (`8d080bb`): nowy test `e2e/stack/mindmap.spec.ts` „map style options and a topic shape are kept after reload”
+  (motyw Ocean, odstępy Spacious, zwężające się gałęzie, wzór Dots, kształt HEXAGON tematu; po przeładowaniu sprawdza
+  `aria-pressed`, wartości selectów i checkbox). Przy okazji poprawka znaleziona na zrzutach ekranu: przełącznik
+  „Spacing” (Compact / Normal / Spacious) wychodził poza panel — grupa segmentowa ma teraz `w-44` zamiast `w-40`.
+- Dokumentacja: addendum ADR-020, `API.md` (lista kształtów), `DATABASE.md` (nowe kolumny `mind_maps`),
+  `IMPLEMENTATION_PLAN.md` (MM2b odhaczone), plan MM2b (zadania odhaczone). Spec MM2b sformatowany Prettierem (tabele
+  — bez zmian treści; wcześniej `pnpm format:check` go odrzucał).
+- Brak nowych zależności.
+
+Weryfikacja (uruchomione w worktree `feat/mind-map-styles`):
+
+| Sprawdzenie                                                                                                         | Wynik                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`                                                                                                 | Pliki w repozytorium OK (`prettier --check $(git ls-files)`); lokalnie zgłasza tylko git-ignorowane notatki `.superpowers/` |
+| `pnpm lint`, `pnpm typecheck`, `pnpm build`                                                                         | OK — 14/14, 13/13, 7/7                                                                                                      |
+| `pnpm test`                                                                                                         | OK — web 399, mindmap-engine 305, api 245, canvas-engine 97, contracts 75, api-client 15, ui 7, utils 6                     |
+| `pnpm test:integration`                                                                                             | OK — 12 zestawów / 99 testów                                                                                                |
+| Playwright full-stack (`playwright test --config playwright.stack.config.ts`, `E2E_BASE_URL=http://localhost:8089`) | OK — `mindmap` 9/9 (w tym nowy test); nowy test `--repeat-each=3`: 3/3; cały zestaw stack 51/51                             |
+
+Stack do E2E jako osobny projekt Compose `mm-styles-e2e` (`docker compose -p mm-styles-e2e -f docker-compose.yml -f
+docker-compose.dev.yml -f <tymczasowy override> up --build --renew-anon-volumes -d --wait`): nginx na
+`127.0.0.1:8089`, bez publikowania portów Postgresa / Redisa / MinIO / API, `WEB_URL` i `S3_PUBLIC_ENDPOINT` na
+`http://localhost:8089`, osobne tagi obrazów (`mm-styles-e2e/*`); stack użytkownika (`board`, port 80) i `mm-e2e`
+nietknięte. Po testach `down -v` tylko tego projektu. Zrzuty ekranu (motywy Default / Ocean / Midnight / Pastel / High
+contrast / Graphite, wszystkie nowe kształty, zwężające się gałęzie, kropki i siatka, kolorowanie, czcionki) obejrzane
+ręcznie — poza przełącznikiem „Spacing” (poprawione) bez błędów rysowania.
+
+Odstępstwa od planu / specyfikacji:
+
+- Nazwy enumów `TopicBorderStyleSchema` / `TopicTextAlignSchema` zamiast `BorderStyleSchema` / `TextAlignSchema`
+  (kolizja z canvasem).
+- Grubość / styl obramowania i wyrównanie można wyczyścić tylko przez „Reset style” (kontrakt nie ma dla nich `null`).
+- Ponad plan: poprawka szerokości przełącznika segmentowego w panelu (wyżej).
+- Uwagi z obserwacji (nie poprawiane): uchwyt „+” dodawania dziecka nachodzi na wierzchołek rombu / sześciokąta i róg
+  równoległoboku (stoi przy krawędzi prostokąta tematu); linie motywu Pastel są bardzo jasne na tle (znane, odłożone
+  do końcowego review); w skrypcie zrzutów szybkie kliknięcie innego tematu tuż po poprzednim kliknięciu (w oknie
+  podwójnego kliknięcia) zaczynało edycję tytułu zamiast samego zaznaczenia — niezwiązane ze stylami, niezbadane.
+- Drobne uwagi z review zadań 2–6 odłożone do końcowego review gałęzi (lista w notatkach SDD).
+
 **Następny krok:** MM3 — struktura: relacje, granice, podsumowania, tematy swobodne.

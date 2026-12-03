@@ -140,7 +140,8 @@ non-empty subset of `title` (≤ 2 000), `note` (Markdown, ≤ 20 000), `markers
 `@board/contracts`, at most one per group: priority, task, flag, star, person, arrow, symbol), `labels` (≤ 10, each
 trimmed, 1–50 characters, unique ignoring case), `hyperlink` (absolute `http(s)` URL ≤ 2 048, or `null`), `image`
 (`{ assetId, width }` with width 16–800 px, or `null`) and `style` (`fill` / `borderColor` / `textColor` `#rrggbb` or
-`null` = theme, `shape` `RECT` / `ROUNDED` / `ELLIPSE` / `UNDERLINE` / `NONE`, `fontSize` 10–48, `bold`, `italic`,
+`null` = theme, `shape` `RECT` / `ROUNDED` / `ELLIPSE` / `UNDERLINE` / `NONE` / `DIAMOND` / `HEXAGON` / `CAPSULE` / `PARALLELOGRAM` /
+`CLOUD`, `fontSize` 10–48, `bold`, `italic`,
 `borderWidth`, `borderStyle`, `textAlign`, `underline`, `strikethrough`, `lineColor`, `lineWidth` (see contracts); the
 object replaces the whole style). `UPDATE_MAP.changes` holds `layout` (`MAP` / `LOGIC_RIGHT` / `LOGIC_LEFT` /
 `ORG_DOWN` / `TREE`), `theme` (`default` / `dark` / `minimal` / `colourful` / `business` / `pastel` / `midnight` / `graphite` / `forest` /

@@ -113,3 +113,33 @@ Decisions made while implementing topic content, recorded here rather than in a 
   edited, so the server answers with a version conflict instead of wiping the content. The current conflict handling
   takes the server state and drops the local change (the lost title is reported); there is no "keep mine"
   resolution. Any future one must not re-apply the filled-in defaults of an adopted MM1 entry.
+
+## Addendum (2026-12-03): MM2b – styles
+
+Decisions made while implementing the style options (spec `docs/superpowers/specs/2026-12-03-mind-map-styles-design.md`):
+
+- **Built-in values only, no theme editor.** Twelve built-in themes (seven new: `pastel`, `midnight`, `graphite`,
+  `forest`, `ocean`, `sunset`, `contrast`), five branch colouring modes, three spacing and three line width steps, a
+  tapered-branches switch, four font families and three background patterns. Users choose values; they cannot define
+  or save their own themes. The theme definitions live in `@board/mindmap-engine`; the server only validates and stores
+  the identifiers (new `mind_maps` columns, migration `20261203095749_mindmap_styles`). Topic style fields are part of
+  the existing `style` JSON (no migration). Every new field has a default in the contracts, so old snapshots, journal
+  entries and offline queue entries stay valid, and old maps look exactly as before (`NORMAL` spacing and line width
+  reproduce the previous numbers, `SANS` is the previous font stack, theme border width 1.5 px).
+- **System fonts only.** `SANS` / `SERIF` / `MONO` / `HANDWRITTEN` are system font stacks (`FONT_STACKS` in the web
+  app); no web fonts are downloaded. The handwritten face therefore differs between systems (Segoe Print, Bradley
+  Hand, Comic Sans MS, …), and topic sizes are measured with whatever font the browser picks.
+- **Line overrides are inherited by the branch.** A topic's `lineColor` / `lineWidth` applies to the line leading into
+  it and into all its descendants, unless a descendant sets its own. Precedence: own override → nearest ancestor
+  override → branch colouring → theme × map line width scale. Clearing an override (`null`) falls back along the same
+  chain.
+- **`UNDERLINE` shape keeps a 2 px minimum.** The underline of an `UNDERLINE` topic is drawn at least 2 px wide (as
+  before MM2b) for any border width > 0, so border width 1 looks the same as 2 on that shape; 0 hides it.
+- **Border width, border style and text alignment are cleared only by "Reset style".** These fields have no `null`
+  value in the contract (unlike colours and line overrides), so the Format panel offers no per-field reset for them;
+  "Reset style" removes the whole override object.
+- **The selection outline stays rectangular** (the topic's box) for every shape, including diamond, hexagon,
+  parallelogram and cloud. Connectors also attach to the box edge midpoints, not to the slanted outline.
+- **Tapering applies to connectors from the visible root.** With `taperedBranches` on, connectors leaving the root of
+  the drawn tree are filled shapes tapering from 3× to 1× the line width; other connectors are unchanged. When a later
+  part (MM4 focus mode) draws a sub-branch as the root, its connectors taper instead.

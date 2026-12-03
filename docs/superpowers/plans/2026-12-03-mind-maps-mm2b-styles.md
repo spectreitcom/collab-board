@@ -38,6 +38,8 @@ minimal and local, prefer new files, do not reformat or reorder untouched code.
 
 ### Task 1: Contracts
 
+- [x] Done (commit 81308a8).
+
 **Files:** `packages/contracts/src/enums/mindmap.ts`, `packages/contracts/src/mindmaps/topics.ts`,
 `packages/contracts/src/mindmaps/operations.ts`, `packages/contracts/src/mindmaps/mindmaps.test.ts`.
 
@@ -58,6 +60,8 @@ minimal and local, prefer new files, do not reformat or reorder untouched code.
   `feat(contracts): mind map style options`.
 
 ### Task 2: Engine – themes, colouring, line inheritance, spacing, tapered outline
+
+- [x] Done (commit 2477640).
 
 **Files:** `packages/mindmap-engine/src/themes.ts` (+ test), `packages/mindmap-engine/src/layout/*` or a new
 `packages/mindmap-engine/src/spacing.ts` (+ test), new `packages/mindmap-engine/src/tapered.ts` (+ test),
@@ -85,6 +89,8 @@ minimal and local, prefer new files, do not reformat or reorder untouched code.
 
 ### Task 3: API – persist the new map settings
 
+- [x] Done (commit 89e74e3).
+
 **Files:** `apps/api/prisma/schema/mindmaps.prisma`, new migration `mindmap_styles` (columns `spacing`, `line_width`,
 `font_family`, `background_pattern` as `VarChar(16)` with defaults, `tapered_branches boolean default false`; update
 the column doc comments incl. `theme` / `branch_coloring` value lists), `domain/mind-map.ts` (+ spec), the
@@ -99,6 +105,8 @@ repositories, read model, journal settings mapping and `application/views.ts` (+
   Commit `feat(mindmaps): persist map style settings`.
 
 ### Task 4: Web model – appearance, measuring, shapes
+
+- [x] Done (commit a3502d2).
 
 **Files:** `apps/web/src/features/mindmaps/model/use-layout.ts`, `model/measure-topic.ts`, `model/topic-theme.ts`,
 new `model/topic-shapes.ts` (+ test), `stores/mindmap-store.ts`, `history/mindmap-history.ts`, `model/topic-content.ts`,
@@ -123,6 +131,8 @@ the offline-queue adoption / normalisation (`sync/mindmap-adoption.ts` and frien
 
 ### Task 5: Web rendering
 
+- [x] Done (commit 3c9f610, 5ec7806).
+
 **Files:** `components/topic-node.tsx` (+ test), `components/map-view.tsx`, `components/topic-editor-overlay.tsx`
 (+ test).
 
@@ -139,6 +149,8 @@ the offline-queue adoption / normalisation (`sync/mindmap-adoption.ts` and frien
 
 ### Task 6: Web UI – Format panel
 
+- [x] Done (commit c8625ea, 4736073).
+
 **Files:** `components/side-panel/format-tab.tsx` (+ new small components in `side-panel/`, e.g. `theme-picker.tsx`,
 `color-palette.tsx`), `side-panel/side-panel.tsx`, tests.
 
@@ -154,6 +166,8 @@ the offline-queue adoption / normalisation (`sync/mindmap-adoption.ts` and frien
 - Commit `feat(web): mind map Format panel style options`.
 
 ### Task 7: Verification and docs
+
+- [x] Done (commit 8d080bb + docs).
 
 - Full checks: `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build`, `pnpm test:integration`.
 - Run the app (stack E2E project `-p mm-styles-e2e` on its own port, never the user's running stack) and check the new

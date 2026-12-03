@@ -7,14 +7,14 @@ theme editor: everything below is a choice from built-in values. Recorded in ADR
 
 Seven new built-in themes next to the five existing ones (ids fit `VarChar(16)`):
 
-| id         | Label         | Character                                                                  |
-| ---------- | ------------- | -------------------------------------------------------------------------- |
-| `pastel`   | Pastel        | Light, soft pastel fills, rounded / capsule shapes, soft rainbow           |
-| `midnight` | Midnight      | Dark navy background, neon (cyan / magenta / lime) borders and lines       |
-| `graphite` | Graphite      | Dark grey background, amber accent, rectangles                             |
-| `forest`   | Forest        | Light, greens and browns                                                   |
-| `ocean`    | Ocean         | Light, blues and teals                                                     |
-| `sunset`   | Sunset        | Warm light background, orange / coral / purple                             |
+| id         | Label         | Character                                                                 |
+| ---------- | ------------- | ------------------------------------------------------------------------- |
+| `pastel`   | Pastel        | Light, soft pastel fills, rounded / capsule shapes, soft rainbow          |
+| `midnight` | Midnight      | Dark navy background, neon (cyan / magenta / lime) borders and lines      |
+| `graphite` | Graphite      | Dark grey background, amber accent, rectangles                            |
+| `forest`   | Forest        | Light, greens and browns                                                  |
+| `ocean`    | Ocean         | Light, blues and teals                                                    |
+| `sunset`   | Sunset        | Warm light background, orange / coral / purple                            |
 | `contrast` | High contrast | White background, black text and borders, thick lines, WCAG AAA (≥ 7 : 1) |
 
 `Theme` gains `accent` (colour of `MONO` branch colouring) and `patternColor` (background dots / grid);
@@ -23,14 +23,14 @@ invariants (text on fill and on background ≥ 4.5 : 1; `contrast` ≥ 7 : 1; ei
 
 ## Map options (`mind_maps` columns, `UPDATE_MAP`)
 
-| Setting            | Values                                                   | Default  | Effect                                                                                  |
-| ------------------ | -------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------- |
-| `branchColoring`   | `NONE` `RAINBOW` **`MONO` `LEVEL` `RAINBOW_FILL`**       | `NONE`   | see below                                                                               |
-| `spacing`          | `COMPACT` `NORMAL` `SPACIOUS`                            | `NORMAL` | multiplies every layout gap (`hGap`, `vGap`, `levelGap`) by 0.6 / 1 / 1.5               |
-| `lineWidth`        | `THIN` `NORMAL` `THICK`                                  | `NORMAL` | multiplies the theme's branch line widths by 0.6 / 1 / 1.6                              |
-| `taperedBranches`  | boolean                                                  | `false`  | root → main topic connectors drawn as a filled shape tapering from 3× to 1× line width |
-| `fontFamily`       | `SANS` `SERIF` `MONO` `HANDWRITTEN`                      | `SANS`   | font of every topic (system font stacks only, no web fonts are loaded)                  |
-| `backgroundPattern`| `NONE` `DOTS` `GRID`                                     | `NONE`   | pattern in `theme.patternColor` that pans and zooms with the map                        |
+| Setting             | Values                                             | Default  | Effect                                                                                 |
+| ------------------- | -------------------------------------------------- | -------- | -------------------------------------------------------------------------------------- |
+| `branchColoring`    | `NONE` `RAINBOW` **`MONO` `LEVEL` `RAINBOW_FILL`** | `NONE`   | see below                                                                              |
+| `spacing`           | `COMPACT` `NORMAL` `SPACIOUS`                      | `NORMAL` | multiplies every layout gap (`hGap`, `vGap`, `levelGap`) by 0.6 / 1 / 1.5              |
+| `lineWidth`         | `THIN` `NORMAL` `THICK`                            | `NORMAL` | multiplies the theme's branch line widths by 0.6 / 1 / 1.6                             |
+| `taperedBranches`   | boolean                                            | `false`  | root → main topic connectors drawn as a filled shape tapering from 3× to 1× line width |
+| `fontFamily`        | `SANS` `SERIF` `MONO` `HANDWRITTEN`                | `SANS`   | font of every topic (system font stacks only, no web fonts are loaded)                 |
+| `backgroundPattern` | `NONE` `DOTS` `GRID`                               | `NONE`   | pattern in `theme.patternColor` that pans and zooms with the map                       |
 
 Branch colouring (root and floating topics are never coloured):
 
