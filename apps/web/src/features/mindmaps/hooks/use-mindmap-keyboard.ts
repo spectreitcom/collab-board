@@ -147,8 +147,8 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
 /**
  * Window-level keyboard of the mind map editor while it is mounted (spec "Keyboard"). Keys typed into fields, menus
  * and dialogs, and keys on focused controls (buttons, links: Tab, Enter and Space keep their meaning — only Mod + F
- * opens the search from them) are left alone; the title textarea handles its own keys. Read-only maps ignore editing
- * keys (the commands refuse them) but keep navigation and folding.
+ * opens the search from them, and Escape ends the relationship tool) are left alone; the title textarea handles its
+ * own keys. Read-only maps ignore editing keys (the commands refuse them) but keep navigation and folding.
  */
 export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
   const latest = useRef(options);
@@ -165,7 +165,14 @@ export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
       if (isControlTarget(event.target)) {
         // Mod + F also works from a focused button (toolbar, panel tabs); text fields keep the browser's find.
         if (isTypingTarget(event.target)) return;
-        if (resolveMindMapShortcut(keyInputOf(event, false))?.type !== 'search') return;
+        const type = resolveMindMapShortcut(keyInputOf(event, false))?.type;
+        // Escape also ends the relationship tool from a focused control (its toolbar button keeps the focus).
+        if (type === 'escape' && useStructureToolStore.getState().relationshipFrom !== null) {
+          event.preventDefault();
+          cancelRelationship();
+          return;
+        }
+        if (type !== 'search') return;
         event.preventDefault();
         latest.current.onSearch();
         return;

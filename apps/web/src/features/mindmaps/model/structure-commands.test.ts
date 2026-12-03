@@ -247,6 +247,7 @@ describe('client history (plan Review Focus)', () => {
 
   it('1: undo of a drag out of a boundary brings back the member and the boundary width', () => {
     const width = boundaryWidth();
+    expect(width).toBeGreaterThan(0);
     // a2 to the other side: the boundary keeps a1 only.
     expect(moveTopicTo('a2', { parentId: 'b', index: 0 })).toBe(true);
     expect(store().boundaries.g?.memberIds).toEqual(['a1']);

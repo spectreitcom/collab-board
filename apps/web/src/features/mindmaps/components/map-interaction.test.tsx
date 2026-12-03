@@ -132,6 +132,37 @@ describe('MapView relationships', () => {
     expect(store().structureSelection).toEqual({ kind: 'relationships', id: 'r' });
   });
 
+  it('a cancelled handle drag, or Escape during it, saves nothing', () => {
+    const map = renderMap();
+    act(() => store().selectStructure({ kind: 'relationships', id: 'r' }));
+    const curve = map.layout.relationships.find((r) => r.id === 'r')!;
+    const at = { x: curve.points[2]!, y: curve.points[3]! };
+    const before = store().relationships.r!.controls;
+    drag(stage().find('.relationship-handle')[0]!, at, [{ x: at.x + 30, y: at.y + 40 }], false);
+    act(() => {
+      window.dispatchEvent(new MouseEvent('pointercancel'));
+    });
+    drag(stage().find('.relationship-handle')[0]!, at, [{ x: at.x + 30, y: at.y + 40 }], false);
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    act(() => {
+      const { x, y } = toScreen({ x: at.x + 30, y: at.y + 40 });
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: x, clientY: y }));
+    });
+    expect(store().relationships.r!.controls).toEqual(before);
+    expect(changes).toBe(0);
+  });
+
+  it('with the relationship tool on, a click on empty space only ends the tool', () => {
+    renderMap();
+    act(() => store().select(['a2'], 'a2'));
+    act(() => void startRelationship());
+    drag(stage(), { x: 5_000, y: 5_000 });
+    expect(useStructureToolStore.getState().relationshipFrom).toBeNull();
+    expect(store().selection).toEqual(['a2']);
+  });
+
   it('edits the label on double click', () => {
     const map = renderMap();
     const curve = map.layout.relationships.find((r) => r.id === 'r')!;
@@ -177,7 +208,10 @@ describe('MapView floating topics', () => {
   it('a double click on empty canvas creates a floating topic at the pointer and edits it', () => {
     const map = renderMap();
     const root = centreOf(map, map.tree.rootId);
-    doubleClick(stage(), { x: root.x + 250, y: root.y - 200 });
+    const at = { x: root.x + 250, y: root.y - 200 };
+    drag(stage(), at);
+    drag(stage(), at);
+    doubleClick(stage(), at);
     const id = store().editing!.id;
     expect(store().topics[id]).toMatchObject({
       parentId: null,
@@ -185,6 +219,37 @@ describe('MapView floating topics', () => {
     });
     // The title editor opens over its box in the next layout (this test keeps the first one).
     expect(store().editing).toEqual({ id });
+  });
+
+  it('two quick pans, or a click then a pan, never create a floating topic', () => {
+    const map = renderMap();
+    const root = centreOf(map, map.tree.rootId);
+    const at = { x: root.x + 250, y: root.y - 200 };
+    const away = { x: at.x + 40, y: at.y };
+    drag(stage(), at, [away]);
+    drag(stage(), at, [away]);
+    doubleClick(stage(), away);
+    drag(stage(), at);
+    drag(stage(), at, [away]);
+    doubleClick(stage(), away);
+    expect(changes).toBe(0);
+  });
+
+  it('a double click on a relationship handle or a summary bracket creates nothing', () => {
+    const map = renderMap();
+    act(() => store().selectStructure({ kind: 'relationships', id: 'r' }));
+    const handle = stage().find('.relationship-handle')[0]!;
+    const curve = map.layout.relationships.find((r) => r.id === 'r')!;
+    const at = { x: curve.points[2]!, y: curve.points[3]! };
+    drag(handle, at);
+    drag(handle, at);
+    doubleClick(handle, at);
+    const bracket = map.layout.summaries[0]!.bracket;
+    const tip = { x: bracket[0]!, y: bracket[1]! };
+    drag(stage(), tip);
+    drag(stage(), tip);
+    doubleClick(stage(), tip);
+    expect(changes).toBe(0);
   });
 
   it('dragging a topic far from every box detaches it, with the drop indicator saying so', () => {

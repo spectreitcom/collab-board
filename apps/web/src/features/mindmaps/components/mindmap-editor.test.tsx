@@ -556,7 +556,35 @@ describe('MindMapEditor', () => {
       act(() => state().select(['a2'], 'a2'));
       fireEvent.click(screen.getByRole('button', { name: 'Summary' }));
       expect(Object.values(state().summaries)).toHaveLength(1);
+      act(() => state().select(['a2'], 'a2'));
+      const relationshipTool = screen.getByRole('button', { name: 'Relationship' });
+      fireEvent.click(relationshipTool);
+      expect(relationshipTool.getAttribute('aria-pressed')).toBe('true');
+      expect(useStructureToolStore.getState().relationshipFrom).toBe('a2');
+      fireEvent.click(relationshipTool);
+      expect(relationshipTool.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('Escape ends the relationship tool started from the focused toolbar button', () => {
+      renderEditor({ snapshot: structured() });
+      act(() => state().select(['a1'], 'a1'));
+      const relationshipTool = screen.getByRole('button', { name: 'Relationship' });
+      act(() => relationshipTool.focus());
+      fireEvent.click(relationshipTool);
+      expect(document.activeElement).toBe(relationshipTool);
+      expect(useStructureToolStore.getState().relationshipFrom).toBe('a1');
+      act(() => {
+        fireEvent.keyDown(relationshipTool, { key: 'Escape' });
+      });
+      expect(useStructureToolStore.getState().relationshipFrom).toBeNull();
+    });
+
+    it('the relationship tool ends when the outline view opens', () => {
+      renderEditor({ snapshot: structured() });
+      act(() => state().select(['a1'], 'a1'));
       fireEvent.click(screen.getByRole('button', { name: 'Relationship' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Outline' }));
+      expect(useStructureToolStore.getState().relationshipFrom).toBeNull();
     });
 
     it('Delete removes the selected relationship or boundary, and undo brings it back', () => {

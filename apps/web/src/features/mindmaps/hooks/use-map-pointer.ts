@@ -1,4 +1,5 @@
 import {
+  expandRect,
   type Point,
   type Rect,
   rectFromPoints,
@@ -9,6 +10,7 @@ import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 
+import { pointsBounds } from '../model/branch-line';
 import {
   DETACH_DISTANCE,
   type DropTarget,
@@ -65,6 +67,15 @@ export interface MapGesture {
   panning: boolean;
 }
 
+/** One press on the map: on empty canvas (the stage itself, left button, no tool), and whether it moved. */
+interface Press {
+  empty: boolean;
+  moved: boolean;
+}
+
+/** Distance (screen px) around a summary bracket that still counts as the bracket for a double click. */
+const BRACKET_SLACK = 6;
+
 const IDLE: MapGesture = { drag: null, handle: null, selectionBox: null, panning: false };
 
 function topicIdOf(target: Konva.Node): string | null {
@@ -115,24 +126,57 @@ export function useMapPointer(
 
   // The window listeners of the gesture in progress, removed on release or when the map unmounts.
   const stopTracking = useRef<(() => void) | null>(null);
-  useEffect(() => () => stopTracking.current?.(), []);
+  // Leaving the map (the outline opens, the editor closes) ends the gesture and the relationship tool.
+  useEffect(
+    () => () => {
+      stopTracking.current?.();
+      cancelRelationship();
+    },
+    [],
+  );
 
-  const track = (onMove: (event: PointerEvent) => void, onUp: (event: PointerEvent) => void) => {
+  // The last two presses: a double click adds a floating topic only after two clicks on empty canvas, never after
+  // pans, box selections or presses on a handle (Konva reports `dblclick` for any two quick releases).
+  const presses = useRef<Press[]>([]);
+
+  /**
+   * Follows a gesture on the window until release. With `onCancel`, `pointercancel` and Escape abort it instead
+   * (nothing is saved); otherwise `pointercancel` counts as the release.
+   */
+  const track = (
+    onMove: (event: PointerEvent) => void,
+    onUp: (event: PointerEvent) => void,
+    onCancel?: () => void,
+  ) => {
     stopTracking.current?.();
     const stop = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointercancel', cancel);
+      window.removeEventListener('keydown', escape, true);
       if (stopTracking.current === stop) stopTracking.current = null;
     };
     const up = (event: PointerEvent) => {
       stop();
       onUp(event);
     };
+    const cancel = (event: PointerEvent) => {
+      if (!onCancel) return up(event);
+      stop();
+      onCancel();
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (!onCancel || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      stop();
+      onCancel();
+    };
     stopTracking.current = stop;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    window.addEventListener('pointercancel', cancel);
+    if (onCancel) window.addEventListener('keydown', escape, true);
   };
 
   const onPointerDown = (event: KonvaEventObject<PointerEvent>) => {
@@ -150,13 +194,22 @@ export function useMapPointer(
     focusMap();
     const start = screenPoint(evt);
     if (!start) return;
+    const relationshipFrom = useStructureToolStore.getState().relationshipFrom;
+    const press: Press = {
+      empty:
+        event.target === event.target.getStage() && evt.button === 0 && relationshipFrom === null,
+      moved: false,
+    };
+    presses.current = [...presses.current.slice(-1), press];
     const moved = (event: PointerEvent) => {
       const point = screenPoint(event);
-      return point !== null && Math.hypot(point.x - start.x, point.y - start.y) >= DRAG_THRESHOLD;
+      const far =
+        point !== null && Math.hypot(point.x - start.x, point.y - start.y) >= DRAG_THRESHOLD;
+      if (far) press.moved = true;
+      return far;
     };
 
-    // The relationship tool: a click on a topic connects it, anywhere else ends the tool.
-    const relationshipFrom = useStructureToolStore.getState().relationshipFrom;
+    // The relationship tool: a click on a topic connects it, anywhere else only ends the tool.
     if (relationshipFrom !== null && evt.button === 0) {
       const boxes = mapRef.current?.layout.boxes;
       const from = boxes?.get(relationshipFrom);
@@ -166,6 +219,7 @@ export function useMapPointer(
         return;
       }
       cancelRelationship();
+      return;
     }
 
     const handle = evt.button === 0 && canEditMap() ? handleOf(event.target) : null;
@@ -191,6 +245,7 @@ export function useMapPointer(
             ),
           );
         },
+        () => setGesture(IDLE),
       );
       return;
     }
@@ -320,12 +375,25 @@ export function useMapPointer(
       startEditingStructure(picked);
       return;
     }
-    // Empty space: a floating topic centred at the pointer (relative to the root's centre).
+    // Empty space: a floating topic centred at the pointer (relative to the root's centre), after two clean clicks.
+    const clicks = presses.current;
+    if (clicks.length < 2 || clicks.some((press) => !press.empty || press.moved)) return;
     const screen = screenPoint(event.evt);
     const map = mapRef.current;
     const root = map?.layout.boxes.get(map.tree.rootId);
-    if (!screen || !root || !canEditMap()) return;
+    if (!screen || !map || !root || !canEditMap()) return;
     const world = worldPoint(screen);
+    // Summary brackets are drawn on a non-listening layer: a double click on one is not empty canvas.
+    const slack = BRACKET_SLACK / useMapViewportStore.getState().viewport.zoom;
+    const onBracket = map.layout.summaries.some(({ bracket }) =>
+      rectsIntersect(expandRect(pointsBounds(bracket), slack), {
+        x: world.x,
+        y: world.y,
+        width: 0,
+        height: 0,
+      }),
+    );
+    if (onBracket) return;
     addFloatingTopic({
       x: world.x - (root.x + root.width / 2),
       y: world.y - (root.y + root.height / 2),
