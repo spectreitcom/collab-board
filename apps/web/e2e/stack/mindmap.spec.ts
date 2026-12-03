@@ -651,14 +651,17 @@ test('a labelled relationship between two topics is kept after reload', async ({
     .toEqual(['depends on']);
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
 
-  const map = await snapshot(page);
-  expect(map.relationships).toEqual([
-    expect.objectContaining({
-      fromTopicId: topicId(map, 'Goal'),
-      toTopicId: topicId(map, 'Budget'),
-      label: 'depends on',
-    }),
-  ]);
+  // The server state is read until it shows the saved label ("saved" can precede the response being applied).
+  await expect(async () => {
+    const map = await snapshot(page);
+    expect(map.relationships).toEqual([
+      expect.objectContaining({
+        fromTopicId: topicId(map, 'Goal'),
+        toTopicId: topicId(map, 'Budget'),
+        label: 'depends on',
+      }),
+    ]);
+  }).toPass();
 
   await page.reload();
   await page.locator('html[data-hydrated="true"]').waitFor();
@@ -670,7 +673,7 @@ test('a labelled relationship between two topics is kept after reload', async ({
   await expect.poll(() => outline(page)).toEqual(PLAN);
 });
 
-test('a boundary over two siblings keeps only the one left after the other is dragged away', async ({
+test('a boundary takes in a sibling added inside it and drops the one dragged away', async ({
   page,
 }) => {
   await openNewMindMap(page, 'Boundary map');
@@ -680,19 +683,38 @@ test('a boundary over two siblings keeps only the one left after the other is dr
   await page.keyboard.press('ControlOrMeta+Shift+b');
   await expect.poll(async () => (await structureNodes(page, '.boundary-outline')).length).toBe(1);
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
-  let map = await snapshot(page);
-  expect(map.boundaries.map((b) => b.memberIds)).toEqual([
-    [topicId(map, 'One'), topicId(map, 'Two')],
-  ]);
+  await expect(async () => {
+    const map = await snapshot(page);
+    expect(map.boundaries.map((b) => b.memberIds)).toEqual([
+      [topicId(map, 'One'), topicId(map, 'Two')],
+    ]);
+  }).toPass();
   let [boundary] = await structureNodes(page, '.boundary-outline');
   expect(contains(boundary!.rect, await topicRect(page, 'One'))).toBe(true);
   expect(contains(boundary!.rect, await topicRect(page, 'Two'))).toBe(true);
 
-  // Drag Two onto the central topic: it leaves the boundary, which now covers One only.
+  // Enter on One adds a sibling between the members: it joins the boundary.
+  const one = await mapPoint(page, 'One');
+  await page.mouse.click(one.x, one.y);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'Topic title' })).toBeFocused();
+  await page.keyboard.type('Middle');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+  await expect(async () => {
+    const map = await snapshot(page);
+    expect(map.boundaries.map((b) => b.memberIds)).toEqual([
+      [topicId(map, 'One'), topicId(map, 'Middle'), topicId(map, 'Two')],
+    ]);
+  }).toPass();
+
+  // Drag Two onto the central topic: it leaves the boundary, which now covers One and Middle.
   await dragTopic(page, 'Two', await mapPoint(page, 'Plan'));
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
   await showOutline(page);
-  await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Goal', '3 One', '2 Two']);
+  await expect
+    .poll(() => outline(page))
+    .toEqual(['1 Plan', '2 Goal', '3 One', '3 Middle', '2 Two']);
   await showMap(page);
   await expect
     .poll(async () => {
@@ -700,13 +722,18 @@ test('a boundary over two siblings keeps only the one left after the other is dr
       return outlined
         ? [
             contains(outlined.rect, await topicRect(page, 'One')),
+            contains(outlined.rect, await topicRect(page, 'Middle')),
             contains(outlined.rect, await topicRect(page, 'Two')),
           ]
         : null;
     })
-    .toEqual([true, false]);
-  map = await snapshot(page);
-  expect(map.boundaries.map((b) => b.memberIds)).toEqual([[topicId(map, 'One')]]);
+    .toEqual([true, true, false]);
+  await expect(async () => {
+    const map = await snapshot(page);
+    expect(map.boundaries.map((b) => b.memberIds)).toEqual([
+      [topicId(map, 'One'), topicId(map, 'Middle')],
+    ]);
+  }).toPass();
 
   await page.reload();
   await page.locator('html[data-hydrated="true"]').waitFor();
@@ -734,16 +761,18 @@ test('a summary topic with a child is kept after reload', async ({ page }) => {
   const expected = ['1 Plan', '2 Goal', '3 One', '3 Two', '3 Σ Total', '4 Detail'];
   await showOutline(page);
   await expect.poll(() => outline(page)).toEqual(expected);
-  const map = await snapshot(page);
-  const total = map.topics.find((t) => t.title === 'Total')!;
-  expect(map.summaries).toEqual([
-    expect.objectContaining({
-      memberIds: [topicId(map, 'One'), topicId(map, 'Two')],
-      topicId: total.id,
-    }),
-  ]);
-  expect(total.summaryId).not.toBeNull();
-  expect(map.topics.find((t) => t.title === 'Detail')!.parentId).toBe(total.id);
+  await expect(async () => {
+    const map = await snapshot(page);
+    const total = map.topics.find((t) => t.title === 'Total');
+    expect(total?.summaryId).toBeTruthy();
+    expect(map.summaries).toEqual([
+      expect.objectContaining({
+        memberIds: [topicId(map, 'One'), topicId(map, 'Two')],
+        topicId: total!.id,
+      }),
+    ]);
+    expect(map.topics.find((t) => t.title === 'Detail')?.parentId).toBe(total!.id);
+  }).toPass();
 
   await page.reload();
   await page.locator('html[data-hydrated="true"]').waitFor();
@@ -766,10 +795,11 @@ test('a double click on empty canvas adds a floating topic, dragged onto the roo
   await page.keyboard.type('Idea');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
-  let map = await snapshot(page);
-  const idea = map.topics.find((t) => t.title === 'Idea')!;
-  expect(idea.parentId).toBeNull();
-  expect(idea.floatingPosition).not.toBeNull();
+  await expect(async () => {
+    const idea = (await snapshot(page)).topics.find((t) => t.title === 'Idea');
+    expect(idea?.parentId).toBeNull();
+    expect(idea?.floatingPosition).toBeTruthy();
+  }).toPass();
 
   await showOutline(page);
   await expect.poll(() => outline(page)).toEqual(['1 Plan', '1 Idea']);
@@ -782,10 +812,12 @@ test('a double click on empty canvas adds a floating topic, dragged onto the roo
   await showOutline(page);
   await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Idea']);
   await expect(page.getByRole('group', { name: 'Floating topics' })).toHaveCount(0);
-  map = await snapshot(page);
-  const attached = map.topics.find((t) => t.title === 'Idea')!;
-  expect(attached.parentId).toBe(topicId(map, 'Plan'));
-  expect(attached.floatingPosition).toBeNull();
+  await expect(async () => {
+    const map = await snapshot(page);
+    const attached = map.topics.find((t) => t.title === 'Idea');
+    expect(attached?.parentId).toBe(topicId(map, 'Plan'));
+    expect(attached?.floatingPosition).toBeNull();
+  }).toPass();
 
   await page.reload();
   await page.locator('html[data-hydrated="true"]').waitFor();
