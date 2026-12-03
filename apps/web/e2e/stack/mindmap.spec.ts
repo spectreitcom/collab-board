@@ -404,6 +404,53 @@ test('an uploaded image is shown in the topic', async ({ page }) => {
   await expect.poll(() => topicNodeCount(page, 'Pictures', '.topic-image')).toBe(1);
 });
 
+test('map style options and a topic shape are kept after reload', async ({ page }) => {
+  await openNewMindMap(page, 'Styled map');
+  await writePlan(page);
+  const sidePanel = page.getByRole('button', { name: 'Side panel' });
+  if ((await sidePanel.getAttribute('aria-pressed')) !== 'true') await sidePanel.click();
+  const panel = page.getByRole('complementary', { name: 'Topic panel' });
+  await panel.getByRole('tab', { name: 'Format' }).click();
+
+  const themes = panel.getByRole('group', { name: 'Map theme' });
+  const spacing = panel.getByRole('group', { name: 'Spacing' });
+  await themes.getByRole('button', { name: 'Ocean' }).click();
+  await expect(themes.getByRole('button', { name: 'Ocean' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await spacing.getByRole('button', { name: 'Spacious' }).click();
+  await panel.getByRole('checkbox', { name: 'Tapered branches' }).check();
+  await panel.getByRole('combobox', { name: 'Background pattern' }).selectOption('DOTS');
+
+  // Select Goal on the map and give it a hexagon.
+  const goal = await mapPoint(page, 'Goal');
+  await page.mouse.click(goal.x, goal.y);
+  await panel.getByRole('combobox', { name: 'Shape' }).selectOption('HEXAGON');
+  await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await expect(page.getByLabel('Theme', { exact: true })).toHaveValue('ocean');
+  await expect(themes.getByRole('button', { name: 'Ocean' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(themes.getByRole('button', { name: 'Default' })).toHaveAttribute(
+    'aria-pressed',
+    'false',
+  );
+  await expect(spacing.getByRole('button', { name: 'Spacious' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await expect(panel.getByRole('checkbox', { name: 'Tapered branches' })).toBeChecked();
+  await expect(panel.getByRole('combobox', { name: 'Background pattern' })).toHaveValue('DOTS');
+  const goalAfter = await mapPoint(page, 'Goal');
+  await page.mouse.click(goalAfter.x, goalAfter.y);
+  await expect(panel.getByRole('combobox', { name: 'Shape' })).toHaveValue('HEXAGON');
+});
+
 test('whiteboard still opens canvas editor', async ({ page }) => {
   await register(page, uniqueEmail('whiteboard'), 'Whiteboard User');
   await createWorkspace(page, 'Whiteboard team');

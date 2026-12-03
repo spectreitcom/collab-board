@@ -74,7 +74,7 @@ export function SegmentedField<T extends string>({
   return (
     <div className="flex items-center justify-between gap-2 text-sm">
       <span className="shrink-0 text-muted-foreground">{label}</span>
-      <div role="group" aria-label={groupLabel} className="flex w-40 rounded-md border p-0.5">
+      <div role="group" aria-label={groupLabel} className="flex w-44 rounded-md border p-0.5">
         {options.map((option) => (
           <button
             key={option.value}
