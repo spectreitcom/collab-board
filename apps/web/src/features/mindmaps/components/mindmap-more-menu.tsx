@@ -142,7 +142,16 @@ export function MindMapMoreMenu({ boardName }: { boardName: string }) {
           </MenuItem>
         </div>
       ) : null}
-      <MindMapExportDialog boardName={boardName} open={exportOpen} onOpenChange={setExportOpen} />
+      <MindMapExportDialog
+        boardName={boardName}
+        open={exportOpen}
+        onOpenChange={setExportOpen}
+        // The dialog opened from a menu item that is gone by then: the focus goes back to the More button.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          triggerRef.current?.focus();
+        }}
+      />
     </div>
   );
 }

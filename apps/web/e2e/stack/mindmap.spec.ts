@@ -1040,14 +1040,16 @@ test('duplicating a mind map copies its topics', async ({ page }) => {
   await expect(page.getByTestId('mindmap-canvas').locator('canvas').first()).toBeVisible();
   await showOutline(page);
   await expect.poll(() => outline(page)).toEqual(PLAN);
-  expect(await serverTitles(page, copyId)).toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
+  await expect.poll(() => serverTitles(page, copyId)).toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
 
   // The copy is independent: editing it leaves the original as it was.
   await treeItem(page, 'Goal').locator(':scope > [data-outline-row]').click();
   await page.keyboard.press('Delete');
   await expect(page.getByTestId('save-status')).toHaveAttribute('data-status', 'saved');
   await expect.poll(() => serverTitles(page, copyId)).toEqual(['Budget', 'Plan', 'Risks']);
-  expect(await serverTitles(page, sourceId)).toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
+  await expect
+    .poll(() => serverTitles(page, sourceId))
+    .toEqual(['Budget', 'Goal', 'Plan', 'Risks']);
 });
 
 test('exports the map as Markdown', async ({ page }) => {

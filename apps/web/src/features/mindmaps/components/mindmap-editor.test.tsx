@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { MindMapSnapshot, MindMapTopic } from '@board/contracts';
 import type { ReactNode } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -150,7 +150,7 @@ describe('MindMapEditor', () => {
     expect(screen.getByRole('dialog', { name: 'Keyboard shortcuts' })).toBeTruthy();
   });
 
-  it('opens the export from the More menu, on read-only maps too', () => {
+  it('opens the export from the More menu, on read-only maps too', async () => {
     renderEditor({ canEdit: false });
     const more = screen.getByRole('button', { name: 'More' });
     expect(screen.queryByRole('menu')).toBeNull();
@@ -165,6 +165,12 @@ describe('MindMapEditor', () => {
     expect(screen.queryByRole('menu')).toBeNull();
     expect(screen.getByRole('dialog', { name: 'Export' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Download PNG' })).toBeTruthy();
+
+    // Closing the dialog gives the focus back to the More button, not to the page.
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Radix moves the focus on close in a timeout.
+    await waitFor(() => expect(document.activeElement).toBe(more));
   });
 
   it('starts editing in a focused field before a dead key returns, so the composition lands there', () => {

@@ -35,9 +35,12 @@ export function MindMapExportDialog({
   boardName,
   open,
   onOpenChange,
+  onCloseAutoFocus,
 }: {
   boardName: string;
   open: boolean;
+  /** Where the focus goes when the dialog closes (Radix default: the element focused when it opened). */
+  onCloseAutoFocus?: (event: Event) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const id = useId();
@@ -98,7 +101,7 @@ export function MindMapExportDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent>
+      <DialogContent onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>Export</DialogTitle>
           <DialogDescription>

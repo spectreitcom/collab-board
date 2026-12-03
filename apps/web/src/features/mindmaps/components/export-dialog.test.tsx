@@ -68,6 +68,16 @@ describe('MindMapExportDialog', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it('shows the failure message and stays open when the PNG export fails', async () => {
+    vi.mocked(exportMindMapPng).mockRejectedValue(
+      new Error('The export scene did not render in time'),
+    );
+    const onOpenChange = renderDialog();
+    fireEvent.click(screen.getByRole('button', { name: 'Download PNG' }));
+    expect(await screen.findByText('The export failed. Try a lower resolution.')).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
   it('exports the selected branch as Markdown without the PNG options', async () => {
     useMindMapStore.setState({ selection: ['a'], primary: 'a' });
     const onOpenChange = renderDialog();

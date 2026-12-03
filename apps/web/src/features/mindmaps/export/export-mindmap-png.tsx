@@ -20,6 +20,8 @@ export { MAX_EXPORT_SIDE };
 
 /** Longest wait for topic (and marker) images before the export draws the missing-image placeholder instead. */
 export const IMAGE_WAIT_MS = 10_000;
+/** Longest wait for the off-screen scene to render (after the images); then the export fails instead of hanging. */
+export const EXPORT_READY_MS = 10_000;
 /** Margin around the content; also covers what sticks out of the layout boxes (tapered lines, arrowheads). */
 const PADDING = 32;
 
@@ -172,10 +174,18 @@ export async function exportMindMapPng(
   container.setAttribute('aria-hidden', 'true');
   container.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;';
   document.body.appendChild(container);
-  const root = createRoot(container);
+  // A render error of the scene (no error boundary off screen) rejects the export instead of leaving it waiting.
+  let failed: (error: unknown) => void = () => undefined;
+  const root = createRoot(container, { onUncaughtError: (error) => failed(error) });
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const scene = map;
-    const stage = await new Promise<Konva.Stage>((resolve) => {
+    const stage = await new Promise<Konva.Stage>((resolve, reject) => {
+      failed = reject;
+      timer = setTimeout(
+        () => reject(new Error('The export scene did not render in time')),
+        EXPORT_READY_MS,
+      );
       root.render(
         <MindMapExportScene
           map={scene}
@@ -203,6 +213,7 @@ export async function exportMindMapPng(
       downscaled: scale < options.scale,
     };
   } finally {
+    clearTimeout(timer);
     root.unmount();
     container.remove();
   }
