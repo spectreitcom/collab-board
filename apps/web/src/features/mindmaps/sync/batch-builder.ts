@@ -19,7 +19,8 @@ import { diffTopic, type TopicDiff } from './topic-diff';
  * Builds the next operation batch from the local changes (dirty ids) and the confirmed server state, in the order the
  * server needs:
  *   1. topic adds and restores, parent-first;
- *   2. range adds and restores (summaries before boundaries);
+ *   2. range adds and restores (summaries before boundaries); a range added over a parent whose children move in this
+ *      batch waits for the next one (the server normalises it on add, before the moves);
  *   3. relationship adds and restores;
  *   4. updates: topics (moves included), ranges, relationships;
  *   5. deletes: relationships, then ranges, then topics (topmost only).
@@ -200,10 +201,50 @@ export function buildBatch(input: BatchBuilderInput): MindMapOperation[] {
       groups.topicUpdates.push({ diff, done });
     }
   }
+  // The server normalises a range's members against its parent's children when the range is added, before the moves
+  // of the batch: a range whose parent gains, loses or reorders a child in this batch is added in the next one. Moves
+  // under a summary topic created in this batch come after it and do not count (they would wait for each other).
+  const movedParents = new Set<string>();
+  for (const { diff } of groups.topicUpdates) {
+    const { operation } = diff;
+    if (operation.type !== 'MOVE_TOPIC' || underCreatedSummaryTopic(operation.topicId)) continue;
+    const from = server.get(operation.topicId)?.parentId;
+    if (from) movedParents.add(from);
+    if (operation.payload.parentId) movedParents.add(operation.payload.parentId);
+  }
   // Ranges and relationships that need a deferred topic wait with it.
+  const waitingSummaryTopics = new Set<string>();
   for (const { candidate, range } of rangeAdds) {
-    if (deferred.has(range.parentTopicId) || range.memberIds.some((m) => deferred.has(m))) continue;
-    groups.rangeAdds.push(candidate);
+    const { operation } = candidate.diff;
+    const waits =
+      deferred.has(range.parentTopicId) ||
+      range.memberIds.some((m) => deferred.has(m)) ||
+      (isLifecycle(operation, 'ADD') && movedParents.has(range.parentTopicId));
+    if (!waits) {
+      groups.rangeAdds.push(candidate);
+    } else if (operation.type === 'ADD_SUMMARY' || operation.type === 'RESTORE_SUMMARY') {
+      // Its summary topic does not exist on the server yet: what needs it waits too.
+      const topicId = (range as MindMapSummary).topicId;
+      waitingSummaryTopics.add(topicId);
+      deferred.add(topicId);
+    }
+  }
+  if (waitingSummaryTopics.size > 0) {
+    const underWaiting = (id: string) => {
+      const seen = new Set<string>();
+      for (
+        let p = current[id]?.parentId ?? null;
+        p !== null && !seen.has(p);
+        p = current[p]?.parentId ?? null
+      ) {
+        seen.add(p);
+        if (waitingSummaryTopics.has(p)) return true;
+      }
+      return false;
+    };
+    groups.topicUpdates = groups.topicUpdates.filter(
+      ({ diff: { operation } }) => !('topicId' in operation && underWaiting(operation.topicId)),
+    );
   }
 
   for (const id of [...structureDirty.relationships]) {

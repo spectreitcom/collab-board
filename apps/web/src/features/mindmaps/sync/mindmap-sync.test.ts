@@ -637,6 +637,44 @@ describe('structure', () => {
     expect(sync.unsaved).toBe(false);
   });
 
+  it('a boundary over a topic moved in the same batch is added after the move is saved', async () => {
+    server = withChildren();
+    const { sync } = connect();
+    store().applyEdit(moveTo(tree(), C2, { parentId: B, index: 0 })!);
+    store().applyEdit(addBoundary(tree(), [C2], G)!);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([
+      ['MOVE_TOPIC'],
+      ['ADD_BOUNDARY'],
+    ]);
+    expect(server.boundaries.get(G)).toMatchObject({ parentTopicId: B, memberIds: [C2] });
+    expect(store().boundaries[G]).toMatchObject({ memberIds: [C2], version: 1 });
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
+  it('a summary over moved topics waits for the moves; a move under its summary topic waits for it', async () => {
+    server = withChildren();
+    const { sync } = connect();
+    store().applyEdit(moveTo(tree(), C1, { parentId: B, index: 0 })!);
+    store().applyEdit(moveTo(tree(), C2, { parentId: B, index: 1 })!);
+    store().applyEdit(addSummary(tree(), [C1, C2], S, T)!);
+    store().applyEdit(moveTo(tree(), C3, { parentId: T, index: 0 })!);
+    for (let batch = 0; batch < 3; batch++) await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    // The move under the summary topic follows ADD_SUMMARY in its batch.
+    expect(server.sent.map((b) => b.operations.map((op) => op.type))).toEqual([
+      ['MOVE_TOPIC', 'MOVE_TOPIC'],
+      ['ADD_SUMMARY', 'MOVE_TOPIC'],
+    ]);
+    expect(server.summaries.get(S)).toMatchObject({ parentTopicId: B, memberIds: [C1, C2] });
+    expect(server.topics.get(C3)).toMatchObject({ parentId: T });
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
   it('deleting a topic sends one DELETE_TOPIC: its relationships go with it on the server', async () => {
     server = withChildren({ relationships: [relationship(R, A2, B)] });
     const { sync } = connect();
