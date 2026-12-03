@@ -1484,8 +1484,41 @@ Weryfikacja (worktree `feat/mind-maps`):
 | `pnpm test:integration`                                                                          | OK — 12 zestawów / 101 testów                                                                           |
 | Playwright full-stack `mindmap` (`E2E_BASE_URL=http://localhost:8088`, projekt Compose `mm-e2e`) | OK — 13/13; testy MM3 `--repeat-each=3`: 12/12; potem `down -v` tylko `mm-e2e`                          |
 
-Znane ograniczenie (wynika z S12): temat wstawiony jako rodzic _pierwszego lub ostatniego_ członka nie leży między
-członkami, więc zakres traci tego członka (zakres jednego członka znika) — jak dotąd.
+Znane ograniczenie z S12 (temat wstawiony jako rodzic _pierwszego lub ostatniego_ członka wypadał z zakresu)
+poprawione przez S12b / S12c (niżej).
+
+### S12b / S12c – wstawienie rodzica i jego cofnięcie (2026-12-03)
+
+- **S12b:** nowy temat, który jest teraz rodzicem członka (wstawienie rodzica), zajmuje miejsce tego członka także na
+  początku, na końcu i w zakresie jednego członka: `[c1,c2,c3]` + rodzic P na `c1` → `[P,c2,c3]`, na `c3` →
+  `[c1,c2,P]`; `[c2]` → `[P]` (granica zostaje); podsumowanie `[c2]` → `[P]`, temat podsumowania z poddrzewem zostaje.
+- **S12c:** nowy temat, którego rodzic przed paczką / edycją był członkiem (przed paczką lub teraz), a ten członek nie
+  jest już dzieckiem rodzica zakresu (usunięty albo przeniesiony), zajmuje jego miejsce (cofnięcie wstawienia rodzica).
+  Bez tego cofnięcie gubiło członka zależnie od kolejności id P i członka (ten sam `orderKey`), bo `UPDATE_BOUNDARY`
+  szło przed `DELETE_TOPIC` P. Teraz klient wysyła przy cofnięciu tylko `MOVE_TOPIC` + `DELETE_TOPIC`, a serwer
+  przywraca dokładnie poprzednią listę; jawne `UPDATE_BOUNDARY` przed usunięciem też daje ten sam wynik
+  (`membersBefore` = członkowie zapisani przed paczką).
+- Ta sama funkcja i sygnatura na serwerze i w kliencie:
+  `normalizeRange(members, children, newcomers, { parentOf, parentBefore, membersBefore })` — serwer (`range-rules.ts`, `range-operations.ts`: stan roboczy, stan zapisany,
+  zakres zapisany), `settleStructure` (szkic, stan przed edycją), przewidywanie w `batch-builder.ts` (stan lokalny,
+  potwierdzony stan serwera), fałszywy serwer testów (stan roboczy, stan przed paczką).
+- Testy: domena (S12b ×4, S12c ×4), handler (pierwszy / ostatni / jedyny członek, oba porządki id, cofnięcie jako
+  `MOVE`+`DELETE` i jako `MOVE`+`UPDATE_BOUNDARY`+`DELETE`, ponowienie; podsumowanie z poddrzewem tematu
+  podsumowania), integracja (pierwszy członek i cofnięcie przez HTTP + PostgreSQL), store (poprawiony test
+  „członek wychodzący na końcu” → `[c1,p]`, S12b, S12c), sync (pierwszy / ostatni / jedyny członek × oba porządki id,
+  cofnięcie i ponowienie; podsumowanie jednego członka).
+- Dokumentacja: ADR-020 (nowy pierwszy krok reguły zakresu, sygnatura, poprawione zawinięcie fragmentu kodu), `DOMAIN_MODEL.md`.
+
+Weryfikacja (worktree `feat/mind-maps`):
+
+| Sprawdzenie                                                                                      | Wynik                                                                                                   |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `prettier --check --ignore-unknown` na `git ls-files`                                            | OK                                                                                                      |
+| `pnpm lint`, `pnpm typecheck`                                                                    | OK — 14/14, 13/13                                                                                       |
+| `pnpm test --force`                                                                              | OK — web 562, mindmap-engine 392, api 296, canvas-engine 97, contracts 86, api-client 15, ui 7, utils 6 |
+| `pnpm build --force`                                                                             | OK — 7/7                                                                                                |
+| `pnpm test:integration --force`                                                                  | OK — 12 zestawów / 102 testy                                                                            |
+| Playwright full-stack `mindmap` (`E2E_BASE_URL=http://localhost:8088`, projekt Compose `mm-e2e`) | OK — 13/13; potem `down -v` tylko `mm-e2e`, stack użytkownika (`board`, port 80) nietknięty             |
 
 **Następny krok:** MM4 — widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego
 tekstu / list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.

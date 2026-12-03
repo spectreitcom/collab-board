@@ -416,6 +416,63 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
     expect(errorOf(invalid)).toMatchObject({ code: 'VALIDATION_FAILED', reason: 'RANGE_INVALID' });
   });
 
+  it('insert parent over the first boundary member and its undo keep the boundary exact (S12b, S12c)', async () => {
+    const { owner, map } = await setup();
+    const [c1, c2, c3] = ['a1', 'a2', 'a3'].map((key) => addTopic(map.id, key)) as [
+      ReturnType<typeof addTopic>,
+      ReturnType<typeof addTopic>,
+      ReturnType<typeof addTopic>,
+    ];
+    const members = [c1.topicId, c2.topicId, c3.topicId];
+    const boundaryId = randomUUID();
+    await submit(
+      owner,
+      batch(map.id, [c1, c2, c3, addBoundary(boundaryId, map.id, members)]),
+    ).expect(200);
+    const parent = randomUUID();
+    const wrapped = bodyOf<MindMapOperationResult>(
+      await submit(owner, {
+        ...batch(map.id, [
+          {
+            type: 'ADD_TOPIC',
+            topicId: parent,
+            payload: { parentId: map.id, orderKey: 'a1', side: null, title: '' },
+          },
+          {
+            type: 'MOVE_TOPIC',
+            topicId: c1.topicId,
+            expectedVersion: 1,
+            payload: { parentId: parent, orderKey: 'a0', side: null, floatingPosition: null },
+          },
+        ]),
+        baseRevision: '1',
+      }).expect(200),
+    );
+    expect(wrapped.boundaries).toMatchObject([
+      { id: boundaryId, memberIds: [parent, c2.topicId, c3.topicId], version: 2 },
+    ]);
+
+    const undone = bodyOf<MindMapOperationResult>(
+      await submit(owner, {
+        ...batch(map.id, [
+          {
+            type: 'MOVE_TOPIC',
+            topicId: c1.topicId,
+            expectedVersion: 2,
+            payload: { parentId: map.id, orderKey: 'a1', side: null, floatingPosition: null },
+          },
+          { type: 'DELETE_TOPIC', topicId: parent, expectedVersion: 1, payload: {} },
+        ]),
+        baseRevision: '2',
+      }).expect(200),
+    );
+    expect(undone.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: boundaryId }]);
+    const snapshot = bodyOf<MindMapSnapshot>(
+      await owner.get(`/boards/${map.id}/mindmap`).expect(200),
+    );
+    expect(snapshot.boundaries).toMatchObject([{ id: boundaryId, memberIds: members, version: 3 }]);
+  });
+
   describe('topic content and map appearance', () => {
     const updateTopic = (
       topicId: string,

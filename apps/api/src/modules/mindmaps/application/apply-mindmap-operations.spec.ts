@@ -1062,6 +1062,126 @@ describe('ApplyMindMapOperationsHandler – structure', () => {
     expect(ranges.rows.get(summary)?.memberIds).toEqual([c1, inserted, c3, c4]);
   });
 
+  /** Insert parent: the new parent takes the wrapped member's place and order key (as the web client does). */
+  const insertParent = (parent: string, wrapped: string, orderKey: string): MindMapOperation[] => [
+    {
+      type: 'ADD_TOPIC',
+      topicId: parent,
+      payload: { parentId: BOARD, orderKey, side: null, title: '' },
+    },
+    {
+      type: 'MOVE_TOPIC',
+      topicId: wrapped,
+      expectedVersion: 1,
+      payload: { parentId: parent, orderKey: 'a0', side: null, floatingPosition: null },
+    },
+  ];
+  /** Undo of insert parent: the member moves back, the new parent is deleted. */
+  const unwrap = (parent: string, wrapped: string, orderKey: string): MindMapOperation[] => [
+    {
+      type: 'MOVE_TOPIC',
+      topicId: wrapped,
+      expectedVersion: 2,
+      payload: { parentId: BOARD, orderKey, side: null, floatingPosition: null },
+    },
+    del(parent, 1),
+  ];
+  // The new parent shares the member's order key: ids on both sides of every child exercise the tiebreak.
+  const LOW = '00000000-0000-4000-8000-000000000001';
+  const HIGH = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
+
+  describe.each([
+    { order: 'lower', parent: LOW },
+    { order: 'higher', parent: HIGH },
+  ])('insert parent and its undo ($order id than the members)', ({ parent }) => {
+    it.each([
+      { name: 'first', at: 0 },
+      { name: 'last', at: 2 },
+    ])(
+      'over the $name member: the parent takes its place (S12b); undo puts the member back (S12c)',
+      async ({ at }) => {
+        const { apply, topics, ranges } = setup();
+        const children = seedChildren(topics, 3);
+        const wrapped = children[at]!;
+        const orderKey = `a${at + 1}`;
+        const boundary = id();
+        await apply(alice, [addBoundary(boundary, BOARD, children)]);
+
+        const wrappedResult = await apply(alice, insertParent(parent, wrapped, orderKey));
+        const inPlace = children.map((c) => (c === wrapped ? parent : c));
+        expect(wrappedResult.resolutions).toEqual([
+          { kind: 'RANGE_NORMALISED', rangeId: boundary },
+        ]);
+        expect(ranges.rows.get(boundary)).toMatchObject({ memberIds: inPlace, version: 2 });
+
+        // Undo as the web client sends it: the member moves back, the parent is deleted.
+        const undone = await apply(alice, unwrap(parent, wrapped, orderKey));
+        expect(undone.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: boundary }]);
+        expect(ranges.rows.get(boundary)).toMatchObject({ memberIds: children, deletedAt: null });
+
+        await apply(alice, [
+          restore(parent, 2),
+          {
+            type: 'MOVE_TOPIC',
+            topicId: wrapped,
+            expectedVersion: 3,
+            payload: { parentId: parent, orderKey: 'a0', side: null, floatingPosition: null },
+          },
+        ]);
+        expect(ranges.rows.get(boundary)?.memberIds).toEqual(inPlace);
+        // The same undo with an explicit UPDATE_BOUNDARY before the delete (the parent still a live sibling).
+        const [moveBack, deleteParent] = unwrap(parent, wrapped, orderKey) as [
+          MindMapOperation,
+          MindMapOperation,
+        ];
+        await apply(alice, [
+          { ...moveBack, expectedVersion: 4 } as MindMapOperation,
+          {
+            type: 'UPDATE_BOUNDARY',
+            boundaryId: boundary,
+            expectedVersion: 4,
+            payload: { changes: { memberIds: children } },
+          },
+          { ...deleteParent, expectedVersion: 3 } as MindMapOperation,
+        ]);
+        expect(ranges.rows.get(boundary)).toMatchObject({ memberIds: children, deletedAt: null });
+      },
+    );
+
+    it('over the only member: the boundary is kept over the parent; undo restores it (S12b, S12c)', async () => {
+      const { apply, topics, ranges } = setup();
+      const [, c2] = seedChildren(topics, 3) as [string, string, string];
+      const boundary = id();
+      await apply(alice, [addBoundary(boundary, BOARD, [c2])]);
+      await apply(alice, insertParent(parent, c2, 'a2'));
+      expect(ranges.rows.get(boundary)).toMatchObject({ memberIds: [parent], deletedAt: null });
+      await apply(alice, unwrap(parent, c2, 'a2'));
+      expect(ranges.rows.get(boundary)).toMatchObject({ memberIds: [c2], deletedAt: null });
+    });
+  });
+
+  it('inserting a parent over the only summary member keeps the summary and its topic subtree (S12b)', async () => {
+    const { apply, topics, ranges } = setup();
+    const [, c2] = seedChildren(topics, 3) as [string, string, string];
+    const summary = id();
+    const summaryTopic = id();
+    const child = id();
+    await apply(alice, [
+      addSummary(summary, summaryTopic, BOARD, [c2]),
+      add(child, summaryTopic, 'Detail', null),
+    ]);
+    const parent = id();
+    const result = await apply(alice, insertParent(parent, c2, 'a2'));
+    expect(result.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: summary }]);
+    expect(ranges.rows.get(summary)).toMatchObject({ memberIds: [parent], deletedAt: null });
+    expect(topics.rows.get(summaryTopic)?.deletedAt).toBeNull();
+    expect(topics.rows.get(child)).toMatchObject({ parentId: summaryTopic, deletedAt: null });
+
+    await apply(alice, unwrap(parent, c2, 'a2'));
+    expect(ranges.rows.get(summary)).toMatchObject({ memberIds: [c2], deletedAt: null });
+    expect(topics.rows.get(child)?.deletedAt).toBeNull();
+  });
+
   it('a topic moved in between members (from another parent or floating) or restored there joins (S12)', async () => {
     const { apply, topics, ranges } = setup();
     const [a, b, other] = seedChildren(topics, 3) as [string, string, string];

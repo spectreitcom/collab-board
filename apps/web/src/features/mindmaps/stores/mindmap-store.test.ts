@@ -392,9 +392,58 @@ describe('useMindMapStore structure', () => {
     });
     store().applyEdit(insertParent(tree(), 'c2', () => 'p'));
     expect(store().boundaries.all?.memberIds).toEqual(['c1', 'p', 'c3']);
-    // A member that leaves still shrinks a range it ends (longest run).
-    expect(store().boundaries.g?.memberIds).toEqual(['c1']);
-    expect(store().summaries.sum?.memberIds).toEqual(['c3']);
+    // The new parent takes the place of the member it wraps at the end of a range too (S12b).
+    expect(store().boundaries.g?.memberIds).toEqual(['c1', 'p']);
+    expect(store().summaries.sum?.memberIds).toEqual(['p', 'c3']);
+  });
+
+  it('inserting a parent over the first, last or only member puts the new parent in its place (S12b)', () => {
+    start();
+    store().applyEdit({
+      ranges: {
+        add: [
+          { id: 'all', kind: 'BOUNDARY', parentTopicId: 'a', memberIds: ['c1', 'c2', 'c3'] },
+          { id: 'one', kind: 'BOUNDARY', parentTopicId: 'a', memberIds: ['c3'] },
+        ],
+      },
+      select: 'c1',
+      edit: false,
+    });
+    store().applyEdit(insertParent(tree(), 'c1', () => 'p1'));
+    expect(store().boundaries.all?.memberIds).toEqual(['p1', 'c2', 'c3']);
+    expect(store().boundaries.g?.memberIds).toEqual(['p1', 'c2']);
+
+    store().applyEdit(insertParent(tree(), 'c3', () => 'p3'));
+    expect(store().boundaries.all?.memberIds).toEqual(['p1', 'c2', 'p3']);
+    expect(store().boundaries.one?.memberIds).toEqual(['p3']);
+    expect(store().summaries.sum?.memberIds).toEqual(['c2', 'p3']);
+    expect(store().topics.s).toBeDefined();
+    expect(store().topics.s1).toBeDefined();
+  });
+
+  it('moving a wrapped member back out while removing its parent takes the parent place (S12c)', () => {
+    start();
+    store().applyEdit(insertParent(tree(), 'c1', () => 'p1'));
+    expect(store().boundaries.g?.memberIds).toEqual(['p1', 'c2']);
+    store().applyEdit({
+      move: [{ id: 'c1', parentId: 'a', orderKey: 'a1', side: null }],
+      remove: ['p1'],
+      select: 'c1',
+      edit: false,
+    });
+    expect(store().topics.c1?.parentId).toBe('a');
+    expect(store().boundaries.g?.memberIds).toEqual(['c1', 'c2']);
+  });
+
+  it('inserting a parent over the only member of a summary keeps the summary and its topic (S12b)', () => {
+    start();
+    store().applyEdit({ ranges: { remove: ['sum'] }, select: 'a', edit: false });
+    store().applyEdit(addSummary(tree(), ['c2'], 'one', 't')!);
+    store().applyEdit(addChild(tree(), 't', () => 't1'));
+    store().applyEdit(insertParent(tree(), 'c2', () => 'p'));
+    expect(store().summaries.one?.memberIds).toEqual(['p']);
+    expect(store().topics.t).toBeDefined();
+    expect(store().topics.t1?.parentId).toBe('t');
   });
 
   it('a topic moved in between members joins (S12); reordering a sibling into a range splits it', () => {

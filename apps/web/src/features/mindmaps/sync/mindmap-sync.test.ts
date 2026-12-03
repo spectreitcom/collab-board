@@ -823,6 +823,82 @@ describe('structure', () => {
     expect(sync.unsaved).toBe(false);
   });
 
+  // The new parent shares the wrapped member's order key: ids on both sides of the members exercise the tiebreak.
+  it.each(
+    [
+      { name: 'first', members: [C1, C2, C3], wrapped: C1, after: (p: string) => [p, C2, C3] },
+      { name: 'last', members: [C1, C2, C3], wrapped: C3, after: (p: string) => [C1, C2, p] },
+      { name: 'only', members: [C2], wrapped: C2, after: (p: string) => [p] },
+    ].flatMap((c) => [
+      { ...c, order: 'a lower', inserted: uuid(5) },
+      { ...c, order: 'a higher', inserted: uuid(512) },
+    ]),
+  )(
+    'inserting a parent ($order id) over the $name boundary member puts it in its place (S12b); undo unwraps (S12c), redo',
+    async ({ members, wrapped, after, inserted }) => {
+      server = withChildren({ boundaries: [boundary(G, A, members)] });
+      const { sync } = connect();
+      store().applyEdit(insertParent(tree(), wrapped, () => inserted));
+      expect(store().boundaries[G]?.memberIds).toEqual(after(inserted));
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+      // The server puts the new parent in the member's place itself: nothing but the topic operations is sent.
+      expect(types(0)).toEqual(['ADD_TOPIC', 'MOVE_TOPIC']);
+      expect(server.boundaries.get(G)).toMatchObject({ memberIds: after(inserted), version: 2 });
+      expect(store().boundaries[G]).toMatchObject({ memberIds: after(inserted), version: 2 });
+
+      expect(history.undo()).toBe('applied');
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      // The server lets the unwrapped member take the deleted parent's place itself (S12c).
+      expect(types(1)).toEqual(['MOVE_TOPIC', 'DELETE_TOPIC']);
+      expect(server.boundaries.get(G)).toMatchObject({ deletedAt: null, memberIds: members });
+      expect(store().boundaries[G]?.memberIds).toEqual(members);
+      expect(store().topics[wrapped]?.parentId).toBe(A);
+
+      expect(history.redo()).toBe('applied');
+      await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+      expect(server.boundaries.get(G)).toMatchObject({
+        deletedAt: null,
+        memberIds: after(inserted),
+      });
+      expect(store().boundaries[G]?.memberIds).toEqual(after(inserted));
+      expect(store().topics[wrapped]?.parentId).toBe(inserted);
+      expect(conflicts).toEqual([]);
+      expect(sync.unsaved).toBe(false);
+    },
+  );
+
+  it('inserting a parent over the only summary member keeps the summary and its topic subtree (S12b)', async () => {
+    const child = uuid(513);
+    server = withChildren({ summaries: [summary(S, A, [C2], T)] });
+    server.topics.set(T, topic(T, A, 'a0', { summaryId: S }));
+    server.topics.set(child, topic(child, T, 'a0'));
+    const { sync } = connect();
+    const inserted = uuid(514);
+    store().applyEdit(insertParent(tree(), C2, () => inserted));
+    expect(store().summaries[S]?.memberIds).toEqual([inserted]);
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+
+    expect(types(0)).toEqual(['ADD_TOPIC', 'MOVE_TOPIC']);
+    expect(server.summaries.get(S)).toMatchObject({ deletedAt: null, memberIds: [inserted] });
+    expect(server.topics.get(T)?.deletedAt).toBeNull();
+    expect(server.topics.get(child)?.deletedAt).toBeNull();
+    expect(store().topics[child]?.parentId).toBe(T);
+
+    expect(history.undo()).toBe('applied');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.summaries.get(S)).toMatchObject({ deletedAt: null, memberIds: [C2] });
+    expect(store().summaries[S]?.memberIds).toEqual([C2]);
+    expect(server.topics.get(child)?.deletedAt).toBeNull();
+
+    expect(history.redo()).toBe('applied');
+    await vi.advanceTimersByTimeAsync(PAST_DEBOUNCE);
+    expect(server.summaries.get(S)).toMatchObject({ deletedAt: null, memberIds: [inserted] });
+    expect(store().summaries[S]?.memberIds).toEqual([inserted]);
+    expect(conflicts).toEqual([]);
+    expect(sync.unsaved).toBe(false);
+  });
+
   it('a boundary whose last member is dragged away disappears; undo restores it', async () => {
     server = withChildren({ boundaries: [boundary(G, A, [C2])] });
     const { sync } = connect();

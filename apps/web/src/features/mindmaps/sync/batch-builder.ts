@@ -89,6 +89,7 @@ export function buildBatch(input: BatchBuilderInput): MindMapOperation[] {
       range.memberIds,
       children,
       newcomersAmong(children, range.parentTopicId, (id) => server.get(id)),
+      { parentOf: (id) => current[id]?.parentId, parentBefore: (id) => server.get(id)?.parentId },
     );
   };
 

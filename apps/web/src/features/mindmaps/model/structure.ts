@@ -216,6 +216,16 @@ export function orderedChildren(
     .map((topic) => topic.id);
 }
 
+/** What `normalizeRange` needs to know about the topics that moved (rulings S12b, S12c). */
+export interface RangeMoves {
+  /** The current parent of a live topic (`undefined` when unknown or deleted). */
+  parentOf?: (topicId: string) => string | null | undefined;
+  /** The parent of a topic before the operation (`undefined` when it was absent or deleted). */
+  parentBefore?: (topicId: string) => string | null | undefined;
+  /** The range's members before the operation, when they may differ from `memberIds`. */
+  membersBefore?: readonly string[];
+}
+
 /**
  * The range rule, exactly as the server's (`apps/api/.../domain/range-rules.ts`): `newcomers` are the children that
  * became children of the parent in the operation (added, moved in from another parent or from floating, restored).
@@ -223,13 +233,32 @@ export function orderedChildren(
  * members first; then the longest contiguous run of members among `orderedChildIds` is kept, in sibling order, the
  * first run winning a tie. Siblings that were children already (a reorder) never join. Empty when no member is a
  * child.
+ *
+ * Before that, a newcomer takes the place of a member it replaces (insert parent and its undo are exact inverses):
+ * S12b – it is now the parent of a member (it wrapped the member); S12c – its parent before the operation was a member
+ * (before or now) that is no longer a child of the range parent (the wrapper was deleted or moved away: unwrap).
  */
 export function normalizeRange(
   memberIds: readonly string[],
   orderedChildIds: readonly string[],
   newcomers: ReadonlySet<string> = new Set(),
+  {
+    parentOf = () => undefined,
+    parentBefore = () => undefined,
+    membersBefore = [],
+  }: RangeMoves = {},
 ): string[] {
   const members = new Set(memberIds);
+  const children = new Set(orderedChildIds);
+  // S12b: wrapped a member. S12c: was the child of a member that has left the range parent.
+  const wrappers = new Set([...members].map(parentOf));
+  const left = new Set([...memberIds, ...membersBefore].filter((id) => !children.has(id)));
+  for (const id of orderedChildIds) {
+    if (!newcomers.has(id)) continue;
+    const parentBeforeId = parentBefore(id);
+    if (wrappers.has(id) || (typeof parentBeforeId === 'string' && left.has(parentBeforeId)))
+      members.add(id);
+  }
   const first = orderedChildIds.findIndex((id) => members.has(id));
   const last = orderedChildIds.findLastIndex((id) => members.has(id));
   for (let i = first + 1; i < last; i++) {
@@ -331,6 +360,10 @@ export function settleStructure(
               before
                 ? newcomersAmong(children, range.parentTopicId, (id) => before[id])
                 : new Set(),
+              {
+                parentOf: (id) => draft.topics[id]?.parentId,
+                parentBefore: (id) => before?.[id]?.parentId,
+              },
             )
           : [];
         if (members.length === 0) {

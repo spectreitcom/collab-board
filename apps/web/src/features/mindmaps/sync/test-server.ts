@@ -179,6 +179,9 @@ export class FakeMindMapServer {
       const before = this.topics.get(id);
       return before?.deletedAt === null ? before : undefined;
     };
+    /** A range as it was before the batch (its former members: unwrap, S12c). */
+    const rangeBefore = (id: string): Range | undefined =>
+      this.boundaries.get(id) ?? this.summaries.get(id);
     const liveParent = (topicId: string, parentId: string): string => {
       let current = working.get(parentId);
       if (!current) throw new Error(`Test server: parent ${parentId} of ${topicId} is unknown`);
@@ -498,6 +501,11 @@ export class FakeMindMapServer {
           range.memberIds,
           siblings,
           newcomersAmong(siblings, range.parentTopicId, (id) => liveBefore(id)),
+          {
+            parentOf: (id) => (live(id) ? working.get(id)!.parentId : undefined),
+            parentBefore: (id) => liveBefore(id)?.parentId,
+            membersBefore: rangeBefore(range.id)?.memberIds,
+          },
         );
         if (memberIds.length === 0) deleteRange(range);
         else if (!sameIds(memberIds, range.memberIds)) {

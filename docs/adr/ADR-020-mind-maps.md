@@ -163,20 +163,27 @@ Decisions made while implementing relationships, boundaries, summaries and float
   table, `mind_map_ranges` (`kind` `BOUNDARY` | `SUMMARY`), instead of `mind_map_boundaries` / `mind_map_summaries`.
   At the end of every batch that changes the parent's children (add, move, delete or restore of a child) the list is
   normalised, reported as `RANGE_NORMALISED` when it changes:
-  1. _Newcomers join._ A topic that became a child of the parent in the batch (`ADD_TOPIC`, insert parent = add plus
+  1. _Newcomers replace a member (S12b, S12c)._ A newcomer (a topic that became a child of the parent in the batch, as
+     in the next step) that is now the parent of a member takes that member's place, so inserting a parent over the
+     first, last or only member keeps the range (a summary keeps its summary topic subtree). A newcomer whose parent
+     before the batch was a member (before the batch or now) that is no longer a child of the parent takes that
+     member's place too (unwrap: the undo of insert parent). Wrap and unwrap are exact inverses, whatever the id tiebreak between the new
+     parent and the member that share an order key.
+  2. _Newcomers join._ A topic that became a child of the parent in the batch (`ADD_TOPIC`, insert parent = add plus
      move, `MOVE_TOPIC` in from another parent or from floating, `RESTORE_TOPIC`) and sits strictly between two members
      (the first and the last member in current sibling order) joins the members. Enter on a member therefore keeps the
-     range and adds the new sibling to it, and inserting a parent over an inner member keeps the range with the new
-     parent in that member's place.
-  2. _Longest run._ The list is replaced by its longest contiguous run of live ordinary children (first run wins a tie);
+     range and adds the new sibling to it.
+  3. _Longest run._ The list is replaced by its longest contiguous run of live ordinary children (first run wins a tie);
      an empty run deletes the range.
-     Children that were children already (a reorder) never join, so reordering a sibling into a range and members leaving
-     (move out, delete) shrink it to the still-contiguous part, as the spec says, and the rule stays valid under
-     concurrent reorders. The server (`range-rules.ts`), the web client (`model/structure.ts`, also used to predict the
-     server's result in the batch builder) and the client's fake server share this one function, `normalizeRange(members,
-orderedChildren, newcomers)`. A range add normalises its requested members without newcomers. Restoring a range
-     whose parent is deleted restores nothing: the range (and a summary's topic) are reported unchanged with
-     `RANGE_NORMALISED`.
+
+  Children that were children already (a reorder) never join, so reordering a sibling into a range and members leaving
+  (move out, delete) shrink it to the still-contiguous part, as the spec says, and the rule stays valid under
+  concurrent reorders. The server (`range-rules.ts`), the web client (`model/structure.ts`, also used to predict the
+  server's result in the batch builder) and the client's fake server share this one function,
+  `normalizeRange(members, orderedChildren, newcomers, { parentOf, parentBefore, membersBefore })`. A range add
+  normalises its requested members without newcomers. Restoring a range whose parent is deleted restores nothing: the
+  range (and a summary's topic) are reported unchanged with `RANGE_NORMALISED`.
+
 - **Summary topics are created and deleted by the server with their summary.** `ADD_SUMMARY` creates the topic,
   `DELETE_SUMMARY` deletes its subtree, `RESTORE_SUMMARY` restores it; the client never sends topic operations for a
   summary topic whose summary is added, deleted or restored in the same batch. `RESTORE_TOPIC` of a summary topic

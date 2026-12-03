@@ -96,6 +96,11 @@ export class RangeOperations {
           range.memberIds,
           children,
           newcomers(state, range.parentTopicId, children),
+          {
+            parentOf: (id) => liveParentOf(state, id),
+            parentBefore: (id) => liveParentBefore(state, id),
+            membersBefore: state.storedRanges.get(range.id)?.memberIds,
+          },
         );
         if (memberIds.length === 0) {
           await this.delete(state, range);
@@ -294,4 +299,16 @@ function newcomers(state: BatchState, parentId: string, children: readonly strin
       return before === undefined || before.deletedAt !== null || before.parentId !== parentId;
     }),
   );
+}
+
+/** The current parent of a live topic of the batch (`undefined` when not loaded or deleted): wrappers (S12b). */
+function liveParentOf(state: BatchState, topicId: string): string | null | undefined {
+  const topic = state.working.get(topicId);
+  return topic?.deletedAt === null ? topic.parentId : undefined;
+}
+
+/** The parent of a topic before the batch (`undefined` when created in the batch or deleted): unwrap (S12c). */
+function liveParentBefore(state: BatchState, topicId: string): string | null | undefined {
+  const before = state.stored.get(topicId);
+  return before?.deletedAt === null ? before.parentId : undefined;
 }

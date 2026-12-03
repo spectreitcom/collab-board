@@ -248,13 +248,15 @@ re-attachment), `createsCycle`, `sideFor`.
 - Deleting a topic soft-deletes its subtree, the relationships touching it and the summary of a deleted summary topic;
   `RESTORE_TOPIC` restores it (undo; a summary topic comes back with its summary, never re-attached).
 - Range rule: after any add, move, delete or restore of a child, the parent's ranges are normalised at the end of the
-  batch (`RANGE_NORMALISED`) or deleted when empty. First, a topic that became a child of the parent in the batch
-  (added — insert parent included —, moved in from another parent or from floating, restored) and sits strictly
-  between two members joins the range (Enter on a member keeps the range and adds the new sibling); then the range
-  keeps its longest contiguous run of live ordinary children, the first run winning a tie. Reordering an existing
-  sibling into a range and members leaving shrink it to the still-contiguous part. A range add or a member update is
-  normalised immediately, without newcomers (`RANGE_INVALID` when nothing is left). Restoring a range whose parent is
-  deleted restores nothing (reported unchanged, `RANGE_NORMALISED`).
+  batch (`RANGE_NORMALISED`) or deleted when empty. A newcomer is a topic that became a child of the parent in the
+  batch (added — insert parent included —, moved in from another parent or from floating, restored). First, a
+  newcomer that now wraps a member (insert parent, S12b) or whose parent before the batch was a member that has left
+  the range parent (unwrap, the undo of insert parent, S12c) takes that member's place; next, a newcomer that sits
+  strictly between two members joins the range (Enter on a member keeps the range and adds the new sibling); then the
+  range keeps its longest contiguous run of live ordinary children, the first run winning a tie. Reordering an
+  existing sibling into a range and members leaving shrink it to the still-contiguous part. A range add or a member
+  update is normalised immediately, without newcomers (`RANGE_INVALID` when nothing is left). Restoring a range whose
+  parent is deleted restores nothing (reported unchanged, `RANGE_NORMALISED`).
 - At most 10 000 live topics per map (`TOPIC_LIMIT_EXCEEDED`); batches of at most 200 operations, atomic and
   idempotent by `operationId`; a stale `expectedVersion` rejects the whole batch (`VERSION_CONFLICT`).
 - Folding is per-user view state (`collapsed` topic ids), not document content: unversioned, outside the journal and

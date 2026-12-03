@@ -35,6 +35,9 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
   - Amended by ruling S12 (final review): before the longest run is taken, a topic that became a child of the parent in
     the operation (add, insert parent, move in, restore) and sits strictly between two members joins the range;
     reorders and members leaving keep the longest-run behaviour. `normalizeRange(members, children, newcomers)`.
+  - Amended by rulings S12b / S12c: first, a newcomer that now wraps a member (insert parent) or whose parent before the
+    operation was a member that has left the parent (unwrap) takes that member's place.
+    `normalizeRange(members, children, newcomers, { parentOf, parentBefore, membersBefore })`.
 - Summary topic:
   - It is a `Topic` with `summaryId` set and `parentId = summary.parentTopicId`.
   - It is excluded from the parent's ordinary children (layout, navigation, outline order).
