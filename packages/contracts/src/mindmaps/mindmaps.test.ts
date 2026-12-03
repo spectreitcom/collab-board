@@ -1,24 +1,24 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  BackgroundPatternSchema,
+  BranchColoringSchema,
   MAX_MINDMAP_OPERATIONS_PER_BATCH,
+  MapFontFamilySchema,
+  MapLineWidthSchema,
+  MapSpacingSchema,
   MindMapLayoutSchema,
   MindMapOperationRequestSchema,
   MindMapOperationSchema,
   MindMapSettingsSchema,
   MindMapTopicSchema,
-  BackgroundPatternSchema,
-  TopicBorderStyleSchema,
-  BranchColoringSchema,
-  MapFontFamilySchema,
-  MapLineWidthSchema,
-  MapSpacingSchema,
-  TopicTextAlignSchema,
-  ThemeIdSchema,
-  TopicShapeSchema,
   TOPIC_TITLE_MAX_LENGTH,
+  ThemeIdSchema,
+  TopicBorderStyleSchema,
   TopicLabelsSchema,
   TopicMarkersSchema,
+  TopicShapeSchema,
+  TopicTextAlignSchema,
   markerGroupOf,
 } from '../index.js';
 

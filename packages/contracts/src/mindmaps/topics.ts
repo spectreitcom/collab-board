@@ -5,17 +5,17 @@ import { OrderKeySchema } from '../canvas/operations.js';
 import { IdSchema, RevisionSchema } from '../common/ids.js';
 import {
   BackgroundPatternSchema,
-  TopicBorderStyleSchema,
   BranchColoringSchema,
   LineStyleSchema,
   MapFontFamilySchema,
   MapLineWidthSchema,
   MapSpacingSchema,
   MindMapLayoutSchema,
-  TopicTextAlignSchema,
   ThemeIdSchema,
+  TopicBorderStyleSchema,
   TopicShapeSchema,
   TopicSideSchema,
+  TopicTextAlignSchema,
 } from '../enums/mindmap.js';
 import { TopicMarkersSchema } from './markers.js';
 
