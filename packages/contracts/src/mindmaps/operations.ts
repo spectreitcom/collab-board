@@ -19,6 +19,7 @@ import {
   MindMapRelationshipSchema,
   MindMapSummarySchema,
   RangeMemberIdsSchema,
+  distinctEndpoints,
   RelationshipArrowSchema,
   RelationshipControlsSchema,
   RelationshipLabelSchema,
@@ -141,9 +142,7 @@ export const BoundaryChangesSchema = z
   .partial()
   .refine(hasChanges, { message: 'No changes' });
 
-export const SummaryChangesSchema = z
-  .strictObject({ memberIds: RangeMemberIdsSchema })
-  .refine(hasChanges, { message: 'No changes' });
+export const SummaryChangesSchema = z.strictObject({ memberIds: RangeMemberIdsSchema });
 
 export const AddRelationshipOperationSchema = z.strictObject({
   type: z.literal('ADD_RELATIONSHIP'),
@@ -157,10 +156,7 @@ export const AddRelationshipOperationSchema = z.strictObject({
       startArrow: RelationshipArrowSchema,
       endArrow: RelationshipArrowSchema,
     })
-    .refine((payload) => payload.fromTopicId !== payload.toTopicId, {
-      message: 'A relationship needs two different topics',
-      path: ['toTopicId'],
-    }),
+    .refine(...distinctEndpoints),
 });
 
 export const UpdateRelationshipOperationSchema = z.strictObject({
@@ -338,19 +334,25 @@ export const MindMapChangesResponseSchema = z.object({
 export type MindMapChangesResponse = z.infer<typeof MindMapChangesResponseSchema>;
 
 /** Authoritative state of a target whose expected version did not match (null: it does not exist). */
-export const MindMapConflictSchema = z.object({
-  target: z.enum(['TOPIC', 'MAP', 'RELATIONSHIP', 'BOUNDARY', 'SUMMARY']),
-  id: IdSchema,
-  current: z
-    .union([
-      MindMapTopicSchema,
-      MindMapSettingsSchema,
-      MindMapRelationshipSchema,
-      MindMapBoundarySchema,
-      MindMapSummarySchema,
-    ])
-    .nullable(),
-});
+export const MindMapConflictSchema = z.discriminatedUnion('target', [
+  z.object({ target: z.literal('TOPIC'), id: IdSchema, current: MindMapTopicSchema.nullable() }),
+  z.object({ target: z.literal('MAP'), id: IdSchema, current: MindMapSettingsSchema.nullable() }),
+  z.object({
+    target: z.literal('RELATIONSHIP'),
+    id: IdSchema,
+    current: MindMapRelationshipSchema.nullable(),
+  }),
+  z.object({
+    target: z.literal('BOUNDARY'),
+    id: IdSchema,
+    current: MindMapBoundarySchema.nullable(),
+  }),
+  z.object({
+    target: z.literal('SUMMARY'),
+    id: IdSchema,
+    current: MindMapSummarySchema.nullable(),
+  }),
+]);
 export type MindMapConflict = z.infer<typeof MindMapConflictSchema>;
 
 export const MindMapConflictResponseSchema = ErrorResponseSchema.extend({

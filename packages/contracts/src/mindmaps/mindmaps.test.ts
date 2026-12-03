@@ -461,6 +461,32 @@ describe('mind map structure contracts', () => {
     ).toBe(false);
   });
 
+  it('rejects duplicate range members', () => {
+    expect(
+      MindMapOperationSchema.safeParse({
+        type: 'ADD_BOUNDARY',
+        boundaryId: id(21),
+        payload: { parentTopicId: id(1), memberIds: [id(2), id(2)], title: '' },
+      }).success,
+    ).toBe(false);
+  });
+
+  it('keeps boundary and summary conflict states apart', () => {
+    const range = { parentTopicId: id(1), memberIds: [id(2)], ...audit, boardId: id(9) };
+    const summary = { id: id(22), ...range, topicId: id(23) };
+    const boundary = { id: id(21), ...range, title: 'b' };
+    const parsedSummary = MindMapConflictSchema.parse({
+      target: 'SUMMARY',
+      id: id(22),
+      current: summary,
+    });
+    expect(parsedSummary.current).toHaveProperty('topicId', id(23));
+    expect(parsedSummary.current).not.toHaveProperty('title');
+    expect(
+      MindMapConflictSchema.parse({ target: 'BOUNDARY', id: id(21), current: boundary }).current,
+    ).toHaveProperty('title', 'b');
+  });
+
   it('discriminates resolutions and conflict targets', () => {
     expect(
       TopicResolutionSchema.safeParse({ kind: 'REATTACHED', topicId: id(1), parentId: id(9) })

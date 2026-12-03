@@ -103,11 +103,6 @@ function newer(a: string, b: string): string {
   return BigInt(a) >= BigInt(b) ? a : b;
 }
 
-const isSettings = (value: MindMapConflict['current']): value is MindMapSettings =>
-  value !== null && 'layout' in value;
-const isTopic = (value: MindMapConflict['current']): value is MindMapTopic =>
-  value !== null && 'title' in value;
-
 /**
  * Persists local mind map edits as operation batches (spec "Saving model in the editor"), mirroring `CanvasSync`:
  * the editor reports changed topic ids; after a quiet period the difference between the server-confirmed state and
@@ -596,15 +591,15 @@ export class MindMapSync {
 
     const out: MindMapTopic[] = [];
     const now = new Date().toISOString();
-    for (const { target, id, current: server } of conflicts) {
-      if (target !== 'TOPIC') continue;
+    for (const conflict of conflicts) {
+      if (conflict.target !== 'TOPIC') continue;
+      const { id, current: server } = conflict;
       const mine = this.lostTitle(batch, id, current[id]);
-      if (mine !== undefined && mine !== (isTopic(server) ? server.title : undefined))
-        lost.push(mine);
+      if (mine !== undefined && mine !== server?.title) lost.push(mine);
       this.dirty.delete(id);
       this.adoption.forget(id);
       this.server.unstash(id);
-      if (isTopic(server)) {
+      if (server) {
         this.server.remember(server);
         out.push(server);
       } else {
@@ -615,7 +610,7 @@ export class MindMapSync {
       }
     }
     let settings: MindMapSettings | undefined;
-    if (map?.current && isSettings(map.current)) {
+    if (map?.target === 'MAP' && map.current) {
       this.settingsDirty = false;
       this.adoption.forgetSettings();
       this.server.takeSettings(map.current);

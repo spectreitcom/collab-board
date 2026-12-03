@@ -30,7 +30,18 @@ export type RelationshipControls = z.infer<typeof RelationshipControlsSchema>;
 
 export const RelationshipLabelSchema = z.string().max(RELATIONSHIP_LABEL_MAX_LENGTH);
 export const BoundaryTitleSchema = z.string().max(BOUNDARY_TITLE_MAX_LENGTH);
-export const RangeMemberIdsSchema = z.array(IdSchema).min(MIN_RANGE_MEMBERS).max(MAX_RANGE_MEMBERS);
+export const RangeMemberIdsSchema = z
+  .array(IdSchema)
+  .min(MIN_RANGE_MEMBERS)
+  .max(MAX_RANGE_MEMBERS)
+  .refine((ids) => new Set(ids).size === ids.length, { message: 'Members must be unique' });
+
+/** Refinement arguments shared by every schema with `fromTopicId` / `toTopicId`. */
+export const distinctEndpoints = [
+  (value: { fromTopicId: string; toTopicId: string }): boolean =>
+    value.fromTopicId !== value.toTopicId,
+  { message: 'A relationship needs two different topics', path: ['toTopicId'] as string[] },
+] as const;
 
 const lifecycle = {
   version: z.number().int().min(1),
@@ -52,10 +63,7 @@ export const MindMapRelationshipSchema = z
     endArrow: RelationshipArrowSchema.default('ARROW'),
     ...lifecycle,
   })
-  .refine((relationship) => relationship.fromTopicId !== relationship.toTopicId, {
-    message: 'A relationship needs two different topics',
-    path: ['toTopicId'],
-  });
+  .refine(...distinctEndpoints);
 export type MindMapRelationship = z.infer<typeof MindMapRelationshipSchema>;
 
 /** A boundary drawn around sibling topics of one parent. */
