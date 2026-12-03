@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { BOARD, topic } from '../test-fixtures';
 import { layoutTopic, layoutTopicTitle, measureTopic, TOPIC_MAX_WIDTH } from './measure-topic';
-import { TOPIC_STYLES } from './topic-theme';
+import { FONT_STACKS, TOPIC_FONT_FAMILY, TOPIC_STYLES } from './topic-theme';
 
 /** jsdom has no canvas: a fake 2D context where every character is 8 px wide. */
 const GLYPH = 8;
@@ -117,5 +117,32 @@ describe('measureTopic with content', () => {
       italic: true,
     });
     expect(layoutTopic(idea(), styled).font).toMatchObject({ bold: true, italic: true });
+  });
+
+  it('measures in the map font family (SANS by default)', () => {
+    expect(FONT_STACKS.SANS).toBe(TOPIC_FONT_FAMILY);
+    expect(layoutTopic(idea(), sub).font.family).toBe(FONT_STACKS.SANS);
+    const serif = layoutTopic(idea(), sub, null, 'SERIF');
+    expect(serif.font.family).toBe(FONT_STACKS.SERIF);
+    expect(serif).not.toBe(layoutTopic(idea(), sub, null, 'SANS'));
+  });
+
+  it('keeps the ELLIPSE box of earlier versions (content × √2 plus padding)', () => {
+    const ellipse = subStyle({ shape: 'ELLIPSE' });
+    const rect = layoutTopic(idea(), subStyle({ shape: 'RECT' }));
+    const box = layoutTopic(idea(), ellipse);
+    const contentWidth = rect.width - 2 * Math.round(ellipse.fontSize * 0.75);
+    expect(box.width).toBe(
+      Math.ceil(contentWidth * Math.SQRT2 + 2 * Math.round(ellipse.fontSize * 0.75)),
+    );
+  });
+
+  it('enlarges the box of the new shapes and keeps the content centred', () => {
+    const rect = layoutTopic(idea(), subStyle({ shape: 'RECT' }));
+    for (const shape of ['DIAMOND', 'HEXAGON', 'CAPSULE', 'PARALLELOGRAM', 'CLOUD'] as const) {
+      const box = layoutTopic(idea(), subStyle({ shape }));
+      expect(box.width, shape).toBeGreaterThan(rect.width);
+      expect(box.title.x + box.title.width / 2).toBeCloseTo(box.width / 2);
+    }
   });
 });

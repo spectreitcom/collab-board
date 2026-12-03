@@ -3,13 +3,17 @@ import {
   branchIndexOf,
   buildTree,
   childrenOf,
+  type InheritedLine,
   layoutMindMap,
+  LINE_WIDTH_SCALE,
   NO_INHERITED_LINE,
   type MindMapLayoutKind,
   type MindMapLayoutResult,
   type MindMapTree,
   type ResolvedStyle,
   resolveTopicStyle,
+  spacingLayoutOptions,
+  type SpacingLayoutOptions,
   type Theme,
   type ThemeLevel,
   THEMES,
@@ -23,12 +27,20 @@ import { assetImageSize, loadAssetImages, useAssetImagesVersion } from '~/lib/as
 import { useMindMapStore } from '../stores/mindmap-store';
 import { descendantCount } from './mindmap-commands';
 import { type ImageSize, layoutTopic, type TopicContentLayout } from './measure-topic';
-import { type TopicLevel, topicLevel } from './topic-theme';
+import { FONT_STACKS, type TopicLevel, topicLevel } from './topic-theme';
 
 /** Map settings the drawing depends on. */
 export type MapAppearance = Pick<
   MindMapSettings,
-  'layout' | 'theme' | 'branchColoring' | 'lineStyle'
+  | 'layout'
+  | 'theme'
+  | 'branchColoring'
+  | 'lineStyle'
+  | 'spacing'
+  | 'lineWidth'
+  | 'taperedBranches'
+  | 'fontFamily'
+  | 'backgroundPattern'
 >;
 
 export const DEFAULT_APPEARANCE: MapAppearance = { layout: 'MAP', ...DEFAULT_MAP_APPEARANCE };
@@ -46,28 +58,31 @@ function resolveStyle(
   depth: number,
   branchIndex: number | null,
   topic: MindMapTopic,
+  inheritedLine: InheritedLine,
 ): ResolvedStyle {
   const key = JSON.stringify([
     appearance.theme,
     appearance.branchColoring,
+    appearance.lineWidth,
     level,
     depth,
     branchIndex,
     topic.style,
+    inheritedLine.color,
+    inheritedLine.width,
   ]);
   let style = styleCache.get(key);
   if (!style) {
     if (styleCache.size >= 20_000) styleCache.clear();
-    // Line width scale and inherited lines are wired up with the MM2b settings (Task 4).
     style = resolveTopicStyle({
       theme: THEMES[appearance.theme],
       level,
       depth,
       branchIndex,
       branchColoring: appearance.branchColoring,
-      lineWidthScale: 1,
+      lineWidthScale: LINE_WIDTH_SCALE[appearance.lineWidth],
       override: topic.style,
-      inheritedLine: NO_INHERITED_LINE,
+      inheritedLine,
     });
     styleCache.set(key, style);
   }
@@ -82,6 +97,12 @@ export interface MapLayout {
   readonly layout: MindMapLayoutResult;
   readonly kind: MindMapLayoutKind;
   readonly theme: Theme;
+  /** The settings the map was laid out and is drawn with. */
+  readonly appearance: MapAppearance;
+  /** Gaps the layout used (`spacing`); `levelGap.TREE` is the indent of `TREE` children. */
+  readonly layoutOptions: SpacingLayoutOptions;
+  /** CSS font stack of every topic (`FONT_STACKS[appearance.fontFamily]`, also in each content's `font.family`). */
+  readonly fontStack: string;
   readonly levels: ReadonlyMap<string, TopicLevel>;
   /** Style each topic is drawn with (theme, branch colouring, the topic's overrides). */
   readonly styles: ReadonlyMap<string, ResolvedStyle>;
@@ -117,6 +138,31 @@ function depths(
   return result;
 }
 
+/**
+ * Line override each topic inherits from its ancestors (spec "Topic style": the nearest ancestor's `lineColor` /
+ * `lineWidth`, tracked separately). `reachable` lists parents before their children.
+ */
+function inheritedLines(
+  topics: Readonly<Record<string, MindMapTopic>>,
+  rootId: string,
+  reachable: ReadonlyMap<string, number>,
+): Map<string, InheritedLine> {
+  const inherited = new Map<string, InheritedLine>();
+  const passedDown = new Map<string, InheritedLine>();
+  for (const id of reachable.keys()) {
+    const topic = topics[id]!;
+    const own =
+      id === rootId || topic.parentId === null
+        ? NO_INHERITED_LINE
+        : (passedDown.get(topic.parentId) ?? NO_INHERITED_LINE);
+    inherited.set(id, own);
+    const color = topic.style.lineColor ?? own.color;
+    const width = topic.style.lineWidth ?? own.width;
+    passedDown.set(id, color === own.color && width === own.width ? own : { color, width });
+  }
+  return inherited;
+}
+
 /** Measures every topic with its content and style and lays out the visible tree (pure; memoized by `useMapLayout`). */
 export function computeMapLayout(
   topics: Readonly<Record<string, MindMapTopic>>,
@@ -129,6 +175,7 @@ export function computeMapLayout(
   const levels = new Map<string, TopicLevel>();
   const nodes: TopicNode[] = [];
   const reachable = depths(topics, rootId);
+  const lines = inheritedLines(topics, rootId, reachable);
   for (const [id, depth] of reachable) {
     const topic = topics[id]!;
     levels.set(id, topicLevel(depth));
@@ -153,8 +200,14 @@ export function computeMapLayout(
       reachable.get(node.id)!,
       branchIndexOf(structure, node.id),
       topic,
+      lines.get(node.id)!,
     );
-    const content = layoutTopic(topic, style, topic.image ? imageSize(topic.image.assetId) : null);
+    const content = layoutTopic(
+      topic,
+      style,
+      topic.image ? imageSize(topic.image.assetId) : null,
+      appearance.fontFamily,
+    );
     styles.set(node.id, style);
     contents.set(node.id, content);
     return { ...node, width: content.width, height: content.height };
@@ -167,12 +220,19 @@ export function computeMapLayout(
       hidden.set(id, descendantCount(tree, id));
     }
   }
+  const layoutOptions = spacingLayoutOptions(appearance.spacing);
   return {
     tree,
     visible,
-    layout: layoutMindMap(visible, appearance.layout, { lineStyle: appearance.lineStyle }),
+    layout: layoutMindMap(visible, appearance.layout, {
+      ...layoutOptions,
+      lineStyle: appearance.lineStyle,
+    }),
     kind: appearance.layout,
     theme: THEMES[appearance.theme],
+    appearance,
+    layoutOptions,
+    fontStack: FONT_STACKS[appearance.fontFamily],
     levels,
     styles,
     contents,
@@ -200,6 +260,17 @@ export function useMapLayout(): MapLayout | null {
     (s) => s.settings?.branchColoring ?? DEFAULT_APPEARANCE.branchColoring,
   );
   const lineStyle = useMindMapStore((s) => s.settings?.lineStyle ?? DEFAULT_APPEARANCE.lineStyle);
+  const spacing = useMindMapStore((s) => s.settings?.spacing ?? DEFAULT_APPEARANCE.spacing);
+  const lineWidth = useMindMapStore((s) => s.settings?.lineWidth ?? DEFAULT_APPEARANCE.lineWidth);
+  const taperedBranches = useMindMapStore(
+    (s) => s.settings?.taperedBranches ?? DEFAULT_APPEARANCE.taperedBranches,
+  );
+  const fontFamily = useMindMapStore(
+    (s) => s.settings?.fontFamily ?? DEFAULT_APPEARANCE.fontFamily,
+  );
+  const backgroundPattern = useMindMapStore(
+    (s) => s.settings?.backgroundPattern ?? DEFAULT_APPEARANCE.backgroundPattern,
+  );
   const images = useAssetImagesVersion();
   // Images are loaded outside rendering; the layout measures them again once they arrived.
   useEffect(() => {
@@ -214,12 +285,36 @@ export function useMapLayout(): MapLayout | null {
             topics,
             rootId,
             collapsed,
-            { layout, theme, branchColoring, lineStyle },
+            {
+              layout,
+              theme,
+              branchColoring,
+              lineStyle,
+              spacing,
+              lineWidth,
+              taperedBranches,
+              fontFamily,
+              backgroundPattern,
+            },
             assetImageSize,
           )
         : null,
     // `images` changes when an image finished loading: its topic is measured again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [topics, rootId, collapsed, layout, theme, branchColoring, lineStyle, images],
+    [
+      topics,
+      rootId,
+      collapsed,
+      layout,
+      theme,
+      branchColoring,
+      lineStyle,
+      spacing,
+      lineWidth,
+      taperedBranches,
+      fontFamily,
+      backgroundPattern,
+      images,
+    ],
   );
 }

@@ -66,6 +66,11 @@ export const MAP_SETTING_FIELDS = [
   'theme',
   'branchColoring',
   'lineStyle',
+  'spacing',
+  'lineWidth',
+  'taperedBranches',
+  'fontFamily',
+  'backgroundPattern',
 ] as const satisfies readonly (keyof MapChanges & keyof MindMapSettings)[];
 
 /** The map settings that differ between two states (empty when none). */

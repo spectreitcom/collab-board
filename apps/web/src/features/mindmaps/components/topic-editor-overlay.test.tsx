@@ -12,7 +12,7 @@ function renderOverlay(props: { title?: string; initialText?: string } = {}) {
     <TopicEditorOverlay
       title={props.title ?? 'Old title'}
       {...(props.initialText === undefined ? {} : { initialText: props.initialText })}
-      font={{ size: 16, lineHeight: 21, bold: true, italic: false }}
+      font={{ size: 16, lineHeight: 21, bold: true, italic: false, family: 'sans-serif' }}
       color="#1e1b4b"
       background="#e0e7ff"
       padding={{ x: 12, y: 8 }}
