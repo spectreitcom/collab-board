@@ -22,6 +22,85 @@ const mac = (k: string, extra: Partial<MindMapKeyInput> = {}) => key(k, { isMac:
 const editing = (k: string, extra: Partial<MindMapKeyInput> = {}) =>
   key(k, { editing: true, ...extra });
 
+const ARROW_NAMES: Record<string, string> = {
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+};
+
+/** The key combinations a dialog row stands for: `A / B` alternatives share the modifiers of the first one. */
+function expandRow(row: string): string[] {
+  const [first, ...rest] = row.split(' / ');
+  const cut = first!.lastIndexOf(' + ');
+  const prefix = cut === -1 ? '' : first!.slice(0, cut + 3);
+  const keys = [first!.slice(prefix.length), ...rest];
+  return keys.flatMap((k) => {
+    if (k === '1…9') return [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${prefix}${n}`);
+    if (k === 'Arrow keys') return Object.values(ARROW_NAMES).map((a) => `${prefix}${a}`);
+    return [`${prefix}${k}`];
+  });
+}
+
+interface Probe {
+  input: MindMapKeyInput;
+  label: string;
+  /** The key reported without Shift. */
+  plainKey: string;
+}
+
+/** Key presses on a US layout (Windows / Linux: Mod is Ctrl), with every modifier combination, also while editing. */
+function probes(): Probe[] {
+  const physical: { code: string; plain: string; shifted: string; name: string }[] = [
+    ...'abcdefghijklmnopqrstuvwxyz'.split('').map((c) => ({
+      code: `Key${c.toUpperCase()}`,
+      plain: c,
+      shifted: c.toUpperCase(),
+      name: c.toUpperCase(),
+    })),
+    ...'0123456789'.split('').map((d) => ({ code: `Digit${d}`, plain: d, shifted: d, name: d })),
+    { code: 'Slash', plain: '/', shifted: '?', name: '/' },
+    { code: 'Period', plain: '.', shifted: '>', name: '.' },
+    { code: 'BracketRight', plain: ']', shifted: '}', name: ']' },
+    ...['Tab', 'Enter', 'Delete', 'Backspace', 'Home', 'Escape', 'F2'].map((k) => ({
+      code: k,
+      plain: k,
+      shifted: k,
+      name: k,
+    })),
+    { code: 'Space', plain: ' ', shifted: ' ', name: 'Space' },
+    ...Object.entries(ARROW_NAMES).map(([k, name]) => ({ code: k, plain: k, shifted: k, name })),
+  ];
+  const result: Probe[] = [];
+  for (const editingTitle of [false, true]) {
+    for (const mod of [false, true]) {
+      for (const alt of [false, true]) {
+        for (const shift of [false, true]) {
+          for (const p of physical) {
+            // Shifted digits are other characters (`!`, `@`…), not digits.
+            if (shift && /^Digit/.test(p.code)) continue;
+            const label = [mod && 'Mod', alt && 'Alt', shift && 'Shift', p.name]
+              .filter(Boolean)
+              .join(' + ');
+            result.push({
+              label,
+              plainKey: p.plain,
+              input: key(shift ? p.shifted : p.plain, {
+                code: p.code,
+                ctrlKey: mod,
+                altKey: alt,
+                shiftKey: shift,
+                editing: editingTitle,
+              }),
+            });
+          }
+        }
+      }
+    }
+  }
+  return result;
+}
+
 describe('resolveMindMapShortcut', () => {
   it('treats AltGr (Ctrl + Alt) characters on Windows as text', () => {
     expect(resolveMindMapShortcut(key('ą', { ctrlKey: true, altKey: true }))).toEqual({
@@ -419,25 +498,27 @@ describe('resolveMindMapShortcut', () => {
     ).toBeNull();
   });
 
-  it('lists every MM1–MM4 key in the help dialog, the view keys included', () => {
-    const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
-    expect(keys).toEqual(
-      expect.arrayContaining([
-        'Tab',
-        'Enter',
-        'Mod + Enter',
-        'Alt + →',
-        'Mod + 1…9',
-        'Mod + Shift + Enter',
-        'Mod + R',
-        'Mod + C',
-        'Mod + D',
-        'Mod + F',
-        'Mod + Shift + F',
-        'Mod + Shift + .',
-        'Escape',
-      ]),
+  it('lists every key the resolver binds in the help dialog (MM1–MM4)', () => {
+    // Every combination the resolver acts on, as the dialog writes it: Mod, Alt, Shift, then the key.
+    const listed = new Set(
+      MINDMAP_SHORTCUT_SECTIONS.flatMap((s) => s.items.flatMap(([k]) => expandRow(k))),
     );
+    const missing: string[] = [];
+    for (const probe of probes()) {
+      const action = resolveMindMapShortcut(probe.input);
+      if (!action || action.type === 'startEdit') continue;
+      // Shift that changes nothing (Shift + Escape, Shift + Home) is not a key of its own.
+      if (probe.input.shiftKey) {
+        const unshifted = resolveMindMapShortcut({
+          ...probe.input,
+          shiftKey: false,
+          key: probe.plainKey,
+        });
+        if (JSON.stringify(unshifted) === JSON.stringify(action)) continue;
+      }
+      if (!listed.has(probe.label)) missing.push(`${probe.label} (${action.type})`);
+    }
+    expect(missing).toEqual([]);
     // Keys are unique within a section (they key the dialog's rows).
     for (const section of MINDMAP_SHORTCUT_SECTIONS) {
       const own = section.items.map(([k]) => k);

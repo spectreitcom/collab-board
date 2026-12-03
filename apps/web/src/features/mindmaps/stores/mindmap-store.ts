@@ -191,6 +191,11 @@ interface MindMapState extends MindMapStructure {
       settings?: MindMapSettings;
       selection?: MindMapSelection;
       structure?: StructureStates;
+      /**
+       * Undo / redo (Ruling P8): when nothing restored is inside the focus, the focus ends so the change is seen.
+       * Settings count as inside (they show in any focus).
+       */
+      leaveFocusOutside?: boolean;
     },
   ) => void;
   reset: () => void;
@@ -343,6 +348,35 @@ function repairSelection(state: Draft): void {
   }
   if (state.editing && !(state.topics[state.editing.id] && inFocus(state, state.editing.id)))
     state.editing = null;
+}
+
+/**
+ * Whether restoring `states` and `structure` touches the focus (without one: true): a topic inside it before or after,
+ * a relationship with an end inside it, a boundary or summary of a parent inside it.
+ */
+function restoresInsideFocus(
+  focusId: string | null,
+  previous: Readonly<Record<string, MindMapTopic>>,
+  structurePrevious: MindMapStructure,
+  states: ReadonlyMap<string, MindMapTopic | null>,
+  structure: StructureStates | undefined,
+): boolean {
+  if (focusId === null) return true;
+  const after: Record<string, MindMapTopic> = { ...previous };
+  for (const [id, topic] of states) if (topic) after[id] = topic;
+  const inside = (id: string) =>
+    inFocus({ focusId, topics: after }, id) || inFocus({ focusId, topics: previous }, id);
+  for (const [id, topic] of states) if ((topic ?? previous[id]) && inside(id)) return true;
+  for (const kind of STRUCTURE_KINDS) {
+    for (const [id, object] of statesOf(structure, kind)) {
+      const current = object ?? recordsOf(structurePrevious, kind)[id];
+      if (!current) continue;
+      if ('fromTopicId' in current && (inside(current.fromTopicId) || inside(current.toTopicId)))
+        return true;
+      if ('parentTopicId' in current && inside(current.parentTopicId)) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -832,7 +866,18 @@ export const useMindMapStore = create<MindMapState>()(
         const selectionPrevious = selectionOf();
         const ids = new Set(states.keys());
         const touchedStructure = idSets();
+        const leaveFocus =
+          options.leaveFocusOutside === true &&
+          !options.settings &&
+          !restoresInsideFocus(
+            get().focusId,
+            previous,
+            structurePrevious,
+            states,
+            options.structure,
+          );
         set((state) => {
+          if (leaveFocus) state.focusId = null;
           const absent: string[] = [];
           for (const [id, topic] of states) {
             if (topic) state.topics[id] = topic;
@@ -862,6 +907,8 @@ export const useMindMapStore = create<MindMapState>()(
             state.structureSelection = null;
           }
           state.editing = null;
+          // A focus topic drawn unfolded: the restored selection may be folded away now.
+          if (leaveFocus) selectFoldedInstead(state, (id) => isFolded(state, id));
           repairSelection(state);
         });
         changed({

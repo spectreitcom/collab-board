@@ -116,9 +116,10 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   if (!input.shiftKey && isLetter(input, 'k')) return { type: 'editHyperlink' };
   // The map is drawn on a canvas, so the browser's find cannot see its topics.
   if (!input.shiftKey && isLetter(input, 'f')) return { type: 'search' };
-  // Not F6 (the spec's key): every browser moves the focus to the address bar with it. Mod + Shift + F is free in
-  // Chrome, Firefox and Safari on Windows / Linux; on macOS Firefox (full screen) and Chrome (always show the toolbar
-  // in full screen) give it to a menu item, which `preventDefault` keeps from the browser (see PROGRESS.md).
+  // Not F6 (the spec's key): every browser moves the focus to the address bar with it. Mod + Shift + F has no default
+  // in Chrome, Firefox and Safari on Windows / Linux; on macOS Firefox (full screen) and Chrome (always show the
+  // toolbar in full screen) bind it to a menu item, which `preventDefault` is expected to keep from the browser — to
+  // be verified manually in those browsers.
   if (input.shiftKey && isLetter(input, 'f')) return { type: 'toggleFocus' };
   // Mod + Shift + . : the period key (`>` with Shift on US layouts), or a `.` typed with Shift (AZERTY).
   if (input.shiftKey && (input.code === 'Period' || input.key === '.'))
@@ -233,7 +234,7 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
     title: 'Move',
     items: [
       ['Arrow keys', 'Select the topic in that direction'],
-      ['Home', 'Select the central topic'],
+      ['Home', 'Select the central (or focused) topic'],
       ['Alt + ↑ / ↓', 'Move the topic up / down among its siblings'],
       ['Alt + →', 'Indent: make it a child of the previous sibling'],
       ['Alt + ←', 'Outdent: make it a sibling of its parent'],
@@ -275,6 +276,7 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Mod + F', 'Search titles, notes and labels (Enter / Shift + Enter: next / previous)'],
       ['Mod + Z', 'Undo'],
       ['Mod + Shift + Z', 'Redo'],
+      ['Mod + Y', 'Redo'],
       ['?', 'Show shortcuts (when nothing is selected)'],
     ],
   },

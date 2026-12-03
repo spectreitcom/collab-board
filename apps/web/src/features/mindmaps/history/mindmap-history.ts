@@ -122,7 +122,8 @@ export function storeHistoryTarget(): MindMapHistoryTarget {
     structure: () => store(),
     settings: () => store().settings,
     selection: () => ({ selection: store().selection, primary: store().primary }),
-    restore: (states, options) => store().restoreStates(states, options),
+    restore: (states, options) =>
+      store().restoreStates(states, { ...options, leaveFocusOutside: true }),
   };
 }
 

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { useSyncStore } from '~/lib/sync/sync-store';
 
+import { computeMapLayout, DEFAULT_APPEARANCE } from '../model/use-layout';
 import { useMapViewportStore } from '../stores/map-viewport-store';
 import { useMindMapStore } from '../stores/mindmap-store';
 import { useStructureToolStore } from '../stores/structure-tool-store';
@@ -846,6 +847,27 @@ describe('MindMapEditor', () => {
       expect(state().primary).toBe('a1x');
     });
 
+    it('leaving the focus centres the former focus topic at the current zoom', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().enterFocus('a1'));
+      act(() => useMapViewportStore.setState((s) => ({ viewport: { ...s.viewport, zoom: 1.7 } })));
+      act(() => state().exitFocus());
+      const box = computeMapLayout(
+        state().topics,
+        BOARD,
+        new Set(),
+        DEFAULT_APPEARANCE,
+        () => undefined,
+        {
+          relationships: state().relationships,
+        },
+      )!.layout.boxes.get('a1')!;
+      const { viewport } = useMapViewportStore.getState();
+      expect(viewport.zoom).toBe(1.7);
+      expect(viewport.x).toBeCloseTo(500 - (box.x + box.width / 2) * 1.7);
+      expect(viewport.y).toBeCloseTo(350 - (box.y + box.height / 2) * 1.7);
+    });
+
     it('the outline shows the focus topic as its root', () => {
       renderEditor({ snapshot: focusMap() });
       fireEvent.click(screen.getByRole('button', { name: 'Outline' }));
@@ -869,14 +891,18 @@ describe('MindMapEditor', () => {
       expect(crumbs()).toBeNull();
       const exit = screen.getByRole('button', { name: 'Exit zen' });
       expect(exit.getAttribute('data-visible')).toBe('false');
+      // Pointer events: a pen or a touch drag to the top edge brings it up as well as a mouse.
       act(() => {
-        fireEvent.mouseMove(window, { clientX: 300, clientY: 4 });
+        fireEvent.pointerMove(window, { clientX: 300, clientY: 4 });
       });
       expect(exit.getAttribute('data-visible')).toBe('true');
       act(() => {
-        fireEvent.mouseMove(window, { clientX: 300, clientY: 400 });
+        fireEvent.pointerMove(window, { clientX: 300, clientY: 400 });
       });
       expect(exit.getAttribute('data-visible')).toBe('false');
+      // On touch screens (coarse pointer) it stays on screen, dimmed, so zen can always be left.
+      expect(exit.className).toContain('pointer-coarse:opacity-60');
+      expect(exit.className).toContain('pointer-coarse:pointer-events-auto');
 
       fireEvent.click(exit);
       expect(state().zen).toBe(false);

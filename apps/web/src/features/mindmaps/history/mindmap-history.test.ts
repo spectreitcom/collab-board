@@ -32,6 +32,61 @@ beforeEach(() => {
 afterEach(() => unsubscribe());
 
 describe('MindMapHistory', () => {
+  describe('focus (Ruling P8: a step entirely outside the focus leaves it, so the change is seen)', () => {
+    it('leaves the focus when an undone or redone topic change is outside it', () => {
+      store().rename('b', 'Renamed');
+      store().enterFocus('a');
+      expect(history.undo()).toBe('applied');
+      expect(store().topics.b?.title).not.toBe('Renamed');
+      expect(store().focusId).toBeNull();
+
+      store().enterFocus('a');
+      expect(history.redo()).toBe('applied');
+      expect(store().topics.b?.title).toBe('Renamed');
+      expect(store().focusId).toBeNull();
+    });
+
+    it('keeps the focus when the step is partly inside it', () => {
+      store().updateTopics(['a1', 'b'], { note: 'n' });
+      store().enterFocus('a');
+      history.undo();
+      expect(store().focusId).toBe('a');
+      history.redo();
+      expect(store().focusId).toBe('a');
+    });
+
+    it('keeps the focus when an undone topic deletion inside it comes back', () => {
+      store().applyEdit(removeTopics(treeOf(store().topics), ['a1']));
+      store().enterFocus('a');
+      history.undo();
+      expect(store().topics.a1).toBeDefined();
+      expect(store().focusId).toBe('a');
+    });
+
+    it('leaves the focus for a boundary outside it, keeps it for a relationship touching it', () => {
+      store().applyEdit({
+        ranges: { add: [{ id: 'g', kind: 'BOUNDARY', parentTopicId: BOARD, memberIds: ['b'] }] },
+        select: 'b',
+        edit: false,
+      });
+      store().enterFocus('a');
+      history.undo();
+      expect(store().boundaries.g).toBeUndefined();
+      expect(store().focusId).toBeNull();
+      store().enterFocus('a');
+      history.redo();
+      expect(store().boundaries.g).toBeDefined();
+      expect(store().focusId).toBeNull();
+
+      // The relationship a1 → b is drawn (dashed) inside a focus on a.
+      store().updateRelationship('r', { label: 'x' });
+      store().enterFocus('a');
+      history.undo();
+      expect(store().relationships.r?.label).not.toBe('x');
+      expect(store().focusId).toBe('a');
+    });
+  });
+
   it('does not record entering or leaving focus and zen', () => {
     store().enterFocus('a');
     store().setZen(true);

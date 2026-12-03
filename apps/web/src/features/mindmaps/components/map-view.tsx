@@ -76,8 +76,8 @@ export function BranchLine({ map, connector }: { map: MapLayout; connector: Bran
 /**
  * The map on a Konva stage (spec "Editor (web)"): boundaries, branches, summary brackets, relationships and topic boxes
  * of the visible tree and the floating topics (everything outside the viewport is culled), the drag and selection previews and the title editor. Wheel pans, Mod + wheel zooms around
- * the pointer; the map is fitted and centred on load and when the focus changes, and the selected topic is kept on
- * screen.
+ * the pointer; the map is fitted and centred on load and when a focus starts (leaving one centres its topic), and
+ * the selected topic is kept on screen.
  */
 export function MapView({ map }: { map: MapLayout }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -115,13 +115,19 @@ export function MapView({ map }: { map: MapLayout }) {
     useMapViewportStore.getState().fit(map.layout.bounds);
   }, [ready, map.layout.bounds]);
 
-  // Entering, changing or leaving the focus lays out another tree: it is fitted and centred like a new map.
+  // Entering or changing the focus lays out another tree: it is fitted and centred like a new map. Leaving it centres
+  // the former focus topic at the current zoom (fitting a large map would zoom far out).
   const focusId = useMindMapStore((s) => s.focusId);
   const shownFocus = useRef(focusId);
   useEffect(() => {
     if (shownFocus.current === focusId || !ready) return;
+    const former = shownFocus.current;
     shownFocus.current = focusId;
-    useMapViewportStore.getState().fit(mapRef.current.layout.bounds);
+    const viewport = useMapViewportStore.getState();
+    const box =
+      focusId === null && former !== null ? mapRef.current.layout.boxes.get(former) : undefined;
+    if (box) viewport.centre(box);
+    else viewport.fit(mapRef.current.layout.bounds);
   }, [focusId, ready]);
 
   // The selected topic is brought on screen when the selection moves or a local edit changed the map (a new or
