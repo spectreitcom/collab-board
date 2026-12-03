@@ -100,3 +100,27 @@ export const USER_CHANNEL = Symbol('UserChannel');
 export interface UserChannel {
   emitToUser(userId: string, event: string, payload: unknown): void;
 }
+
+/** Board content copied by `POST /boards/:id/duplicate` (the board row itself is copied by the Boards module). */
+export interface BoardContentCopyInput {
+  sourceBoardId: string;
+  targetBoardId: string;
+  actorId: string;
+  now: Date;
+}
+
+/**
+ * Implemented by a content module (e.g. Mind maps) and registered in the Boards module's registry on module init.
+ * Runs inside the duplicate transaction, after the copy's board row is saved.
+ */
+export interface BoardContentCopier {
+  readonly kind: 'WHITEBOARD' | 'MIND_MAP';
+  copy(input: BoardContentCopyInput): Promise<void>;
+}
+
+/** Provided and exported by the Boards module. At most one copier per board kind. */
+export const BOARD_CONTENT_COPIERS = Symbol('BoardContentCopiers');
+export interface BoardContentCopierRegistry {
+  register(copier: BoardContentCopier): void;
+  copierFor(kind: 'WHITEBOARD' | 'MIND_MAP'): BoardContentCopier | null;
+}

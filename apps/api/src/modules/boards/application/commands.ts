@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CommandHandler, type ICommandHandler } from '@nestjs/cqrs';
 
 import {
+  BOARD_CONTENT_COPIERS,
+  type BoardContentCopierRegistry,
   CLOCK,
   type Clock,
   OUTBOX,
@@ -204,7 +206,10 @@ export class DuplicateBoardCommand {
   ) {}
 }
 
-/** Anyone who can view the board and create boards in its workspace may duplicate it; they own the copy. */
+/**
+ * Anyone who can view the board and create boards in its workspace may duplicate it; they own the copy. The content
+ * copier of the board kind (if any) copies the content in the same transaction, so the copy is a consistent snapshot.
+ */
 @CommandHandler(DuplicateBoardCommand)
 export class DuplicateBoardHandler implements ICommandHandler<DuplicateBoardCommand, BoardView> {
   constructor(
@@ -213,6 +218,8 @@ export class DuplicateBoardHandler implements ICommandHandler<DuplicateBoardComm
     private readonly uow: BoardUnitOfWork,
     private readonly views: BoardViews,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(TRANSACTION_MANAGER) private readonly tx: TransactionManager,
+    @Inject(BOARD_CONTENT_COPIERS) private readonly copiers: BoardContentCopierRegistry,
   ) {}
 
   async execute(command: DuplicateBoardCommand): Promise<BoardView> {
@@ -222,13 +229,22 @@ export class DuplicateBoardHandler implements ICommandHandler<DuplicateBoardComm
       throw new BoardPermissionDeniedException('create boards in this workspace');
     }
     const name = command.name ?? `${board.name.value} (copy)`.slice(0, 120);
+    const now = this.clock.now();
     const copy = board.duplicate({
       newId: BoardId.generate(),
       ownerId: asUserId(command.actorId),
       name: BoardName.create(name),
-      now: this.clock.now(),
+      now,
     });
-    await this.uow.commit(copy);
+    await this.tx.run(async () => {
+      await this.uow.commit(copy);
+      await this.copiers.copierFor(board.kind)?.copy({
+        sourceBoardId: board.id,
+        targetBoardId: copy.id,
+        actorId: command.actorId,
+        now,
+      });
+    });
     return this.views.byId(copy.id, command.actorId);
   }
 }

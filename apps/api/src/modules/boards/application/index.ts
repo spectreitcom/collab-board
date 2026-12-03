@@ -7,3 +7,4 @@ export { DeleteBoardsOfDeletedWorkspace } from './workspace-deleted.handler';
 export * from './board-directory';
 export * from './permissions';
 export * from './sharing';
+export { InMemoryBoardContentCopierRegistry } from './content-copiers';

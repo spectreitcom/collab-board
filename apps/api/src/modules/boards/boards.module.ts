@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 
-import { BOARD_DIRECTORY } from '../../shared/application';
+import { BOARD_CONTENT_COPIERS, BOARD_DIRECTORY } from '../../shared/application';
 import { IdentityModule } from '../identity/identity.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
 import {
@@ -12,6 +12,7 @@ import {
   GetBoardInvitationsHandler,
   GetBoardShareLinksHandler,
   GetShareLinkPreviewHandler,
+  InMemoryBoardContentCopierRegistry,
   JoinBoardViaShareLinkHandler,
   RevokeBoardInvitationHandler,
   RevokeShareLinkHandler,
@@ -90,7 +91,8 @@ import { BoardSharingController } from './presentation/sharing.controller';
     JoinBoardViaShareLinkHandler,
     DeleteBoardsOfDeletedWorkspace,
     { provide: BOARD_DIRECTORY, useClass: BoardAccessDirectory },
+    { provide: BOARD_CONTENT_COPIERS, useClass: InMemoryBoardContentCopierRegistry },
   ],
-  exports: [BOARD_DIRECTORY],
+  exports: [BOARD_DIRECTORY, BOARD_CONTENT_COPIERS],
 })
 export class BoardsModule {}

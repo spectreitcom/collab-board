@@ -16,6 +16,20 @@ export interface MindMapRepository {
    */
   lock(boardId: string, now: Date): Promise<MindMap>;
   save(map: MindMap): Promise<void>;
+  /** Every live topic, relationship, boundary and summary of the map (soft-deleted rows excluded). */
+  liveContent(boardId: string): Promise<MindMapContent>;
+  /**
+   * Creates a new map (its row, topics, relationships and ranges, all on `map.boardId`) in bulk. The map must not
+   * exist yet. Must run inside a transaction.
+   */
+  copyMap(map: MindMap, content: MindMapContent): Promise<void>;
+}
+
+/** The objects that define a map besides its settings. */
+export interface MindMapContent {
+  topics: Topic[];
+  relationships: Relationship[];
+  ranges: TopicRange[];
 }
 
 export const TOPIC_REPOSITORY = Symbol('TopicRepository');

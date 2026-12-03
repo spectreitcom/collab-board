@@ -120,7 +120,8 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
               revision: row.revision.toString(),
               actorId: row.actorId,
               clientId: row.clientId,
-              operations: row.payload as MindMapOperation[],
+              // A COPY entry (start of a duplicated map) has an object payload and no client operations.
+              operations: Array.isArray(row.payload) ? (row.payload as MindMapOperation[]) : [],
               topics: journalTopicsToViews(result.topics),
               ...journalStructureToViews(result),
               settings: journalSettingsToView(result.settings),

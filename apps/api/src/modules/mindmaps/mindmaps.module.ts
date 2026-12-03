@@ -4,6 +4,7 @@ import { AssetsModule } from '../assets/assets.module';
 import { BoardsModule } from '../boards/boards.module';
 import {
   ApplyMindMapOperationsHandler,
+  CopyMindMapContent,
   GetMindMapChangesHandler,
   GetMindMapSnapshotHandler,
   GetMindMapViewStateHandler,
@@ -32,7 +33,7 @@ import { MindMapsController } from './presentation/mindmaps.controller';
 
 /**
  * Mind maps bounded context: topics, relationships, boundaries and summaries, per-map revision, operation journal and
- * per-user view state.
+ * per-user view state. Registers the mind map content copier for board duplication (Boards module registry).
  */
 @Module({
   imports: [BoardsModule, AssetsModule],
@@ -51,6 +52,7 @@ import { MindMapsController } from './presentation/mindmaps.controller';
     GetMindMapChangesHandler,
     GetMindMapViewStateHandler,
     SaveMindMapViewStateHandler,
+    CopyMindMapContent,
   ],
 })
 export class MindMapsModule {}

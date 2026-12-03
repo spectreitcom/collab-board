@@ -21,6 +21,7 @@ import type { MindMapViewStateStore } from '../application/ports';
 import {
   type AncestorChain,
   MindMap,
+  type MindMapContent,
   type MindMapJournal,
   type MindMapJournalEntry,
   type MindMapJournalResult,
@@ -153,6 +154,52 @@ export class PrismaMindMapRepository implements MindMapRepository {
     const { boardId, ...data } = map.toSnapshot();
     await this.tx.executor.mindMap.update({ where: { boardId }, data });
   }
+
+  async liveContent(boardId: string): Promise<MindMapContent> {
+    const db = this.tx.executor;
+    const live = { boardId, deletedAt: null };
+    const [topics, relationships, ranges] = [
+      await db.mindMapTopic.findMany({ where: live }),
+      await db.mindMapRelationship.findMany({ where: live, orderBy: { createdAt: 'asc' } }),
+      await db.mindMapRange.findMany({ where: live, orderBy: { createdAt: 'asc' } }),
+    ];
+    return {
+      topics: topics.map(topicFromRow),
+      relationships: relationships.map(relationshipFromRow),
+      ranges: ranges.map(rangeFromRow),
+    };
+  }
+
+  async copyMap(map: MindMap, content: MindMapContent): Promise<void> {
+    if (!this.tx.inTransaction) throw new Error('MindMapRepository.copyMap requires a transaction');
+    const db = this.tx.executor;
+    await db.mindMap.create({ data: map.toSnapshot() });
+    for (const rows of chunks(content.topics.map(topicToRow)))
+      await db.mindMapTopic.createMany({ data: rows });
+    for (const rows of chunks(content.relationships.map((r) => r.toSnapshot())))
+      await db.mindMapRelationship.createMany({ data: rows });
+    for (const rows of chunks(content.ranges.map((r) => r.toSnapshot())))
+      await db.mindMapRange.createMany({ data: rows });
+  }
+}
+
+/** Rows per bulk insert: well below PostgreSQL's 65 535 bind parameters (a topic row has about 25 columns). */
+const INSERT_CHUNK = 1_000;
+
+function chunks<T>(rows: readonly T[]): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += INSERT_CHUNK) out.push(rows.slice(i, i + INSERT_CHUNK));
+  return out;
+}
+
+function topicToRow(topic: Topic) {
+  const { floatingPosition, ...row } = topic.toSnapshot();
+  return {
+    ...row,
+    image: toJson(row.image),
+    floatingX: floatingPosition?.x ?? null,
+    floatingY: floatingPosition?.y ?? null,
+  };
 }
 
 @Injectable()
@@ -217,18 +264,12 @@ export class PrismaTopicRepository implements TopicRepository {
 
   async saveAll(topics: readonly Topic[]): Promise<void> {
     for (const topic of topics) {
-      const { floatingPosition, ...row } = topic.toSnapshot();
+      const row = topicToRow(topic);
       const { id: _id, boardId: _boardId, ...changeable } = row;
-      const columns = {
-        image: toJson(row.image),
-        style: row.style,
-        floatingX: floatingPosition?.x ?? null,
-        floatingY: floatingPosition?.y ?? null,
-      };
       await this.tx.executor.mindMapTopic.upsert({
         where: { boardId_id: { boardId: row.boardId, id: row.id } },
-        create: { ...row, ...columns },
-        update: { ...changeable, ...columns },
+        create: row,
+        update: changeable,
       });
     }
   }

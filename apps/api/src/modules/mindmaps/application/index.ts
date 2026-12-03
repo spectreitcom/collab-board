@@ -30,3 +30,4 @@ export {
   toTopicView,
 } from './views';
 export { MindMapOperationsAppliedEvent } from './events';
+export { COPY_CLIENT_ID, CopyMindMapContent } from './copy-mindmap-content';

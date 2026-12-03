@@ -11,6 +11,7 @@ import type {
   MindMapViewState,
   Workspace,
 } from '@board/contracts';
+import { MindMapChangesResponseSchema } from '@board/contracts';
 
 import { bodyOf, errorOf, signUp, type TestUser } from './support/http';
 import { startTestApp, type TestApp } from './support/test-app';
@@ -716,6 +717,232 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
         fontFamily: 'SANS',
         backgroundPattern: 'NONE',
       });
+    });
+  });
+
+  describe('duplicate (POST /boards/:id/duplicate)', () => {
+    const snapshotOf = async (user: TestUser, boardId: string) =>
+      bodyOf<MindMapSnapshot>(await user.get(`/boards/${boardId}/mindmap`).expect(200));
+
+    /** Ids replaced by titles: equal for a map and its copy when the content is the same. */
+    function shape(snapshot: MindMapSnapshot) {
+      const title = new Map(snapshot.topics.map((topic) => [topic.id, topic.title]));
+      const name = (topicId: string | null) => (topicId === null ? null : title.get(topicId));
+      return {
+        topics: snapshot.topics
+          .map((topic) => ({
+            title: topic.title,
+            parent: name(topic.parentId),
+            orderKey: topic.orderKey,
+            side: topic.side,
+            note: topic.note,
+            style: topic.style,
+            floatingPosition: topic.floatingPosition,
+            summary: topic.summaryId === null ? null : 'summary',
+          }))
+          .sort((x, y) => x.title.localeCompare(y.title)),
+        relationships: snapshot.relationships.map((r) => [name(r.fromTopicId), name(r.toTopicId)]),
+        boundaries: snapshot.boundaries.map((r) => [name(r.parentTopicId), r.memberIds.map(name)]),
+        summaries: snapshot.summaries.map((r) => [
+          name(r.parentTopicId),
+          r.memberIds.map(name),
+          name(r.topicId),
+        ]),
+        settings: { ...snapshot.settings, version: undefined },
+      };
+    }
+
+    async function populated() {
+      const ctx = await setup();
+      const { owner, map } = ctx;
+      const [a, b, c] = ['a0', 'a1', 'a2'].map((key, i) => addTopic(map.id, key, `T${i}`)) as [
+        ReturnType<typeof addTopic>,
+        ReturnType<typeof addTopic>,
+        ReturnType<typeof addTopic>,
+      ];
+      const floating = addTopic(map.id, 'a3', 'Floating');
+      const child = { ...addTopic(a.topicId, 'a0', 'Child') };
+      const summaryTopicId = randomUUID();
+      await submit(owner, {
+        ...batch(map.id, [
+          a,
+          b,
+          c,
+          floating,
+          child,
+          {
+            type: 'UPDATE_TOPIC',
+            topicId: map.id,
+            expectedVersion: 1,
+            payload: { changes: { title: 'Plan', note: 'Root note', style: { bold: true } } },
+          },
+          addRelationship(randomUUID(), a.topicId, c.topicId),
+          addBoundary(randomUUID(), map.id, [a.topicId, b.topicId]),
+          {
+            type: 'ADD_SUMMARY',
+            summaryId: randomUUID(),
+            payload: {
+              parentTopicId: map.id,
+              memberIds: [b.topicId, c.topicId],
+              topicId: summaryTopicId,
+              title: 'Sum',
+            },
+          },
+          {
+            type: 'MOVE_TOPIC',
+            topicId: floating.topicId,
+            expectedVersion: 1,
+            payload: {
+              parentId: null,
+              orderKey: 'a0',
+              side: null,
+              floatingPosition: { x: 10, y: 20 },
+            },
+          },
+          {
+            type: 'UPDATE_MAP',
+            expectedVersion: 1,
+            payload: { changes: { theme: 'ocean', taperedBranches: true } },
+          },
+        ]),
+      }).expect(200);
+      // A deleted topic is not copied.
+      const gone = addTopic(map.id, 'a9', 'Gone');
+      await submit(owner, { ...batch(map.id, [gone]), baseRevision: '1' }).expect(200);
+      await submit(owner, {
+        ...batch(map.id, [
+          { type: 'DELETE_TOPIC', topicId: gone.topicId, expectedVersion: 1, payload: {} },
+        ]),
+        baseRevision: '2',
+      }).expect(200);
+      return { ...ctx, a, b, c };
+    }
+
+    it('gives a copy with the same titles and structure, revision 1 and new ids except root id = copy id', async () => {
+      const { owner, map, a } = await populated();
+      await owner.put(`/boards/${map.id}/mindmap/view`, { collapsed: [a.topicId] }).expect(204);
+      const source = await snapshotOf(owner, map.id);
+      const copy = bodyOf<Board>(await owner.post(`/boards/${map.id}/duplicate`).expect(201));
+      expect(copy.kind).toBe('MIND_MAP');
+      const copied = await snapshotOf(owner, copy.id);
+
+      expect(copied.revision).toBe('1');
+      expect(shape(copied)).toEqual(shape(source));
+      expect(copied.topics.map((t) => t.title)).not.toContain('Gone');
+      expect(copied.settings).toMatchObject({ theme: 'ocean', taperedBranches: true, version: 1 });
+      const root = copied.topics.find((t) => t.parentId === null && t.floatingPosition === null)!;
+      expect(root).toMatchObject({ id: copy.id, title: 'Plan', note: 'Root note' });
+      const sourceIds = new Set([
+        ...source.topics.map((t) => t.id),
+        ...source.relationships.map((r) => r.id),
+        ...source.boundaries.map((r) => r.id),
+        ...source.summaries.map((r) => r.id),
+      ]);
+      for (const object of [
+        ...copied.topics,
+        ...copied.relationships,
+        ...copied.boundaries,
+        ...copied.summaries,
+      ]) {
+        expect(object.boardId).toBe(copy.id);
+        expect(sourceIds.has(object.id)).toBe(false);
+        expect(object.version).toBe(1);
+      }
+      expect(copied.topics.every((t) => t.createdBy === owner.id)).toBe(true);
+
+      // The copy is a normal map: it accepts a batch at revision 2, and the source is untouched.
+      await submit(owner, {
+        ...batch(copy.id, [addTopic(copy.id, 'b0', 'New')]),
+        baseRevision: '1',
+      }).expect(200);
+      expect((await snapshotOf(owner, copy.id)).revision).toBe('2');
+      expect(await snapshotOf(owner, map.id)).toEqual(source);
+      // Personal view states (folding) are not copied.
+      expect(await count('mind_map_view_states', copy.id)).toBe('0');
+    });
+
+    it('journals one COPY entry that the changes endpoint returns as a committed operation without operations', async () => {
+      const { owner, map } = await populated();
+      const source = await snapshotOf(owner, map.id);
+      const copy = bodyOf<Board>(await owner.post(`/boards/${map.id}/duplicate`).expect(201));
+      const changes = MindMapChangesResponseSchema.parse(
+        bodyOf<MindMapChangesResponse>(
+          await owner.get(`/boards/${copy.id}/mindmap/changes?afterRevision=0`).expect(200),
+        ),
+      );
+      expect(changes).toMatchObject({ boardId: copy.id, revision: '1', hasMore: false });
+      expect(changes.operations).toEqual([
+        expect.objectContaining({
+          revision: '1',
+          actorId: owner.id,
+          clientId: 'server-copy',
+          operations: [],
+          topics: [],
+          relationships: [],
+          boundaries: [],
+          summaries: [],
+          settings: null,
+        }),
+      ]);
+      const [type, payload] = (
+        await t.sql(`select type, payload from mind_map_operations where board_id = '${copy.id}'`)
+      )[0]!.split('\t') as [string, string];
+      expect(type).toBe('COPY');
+      expect(JSON.parse(payload)).toEqual({
+        sourceBoardId: map.id,
+        sourceRevision: source.revision,
+      });
+    });
+
+    it('duplicating a whiteboard behaves as before (no mind map rows)', async () => {
+      const { owner, whiteboard } = await setup();
+      const copy = bodyOf<Board>(
+        await owner.post(`/boards/${whiteboard.id}/duplicate`).expect(201),
+      );
+      expect(copy.kind).toBe('WHITEBOARD');
+      expect(await count('mind_maps', copy.id)).toBe('0');
+      expect(await count('mind_map_topics', copy.id)).toBe('0');
+      expect(await count('mind_map_operations', copy.id)).toBe('0');
+    });
+
+    it('a copy made while the source is edited equals the pre-batch or the post-batch state, never a mix', async () => {
+      const { owner, map, a, b } = await populated();
+      for (let round = 0; round < 3; round++) {
+        const before = await snapshotOf(owner, map.id);
+        const version = (topicId: string) => before.topics.find((x) => x.id === topicId)!.version;
+        const edit = {
+          ...batch(map.id, [
+            addTopic(map.id, `c${round}`, `Added ${round}`),
+            {
+              type: 'UPDATE_TOPIC' as const,
+              topicId: a.topicId,
+              expectedVersion: version(a.topicId),
+              payload: { changes: { title: `A ${round}` } },
+            },
+            {
+              type: 'DELETE_TOPIC' as const,
+              topicId: b.topicId,
+              expectedVersion: version(b.topicId),
+              payload: {},
+            },
+            {
+              type: 'RESTORE_TOPIC' as const,
+              topicId: b.topicId,
+              expectedVersion: version(b.topicId) + 1,
+              payload: {},
+            },
+          ]),
+          baseRevision: before.revision,
+        };
+        const [duplicated] = await Promise.all([
+          owner.post(`/boards/${map.id}/duplicate`).expect(201),
+          submit(owner, edit).expect(200),
+        ]);
+        const after = await snapshotOf(owner, map.id);
+        expect(after.revision).not.toBe(before.revision);
+        const copied = shape(await snapshotOf(owner, bodyOf<Board>(duplicated).id));
+        expect([shape(before), shape(after)]).toContainEqual(copied);
+      }
     });
   });
 });

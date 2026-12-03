@@ -16,6 +16,7 @@ import { UserId } from '../../../shared/domain';
 import {
   type AncestorChain,
   MindMap,
+  type MindMapContent,
   type MindMapJournal,
   type MindMapJournalEntry,
   type MindMapProps,
@@ -223,6 +224,12 @@ class InMemoryMaps implements MindMapRepository {
   save(map: MindMap): Promise<void> {
     this.props = map.toSnapshot();
     return Promise.resolve();
+  }
+  liveContent(): Promise<MindMapContent> {
+    throw new Error('not used by batches');
+  }
+  copyMap(): Promise<void> {
+    throw new Error('not used by batches');
   }
 }
 
