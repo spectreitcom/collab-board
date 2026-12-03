@@ -61,6 +61,19 @@ describe('THEMES', () => {
       expect(contrastRatio(colour, theme.background)).toBeGreaterThanOrEqual(7);
   });
 
+  it.each(['pastel', 'midnight', 'graphite', 'forest', 'ocean', 'sunset', 'contrast'] as const)(
+    '%s: accent, rainbow and branch line colours are at least 3:1 against the background (WCAG 1.4.11)',
+    (id) => {
+      const theme = THEMES[id];
+      const lineColours = THEME_LEVELS.map((level) => theme.levels[level].lineColor);
+      for (const colour of [theme.accent, ...theme.rainbow, ...lineColours])
+        expect(
+          contrastRatio(colour, theme.background),
+          `${colour} on ${theme.background}`,
+        ).toBeGreaterThanOrEqual(3);
+    },
+  );
+
   for (const id of THEME_IDS) {
     describe(id, () => {
       const theme = THEMES[id];
