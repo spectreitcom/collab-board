@@ -6,6 +6,7 @@ import {
   childrenOf,
   componentRootOf,
   depthOf,
+  focusedTree,
   isAncestor,
   isFloatingRoot,
   isSummaryTopic,
@@ -83,6 +84,77 @@ describe('visibleTree', () => {
 
   it('ignores collapsed ids that are not in the tree', () => {
     expect(visibleTree(tree, new Set(['nope'])).nodes.size).toBe(tree.nodes.size);
+  });
+});
+
+describe('focusedTree', () => {
+  const focusNodes: TopicNode[] = [
+    node('root', null, 'a0'),
+    node('a', 'root', 'a0'),
+    node('a1', 'a', 'a0'),
+    node('a2', 'a', 'a1'),
+    node('a1x', 'a1', 'a0'),
+    { ...node('sum', 'a', 'a0'), summaryId: 's1' },
+    node('b', 'root', 'a1'),
+    { ...node('f', null, 'a0'), floatingPosition: { x: 500, y: 0 } },
+    node('f1', 'f', 'a0'),
+  ];
+  const tree = buildTree(focusNodes, 'root', {
+    ranges: [
+      { id: 's1', kind: 'SUMMARY', parentTopicId: 'a', memberIds: ['a1', 'a2'], topicId: 'sum' },
+      { id: 'bd', kind: 'BOUNDARY', parentTopicId: 'root', memberIds: ['a', 'b'] },
+    ],
+    relationships: [
+      { id: 'inside', fromTopicId: 'a1', toTopicId: 'a2', controls: [ZERO, ZERO] },
+      { id: 'out', fromTopicId: 'a1x', toTopicId: 'b', controls: [ZERO, ZERO] },
+      { id: 'floating', fromTopicId: 'f1', toTopicId: 'a2', controls: [ZERO, ZERO] },
+      { id: 'focusOut', fromTopicId: 'a', toTopicId: 'b', controls: [ZERO, ZERO] },
+      { id: 'allOut', fromTopicId: 'b', toTopicId: 'f1', controls: [ZERO, ZERO] },
+    ],
+  });
+
+  it('keeps only the focus topic and its subtree, with the focus topic as the root', () => {
+    const focused = focusedTree(tree, 'a');
+    expect(focused.rootId).toBe('a');
+    expect([...focused.nodes.keys()].sort()).toEqual(['a', 'a1', 'a1x', 'a2', 'sum']);
+    expect(childrenOf(focused, 'a')).toEqual(['a1', 'a2']);
+    expect(parentOf(focused, 'a')).toBeNull();
+    expect(focused.floating).toEqual([]);
+    expect([...focused.ranges.keys()]).toEqual(['s1']);
+    expect(rangesOf(focused, 'root')).toEqual([]);
+  });
+
+  it('draws relationships to topics outside the focus dashed to the focus topic', () => {
+    const focused = focusedTree(tree, 'a');
+    expect(focused.relationships).toEqual([
+      { id: 'inside', from: 'a1', to: 'a2', controls: [ZERO, ZERO], dashed: false },
+      { id: 'out', from: 'a1x', to: 'a', controls: [ZERO, ZERO], dashed: true },
+      { id: 'floating', from: 'a', to: 'a2', controls: [ZERO, ZERO], dashed: true },
+    ]);
+  });
+
+  it('focuses a floating subtree without the attached tree', () => {
+    const focused = focusedTree(tree, 'f');
+    expect([...focused.nodes.keys()].sort()).toEqual(['f', 'f1']);
+    expect(focused.relationships.map((r) => [r.id, r.from, r.to, r.dashed])).toEqual([
+      ['floating', 'f1', 'f', true],
+      ['allOut', 'f', 'f1', true],
+    ]);
+  });
+
+  it('returns the tree itself for the root or an id outside the tree', () => {
+    expect(focusedTree(tree, 'root')).toBe(tree);
+    expect(focusedTree(tree, 'nope')).toBe(tree);
+  });
+
+  it('applies folds after the focus (hidden ends move to the nearest visible topic)', () => {
+    const visible = visibleTree(focusedTree(tree, 'a'), new Set(['a1']));
+    expect([...visible.nodes.keys()].sort()).toEqual(['a', 'a1', 'a2', 'sum']);
+    expect(visible.relationships.find((r) => r.id === 'out')).toMatchObject({
+      from: 'a1',
+      to: 'a',
+      dashed: true,
+    });
   });
 });
 

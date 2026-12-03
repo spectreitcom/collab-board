@@ -225,6 +225,47 @@ export function visibleTree(tree: MindMapTree, collapsed: ReadonlySet<string>): 
 }
 
 /**
+ * The tree within a focus (drill down): `focusId` becomes the root, with only its subtree (summary topics and the
+ * ranges of its topics included); its ancestors, the other branches and the floating topics are left out. A
+ * relationship end outside the focus moves to the focus topic (`dashed`); a relationship with both ends there is
+ * dropped. The tree itself for the root and for ids outside the tree. Fold with `visibleTree` afterwards.
+ */
+export function focusedTree(tree: MindMapTree, focusId: string): MindMapTree {
+  if (focusId === tree.rootId || !tree.nodes.has(focusId)) return tree;
+  const nodes = new Map<string, TopicNode>();
+  const children = new Map<string, readonly string[]>();
+  const ranges = new Map<string, TreeRange>();
+  const rangesByParent = new Map<string, readonly string[]>();
+  const stack = [focusId];
+  while (stack.length > 0) {
+    const id = stack.pop()!;
+    nodes.set(id, tree.nodes.get(id)!);
+    const own = childrenOf(tree, id);
+    children.set(id, own);
+    stack.push(...own);
+    const owned = tree.rangesByParent.get(id);
+    if (!owned) continue;
+    rangesByParent.set(id, owned);
+    for (const rangeId of owned) {
+      const range = tree.ranges.get(rangeId)!;
+      ranges.set(rangeId, range);
+      if (range.topicId !== null) stack.push(range.topicId);
+    }
+  }
+
+  const inside = (id: string) => (nodes.has(id) ? id : focusId);
+  const relationships: TreeRelationship[] = [];
+  for (const relationship of tree.relationships) {
+    const from = inside(relationship.from);
+    const to = inside(relationship.to);
+    if (from === to) continue;
+    const dashed = relationship.dashed || from !== relationship.from || to !== relationship.to;
+    relationships.push({ ...relationship, from, to, dashed });
+  }
+  return { rootId: focusId, nodes, children, floating: [], ranges, rangesByParent, relationships };
+}
+
+/**
  * Index of the root child that `id` descends from (the root child itself included), among the root's children in
  * order — what branch colouring keys on, so a whole branch shares it. `null` for the root, the root's summary topics,
  * floating subtrees and ids outside the tree. Folding does not change the index; hidden topics are simply absent from a visible tree.

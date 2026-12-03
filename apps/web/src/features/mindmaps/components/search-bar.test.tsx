@@ -267,4 +267,14 @@ describe('SearchBar', () => {
     expect(document.activeElement).toBe(field());
     expect(field().value).toBe('zolw');
   });
+  it('searches only inside the focus', () => {
+    renderEditor({ outline: true });
+    act(() => store().enterFocus('a'));
+    openSearch();
+    type('zolw');
+    // Beta's note and Gamma's label match too, but they are outside the focus.
+    expect(screen.getByText('1 / 1')).toBeTruthy();
+    expect(store().primary).toBe('a1');
+    expect(store().focusId).toBe('a');
+  });
 });

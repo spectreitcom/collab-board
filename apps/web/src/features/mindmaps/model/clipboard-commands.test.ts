@@ -237,4 +237,22 @@ describe('clipboard commands', () => {
     expect(changes).toBe(0);
     expect(store().topics.a).toBeDefined();
   });
+  it('pastes under the focus topic when no topic is selected', () => {
+    startMapA();
+    store().enterFocus('a');
+    store().selectStructure({ kind: 'relationships', id: 'r' });
+    expect(store().selection).toEqual([]);
+    expect(pasteFrom(transfer({ 'text/plain': 'Pasted' }))).toBe(true);
+    const pasted = Object.values(store().topics).find((t) => t.title === 'Pasted');
+    expect(pasted?.parentId).toBe('a');
+  });
+
+  it('does not duplicate the focus topic (its copy would be outside the focus)', () => {
+    startMapA();
+    store().enterFocus('a');
+    store().select(['a'], 'a');
+    const before = Object.keys(store().topics).length;
+    expect(duplicateSelection()).toBe(false);
+    expect(Object.keys(store().topics)).toHaveLength(before);
+  });
 });

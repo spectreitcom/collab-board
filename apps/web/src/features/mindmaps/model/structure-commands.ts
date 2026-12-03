@@ -14,7 +14,7 @@ import {
 
 import { type StructureSelection, useMindMapStore } from '../stores/mindmap-store';
 import { useStructureToolStore } from '../stores/structure-tool-store';
-import { canEditMap, edit } from './mindmap-commands';
+import { canEditMap, edit, isFocusRoot } from './mindmap-commands';
 import type { Controls } from './relationship-controls';
 
 /*
@@ -98,11 +98,15 @@ export function deleteSelectedStructure(): boolean {
 
 /** A boundary around the selected siblings; false unless they are siblings of one parent (one side in `MAP`). */
 export const addBoundaryToSelection = (): boolean =>
-  edit((tree) => addBoundary(tree, store().selection, newId(), layoutKind()));
+  !focusSelected() && edit((tree) => addBoundary(tree, store().selection, newId(), layoutKind()));
 
 /** A summary of the selected siblings with its summary topic, which starts being edited. */
 export const addSummaryToSelection = (): boolean =>
+  !focusSelected() &&
   edit((tree) => addSummary(tree, store().selection, newId(), newId(), layoutKind()));
+
+/** The focus topic is selected: a range around it would belong to its parent, outside the focus. */
+const focusSelected = (): boolean => store().selection.some(isFocusRoot);
 
 /** A new floating topic centred at `position` (relative to the root's centre), which starts being edited. */
 export const addFloatingTopic = (position: MapPoint): boolean =>

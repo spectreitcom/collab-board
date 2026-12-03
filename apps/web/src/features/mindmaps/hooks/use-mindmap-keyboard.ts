@@ -45,6 +45,37 @@ export interface MindMapKeyboardOptions {
   onHelp: () => void;
   /** Mod + F: open or focus the search. */
   onSearch: () => void;
+  /** The search bar is open: Escape closes it first (the bar handles that key itself). */
+  searchOpen: boolean;
+}
+
+/**
+ * Escape outside fields, menus and dialogs (Ruling P3): one level per press — an open search (closed by the bar
+ * itself), then the relationship tool, then zen, then the focus. False when there is nothing to leave.
+ */
+function escapeOneLevel(options: MindMapKeyboardOptions): boolean {
+  if (options.searchOpen) return false;
+  if (useStructureToolStore.getState().relationshipFrom !== null) {
+    cancelRelationship();
+    return true;
+  }
+  const store = useMindMapStore.getState();
+  if (store.zen) {
+    store.setZen(false);
+    return true;
+  }
+  if (store.focusId !== null) {
+    store.exitFocus();
+    return true;
+  }
+  return false;
+}
+
+/** Mod + Shift + F: focus on the primary topic; on the focus topic, the root or without a selection the focus ends. */
+export function toggleFocus(): void {
+  const { primary, focusId, session, enterFocus, exitFocus } = useMindMapStore.getState();
+  if (primary === null || primary === focusId || primary === session?.boardId) exitFocus();
+  else enterFocus(primary);
 }
 
 /**
@@ -76,10 +107,20 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
     case 'toggleView':
       store.setView(store.view === 'map' ? 'outline' : 'map');
       return true;
-    case 'selectRoot':
-      if (!rootId) return false;
-      store.select([rootId], rootId);
-      options.onSelectRoot(rootId);
+    case 'selectRoot': {
+      // While focused, the focus topic is the root on screen.
+      const target = store.focusId ?? rootId;
+      if (!target) return false;
+      store.select([target], target);
+      options.onSelectRoot(target);
+      return true;
+    }
+    // View state: on read-only maps too.
+    case 'toggleFocus':
+      toggleFocus();
+      return true;
+    case 'toggleZen':
+      store.setZen(!store.zen);
       return true;
     case 'commitEdit':
     case 'cancelEdit':
@@ -154,18 +195,16 @@ function run(action: MindMapAction, options: MindMapKeyboardOptions, composing: 
       duplicateSelection();
       return true;
     case 'escape':
-      if (useStructureToolStore.getState().relationshipFrom === null) return false;
-      cancelRelationship();
-      return true;
+      return escapeOneLevel(options);
   }
 }
 
 /**
  * Window-level keyboard of the mind map editor while it is mounted (spec "Keyboard"). Keys typed into fields, menus
  * and dialogs, and keys on focused controls (buttons, links: Tab, Enter and Space keep their meaning — only Mod + F
- * opens the search from them, and Escape ends the relationship tool) are left alone; the title textarea handles its
- * own keys. Read-only maps ignore editing keys (the commands refuse them) but keep navigation and folding. Also
- * handles the clipboard (`useMindMapClipboard`).
+ * opens the search from them, Mod + Shift + F / . toggle focus and zen, and Escape leaves one level) are left alone;
+ * the title textarea handles its own keys. Read-only maps ignore editing keys (the commands refuse them) but keep
+ * navigation, folding, focus and zen. Also handles the clipboard (`useMindMapClipboard`).
  */
 export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
   const latest = useRef(options);
@@ -183,10 +222,14 @@ export function useMindMapKeyboard(options: MindMapKeyboardOptions): void {
         // Mod + F also works from a focused button (toolbar, panel tabs); text fields keep the browser's find.
         if (isTypingTarget(event.target)) return;
         const type = resolveMindMapShortcut(keyInputOf(event, false))?.type;
-        // Escape also ends the relationship tool from a focused control (its toolbar button keeps the focus).
-        if (type === 'escape' && useStructureToolStore.getState().relationshipFrom !== null) {
+        // Escape also works from a focused control (the relationship tool's button, `Exit zen`, a crumb keep the focus).
+        if (type === 'escape') {
+          if (escapeOneLevel(latest.current)) event.preventDefault();
+          return;
+        }
+        if (type === 'toggleFocus' || type === 'toggleZen') {
           event.preventDefault();
-          cancelRelationship();
+          run({ type }, latest.current, false);
           return;
         }
         if (type !== 'search') return;

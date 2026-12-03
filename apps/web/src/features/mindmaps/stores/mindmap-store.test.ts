@@ -576,3 +576,80 @@ describe('useMindMapStore structure', () => {
     expect(store().selection).toEqual([BOARD]);
   });
 });
+
+describe('focus and zen (per-tab view state, never reported as changes)', () => {
+  it('enters focus on a topic, keeping the selection inside it or selecting the focus topic', () => {
+    store().select(['a2'], 'a2');
+    store().enterFocus('a');
+    expect(store().focusId).toBe('a');
+    expect(store().selection).toEqual(['a2']);
+
+    store().select(['b'], 'b');
+    store().exitFocus();
+    store().enterFocus('a1');
+    expect(store().focusId).toBe('a1');
+    expect(store().selection).toEqual(['a1']);
+    expect(store().primary).toBe('a1');
+    expect(changes).toEqual([]);
+  });
+
+  it('does not focus the central topic or an unknown topic', () => {
+    store().enterFocus('a');
+    store().enterFocus(BOARD);
+    expect(store().focusId).toBeNull();
+    store().enterFocus('missing');
+    expect(store().focusId).toBeNull();
+  });
+
+  it('keeps the selection inside the focus', () => {
+    store().enterFocus('a');
+    store().select(['b', 'a1'], 'b');
+    expect(store().selection).toEqual(['a1']);
+    expect(store().primary).toBe('a1');
+    store().select(['b'], 'b');
+    expect(store().selection).toEqual(['a']);
+    expect(store().primary).toBe('a');
+  });
+
+  it('exits focus when the focus topic is deleted locally or by someone else', () => {
+    store().enterFocus('a1');
+    store().applyEdit(removeTopics(treeOf(store().topics), ['a1']));
+    expect(store().focusId).toBeNull();
+    expect(store().topics.a1).toBeUndefined();
+
+    store().enterFocus('a');
+    store().applyAuthoritative([{ ...store().topics.a!, deletedAt: '2026-12-03T12:00:00.000Z' }]);
+    expect(store().focusId).toBeNull();
+    expect(store().selection).toEqual([BOARD]);
+  });
+
+  it('falls back to the focus topic when the selection inside it is deleted by someone else', () => {
+    store().enterFocus('a');
+    store().select(['a2'], 'a2');
+    store().applyAuthoritative([{ ...store().topics.a2!, deletedAt: '2026-12-03T12:00:00.000Z' }]);
+    expect(store().focusId).toBe('a');
+    expect(store().selection).toEqual(['a']);
+  });
+
+  it('hands a selection inside a folded focus topic to it when focus ends', () => {
+    store().toggleCollapsed('a1');
+    store().enterFocus('a1');
+    store().select(['a2'], 'a2');
+    store().exitFocus();
+    expect(store().focusId).toBeNull();
+    expect(store().selection).toEqual(['a1']);
+  });
+
+  it('turns zen on and off; start and reset leave focus and zen', () => {
+    store().setZen(true);
+    store().enterFocus('a');
+    expect(store().zen).toBe(true);
+    store().setZen(false);
+    expect(store().zen).toBe(false);
+    store().setZen(true);
+    store().start(SESSION, snapshot([topic('a', BOARD, 'a0')]), []);
+    expect(store().zen).toBe(false);
+    expect(store().focusId).toBeNull();
+    expect(changes).toEqual([]);
+  });
+});

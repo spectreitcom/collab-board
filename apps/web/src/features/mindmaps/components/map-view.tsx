@@ -76,7 +76,8 @@ export function BranchLine({ map, connector }: { map: MapLayout; connector: Bran
 /**
  * The map on a Konva stage (spec "Editor (web)"): boundaries, branches, summary brackets, relationships and topic boxes
  * of the visible tree and the floating topics (everything outside the viewport is culled), the drag and selection previews and the title editor. Wheel pans, Mod + wheel zooms around
- * the pointer; the map is fitted and centred on load, and the selected topic is kept on screen.
+ * the pointer; the map is fitted and centred on load and when the focus changes, and the selected topic is kept on
+ * screen.
  */
 export function MapView({ map }: { map: MapLayout }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -113,6 +114,15 @@ export function MapView({ map }: { map: MapLayout }) {
     fitted.current = true;
     useMapViewportStore.getState().fit(map.layout.bounds);
   }, [ready, map.layout.bounds]);
+
+  // Entering, changing or leaving the focus lays out another tree: it is fitted and centred like a new map.
+  const focusId = useMindMapStore((s) => s.focusId);
+  const shownFocus = useRef(focusId);
+  useEffect(() => {
+    if (shownFocus.current === focusId || !ready) return;
+    shownFocus.current = focusId;
+    useMapViewportStore.getState().fit(mapRef.current.layout.bounds);
+  }, [focusId, ready]);
 
   // The selected topic is brought on screen when the selection moves or a local edit changed the map (a new or
   // moved topic) — not on every relayout, so remote changes and folding never pull the view away from the user.

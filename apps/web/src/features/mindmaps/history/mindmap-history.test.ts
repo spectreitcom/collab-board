@@ -32,6 +32,20 @@ beforeEach(() => {
 afterEach(() => unsubscribe());
 
 describe('MindMapHistory', () => {
+  it('does not record entering or leaving focus and zen', () => {
+    store().enterFocus('a');
+    store().setZen(true);
+    expect(history.canUndo).toBe(false);
+    store().select(['a1'], 'a1');
+    store().applyEdit(addChild(treeOf(store().topics), 'a1', ids('new')));
+    expect(history.canUndo).toBe(true);
+    store().exitFocus();
+    store().setZen(false);
+    history.undo();
+    expect(history.canUndo).toBe(false);
+    expect(store().focusId).toBeNull();
+  });
+
   it('undoes an added child and restores the selection, redo re-adds it with the same id', () => {
     store().select(['a'], 'a');
     store().applyEdit(addChild(treeOf(store().topics), 'a', ids('new')));

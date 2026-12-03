@@ -53,4 +53,11 @@ describe('mind map Markdown export', () => {
     expect(blob.type).toBe('text/markdown;charset=utf-8');
     expect(await blob.text()).toBe(mindMapMarkdown('map', true));
   });
+  it('exports the whole map while focused on a branch', () => {
+    useMindMapStore.getState().enterFocus('a');
+    const markdown = mindMapMarkdown('map', true)!;
+    expect(markdown.startsWith('# Central\n')).toBe(true);
+    expect(markdown).toContain('## Beta');
+    expect(markdown).toContain('### Loose');
+  });
 });

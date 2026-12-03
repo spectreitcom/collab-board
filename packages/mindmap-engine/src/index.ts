@@ -38,6 +38,7 @@ export {
   childrenOf,
   componentRootOf,
   depthOf,
+  focusedTree,
   isAncestor,
   isFloatingRoot,
   isSummaryTopic,

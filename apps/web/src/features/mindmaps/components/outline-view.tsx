@@ -26,7 +26,8 @@ const SUMMARY_PREFIX = 'Σ ';
  * parent / first child (the editor passes the row navigation). Rows are selected with a click, edited with a double
  * click or the keyboard and folded with their chevron; the tree keeps the focus (the selected row is its active
  * descendant). Summary topics follow the last member of their summary (prefixed `Σ`); floating topics are listed
- * after the main tree under a `Floating topics` heading. Relationships and boundaries are not shown.
+ * after the main tree under a `Floating topics` heading. Relationships and boundaries are not shown. While focused, the
+ * focus topic is the root of the outline (and floating topics are not listed).
  */
 export function OutlineView({ map }: { map: MapLayout }) {
   const treeRef = useRef<HTMLUListElement>(null);
@@ -57,7 +58,7 @@ export function OutlineView({ map }: { map: MapLayout }) {
         tabIndex={0}
         className="mx-auto max-w-3xl px-4 py-6 outline-none"
       >
-        <OutlineItem id={map.tree.rootId} level={1} map={map} onDone={focusTree} />
+        <OutlineItem id={map.visible.rootId} level={1} map={map} onDone={focusTree} />
         {map.visible.floating.length > 0 ? (
           <li role="none" className="mt-6">
             <div
@@ -96,8 +97,8 @@ function OutlineItem({ id, level, map, onDone }: OutlineItemProps) {
   const children = outlineChildren(map.visible, id);
   const hasChildren = outlineChildren(map.tree, id).length > 0;
   const prefix = isSummaryTopic(map.tree, id) ? SUMMARY_PREFIX : '';
-  // The central topic is never folded.
-  const foldable = hasChildren && id !== map.tree.rootId;
+  // The central topic (and the focus topic, the root while focused) is never folded.
+  const foldable = hasChildren && id !== map.visible.rootId;
   const folded = map.hidden.has(id);
   const labelId = `${rowId(id)}-title`;
 
@@ -154,7 +155,7 @@ function OutlineItem({ id, level, map, onDone }: OutlineItemProps) {
             id={labelId}
             className={cn(
               'min-w-0 flex-1 py-0.5 text-sm whitespace-pre-wrap break-words',
-              id === map.tree.rootId && 'text-base font-semibold',
+              id === map.visible.rootId && 'text-base font-semibold',
               title === '' && 'text-muted-foreground',
             )}
           >

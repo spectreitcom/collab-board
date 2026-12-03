@@ -751,4 +751,203 @@ describe('MindMapEditor', () => {
       expect(titles()).toEqual(['Central', 'Alpha']);
     });
   });
+  describe('focus and zen', () => {
+    const focusMap = () =>
+      snapshot(
+        [
+          topic('a', BOARD, 'a0', { side: 'RIGHT', title: 'Alpha' }),
+          topic('a1', 'a', 'a0', { title: 'A1' }),
+          topic('a1x', 'a1', 'a0', { title: 'Deep' }),
+          topic('b', BOARD, 'a1', { side: 'LEFT', title: 'Beta' }),
+        ],
+        { relationships: [relationship('r', 'a1x', 'b')] },
+      );
+    const state = () => useMindMapStore.getState();
+    const crumbs = () =>
+      screen.queryByRole('navigation', { name: 'Focus path' })
+        ? [...screen.getByRole('navigation', { name: 'Focus path' }).querySelectorAll('li')].map(
+            (li) => li.textContent,
+          )
+        : null;
+    const focusKey = () =>
+      act(() => {
+        fireEvent.keyDown(window, { key: 'F', code: 'KeyF', ctrlKey: true, shiftKey: true });
+      });
+    const zenKey = () =>
+      act(() => {
+        fireEvent.keyDown(window, { key: '>', code: 'Period', ctrlKey: true, shiftKey: true });
+      });
+    afterEach(() => useStructureToolStore.setState({ relationshipFrom: null, editing: null }));
+
+    it('Mod + Shift + F focuses the selected topic with a breadcrumb; Escape returns to the map', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().select(['a1'], 'a1'));
+      let notPrevented = true;
+      act(() => {
+        notPrevented = fireEvent.keyDown(window, {
+          key: 'F',
+          code: 'KeyF',
+          ctrlKey: true,
+          shiftKey: true,
+        });
+      });
+      expect(notPrevented).toBe(false);
+      expect(state().focusId).toBe('a1');
+      expect(crumbs()).toEqual(['Central', 'Alpha', 'A1']);
+
+      press('Escape');
+      expect(state().focusId).toBeNull();
+      expect(crumbs()).toBeNull();
+    });
+
+    it('Mod + Shift + F on the focus topic shows the whole map again', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().select(['a'], 'a'));
+      focusKey();
+      expect(state().focusId).toBe('a');
+      focusKey();
+      expect(state().focusId).toBeNull();
+    });
+
+    it('each crumb is clickable: an ancestor focuses it, the central topic leaves the focus', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().enterFocus('a1x'));
+      expect(crumbs()).toEqual(['Central', 'Alpha', 'A1', 'Deep']);
+      fireEvent.click(screen.getByRole('button', { name: 'Alpha' }));
+      expect(state().focusId).toBe('a');
+      expect(crumbs()).toEqual(['Central', 'Alpha']);
+      fireEvent.click(screen.getByRole('button', { name: 'Central' }));
+      expect(state().focusId).toBeNull();
+    });
+
+    it('Enter on the focus topic adds a child (no sibling outside the focus)', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().enterFocus('a'));
+      act(() => state().select(['a'], 'a'));
+      press('Enter');
+      const added = state().editing?.id;
+      expect(added).toBeDefined();
+      expect(state().topics[added!]?.parentId).toBe('a');
+    });
+
+    it('Home selects the focus topic and the arrows stay inside the focus', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().enterFocus('a1'));
+      act(() => state().select(['a1x'], 'a1x'));
+      press('Home');
+      expect(state().primary).toBe('a1');
+      for (const key of ['ArrowLeft', 'ArrowUp', 'ArrowDown']) {
+        press(key);
+        expect(state().primary).toBe('a1');
+      }
+      press('ArrowRight');
+      expect(state().primary).toBe('a1x');
+      press('ArrowRight');
+      expect(state().primary).toBe('a1x');
+    });
+
+    it('the outline shows the focus topic as its root', () => {
+      renderEditor({ snapshot: focusMap() });
+      fireEvent.click(screen.getByRole('button', { name: 'Outline' }));
+      act(() => state().enterFocus('a'));
+      const rows = screen.getAllByRole('treeitem');
+      expect(rows[0]?.getAttribute('aria-labelledby')).toBe('outline-topic-a-title');
+      expect(screen.queryByRole('treeitem', { name: 'Central' })).toBeNull();
+      expect(screen.queryByRole('treeitem', { name: 'Beta' })).toBeNull();
+      expect(screen.getByRole('treeitem', { name: 'Deep' })).toBeTruthy();
+      expect(crumbs()).toEqual(['Central', 'Alpha']);
+    });
+
+    it('zen hides the toolbar, the side panel and the breadcrumb; Exit zen and Escape leave it', () => {
+      useSidePanelStore.setState({ open: true });
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().enterFocus('a'));
+      zenKey();
+      expect(state().zen).toBe(true);
+      expect(screen.queryByRole('heading', { name: 'Roadmap' })).toBeNull();
+      expect(screen.queryByRole('complementary', { name: 'Topic panel' })).toBeNull();
+      expect(crumbs()).toBeNull();
+      const exit = screen.getByRole('button', { name: 'Exit zen' });
+      expect(exit.getAttribute('data-visible')).toBe('false');
+      act(() => {
+        fireEvent.mouseMove(window, { clientX: 300, clientY: 4 });
+      });
+      expect(exit.getAttribute('data-visible')).toBe('true');
+      act(() => {
+        fireEvent.mouseMove(window, { clientX: 300, clientY: 400 });
+      });
+      expect(exit.getAttribute('data-visible')).toBe('false');
+
+      fireEvent.click(exit);
+      expect(state().zen).toBe(false);
+      expect(screen.getByRole('heading', { name: 'Roadmap' })).toBeTruthy();
+      expect(crumbs()).toEqual(['Central', 'Alpha']);
+
+      zenKey();
+      press('Escape');
+      expect(state().zen).toBe(false);
+      expect(state().focusId).toBe('a');
+    });
+
+    it('Escape leaves one level per press: relationship tool, zen, focus', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().enterFocus('a'));
+      act(() => state().select(['a1'], 'a1'));
+      zenKey();
+      press('r', { code: 'KeyR', ctrlKey: true });
+      expect(useStructureToolStore.getState().relationshipFrom).toBe('a1');
+
+      press('Escape');
+      expect(useStructureToolStore.getState().relationshipFrom).toBeNull();
+      expect(state().zen).toBe(true);
+      press('Escape');
+      expect(state().zen).toBe(false);
+      expect(state().focusId).toBe('a');
+      press('Escape');
+      expect(state().focusId).toBeNull();
+    });
+
+    it('Escape closes an open search before leaving zen', () => {
+      renderEditor({ snapshot: focusMap() });
+      zenKey();
+      press('f', { code: 'KeyF', ctrlKey: true });
+      expect(screen.getByRole('searchbox', { name: 'Search topics' })).toBeTruthy();
+      press('Escape');
+      expect(screen.queryByRole('searchbox')).toBeNull();
+      expect(state().zen).toBe(true);
+      press('Escape');
+      expect(state().zen).toBe(false);
+    });
+
+    it('focus and zen work on read-only maps', () => {
+      renderEditor({ canEdit: false, snapshot: focusMap() });
+      act(() => state().select(['a'], 'a'));
+      focusKey();
+      expect(state().focusId).toBe('a');
+      zenKey();
+      expect(state().zen).toBe(true);
+    });
+
+    it('focus and zen are in the More menu', () => {
+      renderEditor({ snapshot: focusMap() });
+      act(() => state().select(['a'], 'a'));
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Focus on topic' }));
+      expect(state().focusId).toBe('a');
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Exit focus' }));
+      expect(state().focusId).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'More' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Zen mode' }));
+      expect(state().zen).toBe(true);
+    });
+
+    it('lists the focus and zen keys in the shortcuts dialog', () => {
+      renderEditor();
+      fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
+      const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' });
+      expect(dialog.textContent).toContain('Mod + Shift + F');
+      expect(dialog.textContent).toContain('Mod + Shift + .');
+    });
+  });
 });

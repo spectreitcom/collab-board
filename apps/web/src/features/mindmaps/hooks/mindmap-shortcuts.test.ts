@@ -263,7 +263,7 @@ describe('resolveMindMapShortcut', () => {
     expect(resolveMindMapShortcut(key('n', { ctrlKey: true, code: 'KeyN' }))).toBeNull();
   });
 
-  it('opens the search with Mod + F (not with Shift)', () => {
+  it('opens the search with Mod + F (with Shift: the focus)', () => {
     expect(resolveMindMapShortcut(key('f', { ctrlKey: true, code: 'KeyF' }))).toEqual({
       type: 'search',
     });
@@ -273,9 +273,10 @@ describe('resolveMindMapShortcut', () => {
     expect(resolveMindMapShortcut(key('а', { ctrlKey: true, code: 'KeyF' }))).toEqual({
       type: 'search',
     });
+    // With Shift it is the focus (MM4).
     expect(
       resolveMindMapShortcut(key('F', { ctrlKey: true, shiftKey: true, code: 'KeyF' })),
-    ).toBeNull();
+    ).toEqual({ type: 'toggleFocus' });
     // Ctrl + F on macOS is not Mod.
     expect(resolveMindMapShortcut(mac('f', { ctrlKey: true, code: 'KeyF' }))).toBeNull();
   });
@@ -379,5 +380,68 @@ describe('resolveMindMapShortcut', () => {
   it('lists the clipboard shortcuts in the help dialog', () => {
     const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
     expect(keys).toEqual(expect.arrayContaining(['Mod + C', 'Mod + X', 'Mod + V', 'Mod + D']));
+  });
+  it('focuses with Mod + Shift + F (Mod + F stays the search)', () => {
+    expect(
+      resolveMindMapShortcut(key('F', { ctrlKey: true, shiftKey: true, code: 'KeyF' })),
+    ).toEqual({ type: 'toggleFocus' });
+    expect(
+      resolveMindMapShortcut(mac('F', { metaKey: true, shiftKey: true, code: 'KeyF' })),
+    ).toEqual({ type: 'toggleFocus' });
+    // Non-Latin layouts: by the physical key.
+    expect(
+      resolveMindMapShortcut(key('А', { ctrlKey: true, shiftKey: true, code: 'KeyF' })),
+    ).toEqual({ type: 'toggleFocus' });
+    expect(resolveMindMapShortcut(key('f', { ctrlKey: true, code: 'KeyF' }))).toEqual({
+      type: 'search',
+    });
+    // Ctrl on macOS is not the editor modifier (Ctrl + Cmd + F is full screen there).
+    expect(resolveMindMapShortcut(mac('F', { ctrlKey: true, shiftKey: true }))).toBeNull();
+    expect(resolveMindMapShortcut(editing('F', { ctrlKey: true, shiftKey: true }))).toBeNull();
+  });
+
+  it('toggles zen with Mod + Shift + . by the reported character or the physical key', () => {
+    // US layout: Shift + . reports `>` (as Chromium does).
+    expect(
+      resolveMindMapShortcut(key('>', { ctrlKey: true, shiftKey: true, code: 'Period' })),
+    ).toEqual({ type: 'toggleZen' });
+    expect(
+      resolveMindMapShortcut(mac('>', { metaKey: true, shiftKey: true, code: 'Period' })),
+    ).toEqual({ type: 'toggleZen' });
+    // AZERTY: `.` is Shift + the `;` key.
+    expect(
+      resolveMindMapShortcut(key('.', { ctrlKey: true, shiftKey: true, code: 'Comma' })),
+    ).toEqual({ type: 'toggleZen' });
+    // Without Shift it is not zen; `>` elsewhere (German Shift + <) is not the period key.
+    expect(resolveMindMapShortcut(key('.', { ctrlKey: true, code: 'Period' }))).toBeNull();
+    expect(
+      resolveMindMapShortcut(key('>', { ctrlKey: true, shiftKey: true, code: 'IntlBackslash' })),
+    ).toBeNull();
+  });
+
+  it('lists every MM1–MM4 key in the help dialog, the view keys included', () => {
+    const keys = MINDMAP_SHORTCUT_SECTIONS.flatMap((section) => section.items.map(([k]) => k));
+    expect(keys).toEqual(
+      expect.arrayContaining([
+        'Tab',
+        'Enter',
+        'Mod + Enter',
+        'Alt + →',
+        'Mod + 1…9',
+        'Mod + Shift + Enter',
+        'Mod + R',
+        'Mod + C',
+        'Mod + D',
+        'Mod + F',
+        'Mod + Shift + F',
+        'Mod + Shift + .',
+        'Escape',
+      ]),
+    );
+    // Keys are unique within a section (they key the dialog's rows).
+    for (const section of MINDMAP_SHORTCUT_SECTIONS) {
+      const own = section.items.map(([k]) => k);
+      expect(new Set(own).size).toBe(own.length);
+    }
   });
 });

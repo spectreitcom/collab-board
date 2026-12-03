@@ -91,18 +91,31 @@ export function edit(make: (tree: MindMapTree) => TreeEdit | null): boolean {
   return true;
 }
 
+/**
+ * Whether `id` is the focus topic. While focused it acts as the central topic: Enter adds a child, and edits that
+ * would put topics outside the focus (a sibling, a parent, moving or indenting it, outdenting its children, a
+ * boundary or summary around it, a duplicate) are refused.
+ */
+export const isFocusRoot = (id: string): boolean => store().focusId === id;
+const isFocusChild = (id: string): boolean => {
+  const parentId = store().topics[id]?.parentId;
+  return parentId !== undefined && parentId !== null && isFocusRoot(parentId);
+};
+
 export const addChildTopic = (id: string) => edit((tree) => addChild(tree, id, newId));
 export const addSiblingTopic = (id: string, where: 'after' | 'before') =>
-  edit((tree) => addSibling(tree, id, newId, where));
-export const insertParentTopic = (id: string) => edit((tree) => insertParent(tree, id, newId));
+  isFocusRoot(id) ? addChildTopic(id) : edit((tree) => addSibling(tree, id, newId, where));
+export const insertParentTopic = (id: string) =>
+  !isFocusRoot(id) && edit((tree) => insertParent(tree, id, newId));
 export const deleteTopics = (ids: readonly string[]) =>
   edit((tree) => removeTopics(tree, ids, layoutKind()));
 export const deleteTopicKeepChildren = (id: string) =>
   edit((tree) => removeTopicKeepChildren(tree, id, layoutKind()));
 export const moveTopicAmongSiblings = (id: string, dir: -1 | 1) =>
-  edit((tree) => moveAmongSiblings(tree, id, dir, layoutKind()));
-export const indentTopic = (id: string) => edit((tree) => indent(tree, id, layoutKind()));
-export const outdentTopic = (id: string) => edit((tree) => outdent(tree, id));
+  !isFocusRoot(id) && edit((tree) => moveAmongSiblings(tree, id, dir, layoutKind()));
+export const indentTopic = (id: string) =>
+  !isFocusRoot(id) && edit((tree) => indent(tree, id, layoutKind()));
+export const outdentTopic = (id: string) => !isFocusChild(id) && edit((tree) => outdent(tree, id));
 /** Drag and drop: false when the drop is invalid (the topic snaps back). */
 export const moveTopicTo = (id: string, target: MoveTarget) =>
   edit((tree) => moveTo(tree, id, target));
@@ -128,10 +141,10 @@ export function cancelEditingTopic(): void {
   store().stopEditing();
 }
 
-/** Folds or unfolds a topic with children (the central topic is never folded). */
+/** Folds or unfolds a topic with children (the central topic and the focus topic are never folded). */
 export function toggleTopicCollapsed(id: string): void {
   const tree = structureTree();
-  if (!tree || id === tree.rootId) return;
+  if (!tree || id === tree.rootId || isFocusRoot(id)) return;
   if (!isFolded(store(), id) && childrenOf(tree, id).length === 0) return;
   store().toggleCollapsed(id);
 }

@@ -15,9 +15,11 @@ import {
   Copy,
   CopyPlus,
   CornerDownRight,
+  Focus,
   ListPlus,
   Network,
   Scissors,
+  Shrink,
   Spline,
   SquareDashed,
   Trash2,
@@ -85,13 +87,18 @@ function MenuItems() {
   const selection = useMindMapStore((s) => s.selection);
   const canEdit = useMindMapStore((s) => s.session?.canEdit ?? false);
   const collapsed = useMindMapStore((s) => (primary ? isFolded(s, primary) : false));
+  const focusId = useMindMapStore((s) => s.focusId);
   const tree = structureTree();
   if (picked) return <StructureMenuItems picked={picked} canEdit={canEdit} />;
   if (!primary || !tree?.nodes.has(primary)) {
     return <ContextMenuItem disabled>Select a topic first</ContextMenuItem>;
   }
   const isRoot = primary === tree.rootId;
-  const foldable = !isRoot && (collapsed || childrenOf(tree, primary).length > 0);
+  // The focus topic acts as the central topic: no siblings, parents, ranges or duplicates around it.
+  const isFocus = primary === focusId;
+  const asRoot = isRoot || isFocus;
+  const foldable = !asRoot && (collapsed || childrenOf(tree, primary).length > 0);
+  const focusKey = isMacPlatform() ? '⇧⌘F' : 'Ctrl+Shift+F';
 
   return (
     <>
@@ -102,7 +109,7 @@ function MenuItems() {
             Add child topic
             <ContextMenuShortcut>Tab</ContextMenuShortcut>
           </ContextMenuItem>
-          {!isRoot ? (
+          {!asRoot ? (
             <>
               <ContextMenuItem onSelect={() => addSiblingTopic(primary, 'after')}>
                 <ListPlus aria-hidden />
@@ -122,7 +129,7 @@ function MenuItems() {
             Add relationship
             <ContextMenuShortcut>{mod('R')}</ContextMenuShortcut>
           </ContextMenuItem>
-          {!isRoot ? (
+          {!asRoot ? (
             <>
               <ContextMenuItem onSelect={() => addBoundaryToSelection()}>
                 <SquareDashed aria-hidden />
@@ -160,7 +167,7 @@ function MenuItems() {
             Paste
             <ContextMenuShortcut>{mod('V')}</ContextMenuShortcut>
           </ContextMenuItem>
-          {!isRoot ? (
+          {!asRoot ? (
             <ContextMenuItem onSelect={() => duplicateSelection()}>
               <CopyPlus aria-hidden />
               Duplicate
@@ -169,6 +176,24 @@ function MenuItems() {
           ) : null}
         </>
       ) : null}
+      {isRoot ? null : (
+        <>
+          <ContextMenuSeparator />
+          {isFocus ? (
+            <ContextMenuItem onSelect={() => useMindMapStore.getState().exitFocus()}>
+              <Shrink aria-hidden />
+              Exit focus
+              <ContextMenuShortcut>{focusKey}</ContextMenuShortcut>
+            </ContextMenuItem>
+          ) : (
+            <ContextMenuItem onSelect={() => useMindMapStore.getState().enterFocus(primary)}>
+              <Focus aria-hidden />
+              Focus on topic
+              <ContextMenuShortcut>{focusKey}</ContextMenuShortcut>
+            </ContextMenuItem>
+          )}
+        </>
+      )}
       {foldable ? (
         <>
           <ContextMenuSeparator />

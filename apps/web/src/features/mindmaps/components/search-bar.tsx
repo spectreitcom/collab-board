@@ -19,13 +19,18 @@ export interface SearchBarProps {
 
 const store = () => useMindMapStore.getState();
 
-/** Hits of `query` among the topics attached to the map, in document order (root tree first). */
+/**
+ * Hits of `query` among the topics in view (attached to the map, inside the focus — folded branches included), in
+ * document order (root tree first).
+ */
 function hitsOf(
   topics: Readonly<Record<string, MindMapTopic>>,
-  tree: MapLayout['tree'],
+  map: Pick<MapLayout, 'tree' | 'scope'>,
   query: string,
 ): string[] {
-  return searchTopics(Object.values(topics), query, tree.rootId).filter((id) => tree.nodes.has(id));
+  return searchTopics(Object.values(topics), query, map.tree.rootId).filter((id) =>
+    map.scope.nodes.has(id),
+  );
 }
 
 /**
@@ -43,7 +48,7 @@ export function SearchBar({ map, focusRequest, onClose }: SearchBarProps) {
   const topics = useMindMapStore((s) => s.topics);
 
   // Recomputed when topics change (edits while searching).
-  const hits = useMemo(() => hitsOf(topics, map.tree, query), [topics, map.tree, query]);
+  const hits = useMemo(() => hitsOf(topics, map, query), [topics, map, query]);
   const position = current === null ? -1 : hits.indexOf(current);
 
   useEffect(() => {
@@ -151,7 +156,7 @@ export function SearchBar({ map, focusRequest, onClose }: SearchBarProps) {
         onChange={(event) => {
           const next = event.target.value;
           setQuery(next);
-          const found = hitsOf(store().topics, map.tree, next);
+          const found = hitsOf(store().topics, map, next);
           setCurrent(null);
           // No hit (or a cleared query): the previous hit's branch folds again.
           if (found.length === 0) store().endSearchReveal();

@@ -35,8 +35,11 @@ export type MindMapAction =
   | { type: 'startRelationship' }
   | { type: 'addBoundary' }
   | { type: 'addSummary' }
-  /** Escape outside a text field (ends the relationship tool). */
+  /** Escape outside a text field: ends the relationship tool, then zen, then the focus (one per press). */
   | { type: 'escape' }
+  /** Focus (drill down) on the primary topic; on the focus topic itself (or the root) the focus ends. */
+  | { type: 'toggleFocus' }
+  | { type: 'toggleZen' }
   /** Mod + C / X / V: the browser then fires its clipboard event, which does the work (`use-mindmap-keyboard`). */
   | { type: 'copy' }
   | { type: 'cut' }
@@ -113,6 +116,13 @@ function resolveMod(input: MindMapKeyInput): MindMapAction | null {
   if (!input.shiftKey && isLetter(input, 'k')) return { type: 'editHyperlink' };
   // The map is drawn on a canvas, so the browser's find cannot see its topics.
   if (!input.shiftKey && isLetter(input, 'f')) return { type: 'search' };
+  // Not F6 (the spec's key): every browser moves the focus to the address bar with it. Mod + Shift + F is free in
+  // Chrome, Firefox and Safari on Windows / Linux; on macOS Firefox (full screen) and Chrome (always show the toolbar
+  // in full screen) give it to a menu item, which `preventDefault` keeps from the browser (see PROGRESS.md).
+  if (input.shiftKey && isLetter(input, 'f')) return { type: 'toggleFocus' };
+  // Mod + Shift + . : the period key (`>` with Shift on US layouts), or a `.` typed with Shift (AZERTY).
+  if (input.shiftKey && (input.code === 'Period' || input.key === '.'))
+    return { type: 'toggleZen' };
   // Mod + R (reload in every browser) and Mod + Shift + B (Chrome: bookmarks bar, Firefox: library, Safari: favourites
   // bar) are kept from the browser by `preventDefault`; Mod + Shift + R (hard reload) stays with it. Mod + B is left
   // for bold. Mod + ] is "forward" in macOS browsers, also kept by `preventDefault`; not with Shift (next tab).
@@ -259,6 +269,9 @@ export const MINDMAP_SHORTCUT_SECTIONS: {
       ['Mod + /', 'Fold / unfold the branch'],
       ['Mod + Alt + /', 'Unfold everything'],
       ['Mod + Shift + O', 'Switch between map and outline'],
+      ['Mod + Shift + F', 'Focus on the selected topic (again: show the whole map)'],
+      ['Mod + Shift + .', 'Zen mode: hide the toolbar and the side panel'],
+      ['Escape', 'Leave the relationship tool, then zen mode, then the focus'],
       ['Mod + F', 'Search titles, notes and labels (Enter / Shift + Enter: next / previous)'],
       ['Mod + Z', 'Undo'],
       ['Mod + Shift + Z', 'Redo'],

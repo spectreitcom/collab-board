@@ -211,6 +211,66 @@ describe('computeMapLayout structure', () => {
   });
 });
 
+describe('computeMapLayout focus', () => {
+  const layoutOf = (focusId: string | null, collapsed: ReadonlySet<string> = new Set()) => {
+    const { topics, structure } = structuredMap();
+    return computeMapLayout(
+      topics,
+      BOARD,
+      collapsed,
+      DEFAULT_APPEARANCE,
+      () => undefined,
+      structure,
+      focusId,
+    )!;
+  };
+
+  it('lays out only the focus topic and its subtree, keeping the whole tree and the styles', () => {
+    const map = layoutOf('m2');
+    expect([...map.layout.boxes.keys()].sort()).toEqual(['c2', 'c3', 'g2', 'm2', 's', 'sc']);
+    expect(map.visible.rootId).toBe('m2');
+    expect(map.scope.rootId).toBe('m2');
+    expect(map.tree.rootId).toBe(BOARD);
+    expect(map.tree.nodes.has('m1')).toBe(true);
+    expect(map.levels.get('m2')).toBe('main');
+    expect(map.layout.boundaries.map((b) => b.id)).toEqual(['g']);
+  });
+
+  it('draws relationships to topics outside the focus dashed to the focus topic', () => {
+    const map = layoutOf('m2');
+    expect(map.layout.relationships.map((r) => [r.id, r.dashed])).toEqual([['r2', true]]);
+    expect(map.visible.relationships.find((r) => r.id === 'r2')).toMatchObject({
+      from: 'm2',
+      to: 'c3',
+    });
+  });
+
+  it('draws a folded focus topic unfolded; its folded descendants stay folded', () => {
+    const map = layoutOf('m2', new Set(['m2', 'c2']));
+    expect(map.layout.boxes.has('c3')).toBe(true);
+    expect(map.layout.boxes.has('g2')).toBe(false);
+    expect(map.hidden.has('m2')).toBe(false);
+    expect(map.hidden.get('c2')).toBe(1);
+    // Folds still apply within the focus, not to the scope.
+    expect(map.scope.nodes.has('g2')).toBe(true);
+  });
+
+  it('focuses a floating subtree without the attached tree', () => {
+    const map = layoutOf('f');
+    expect([...map.layout.boxes.keys()].sort()).toEqual(['f', 'fc']);
+    expect(map.layout.relationships).toEqual([]);
+  });
+
+  it('lays out the whole map without a focus, or for a focus that no longer exists', () => {
+    const whole = layoutOf(null);
+    expect(whole.scope).toBe(whole.tree);
+    expect(whole.layout.boxes.has('f')).toBe(true);
+    const map = layoutOf('missing');
+    expect(map.visible.rootId).toBe(BOARD);
+    expect(map.scope).toBe(map.tree);
+  });
+});
+
 describe.skipIf(Boolean(process.env.CI_SLOW))('computeMapLayout performance', () => {
   it('relayout after one edit on a 2 000-topic map takes < 16 ms on average', () => {
     const runs = 20;

@@ -3,6 +3,7 @@ import {
   branchIndexOf,
   buildTree,
   childrenOf,
+  focusedTree,
   type InheritedLine,
   layoutMindMap,
   LINE_WIDTH_SCALE,
@@ -107,7 +108,12 @@ function resolveStyle(
 export interface MapLayout {
   /** The whole tree: the attached one, floating subtrees, summaries, relationships (folded branches included). */
   readonly tree: MindMapTree;
-  /** What is drawn: folded topics keep their place, their descendants are hidden. */
+  /**
+   * The tree in view before folding: `tree` within the focus (the focus topic as its root, see `focusedTree`), or
+   * `tree` itself without a focus.
+   */
+  readonly scope: MindMapTree;
+  /** What is drawn: `scope` with folded topics keeping their place and their descendants hidden. */
   readonly visible: MindMapTree;
   readonly layout: MindMapLayoutResult;
   readonly kind: MindMapLayoutKind;
@@ -197,7 +203,9 @@ function themeLevelOf(topic: MindMapTopic, rootId: string, depth: number): Theme
 
 /**
  * Measures every topic with its content and style and lays out the visible tree with its floating topics, boundaries,
- * summaries and relationships (pure; memoized by `useMapLayout`).
+ * summaries and relationships (pure; memoized by `useMapLayout`). With `focusId` (an existing topic other than the
+ * root) only the focus topic and its subtree are laid out, the focus topic drawn unfolded; styles and theme levels
+ * stay those of the whole map.
  */
 export function computeMapLayout(
   topics: Readonly<Record<string, MindMapTopic>>,
@@ -206,6 +214,7 @@ export function computeMapLayout(
   appearance: MapAppearance = DEFAULT_APPEARANCE,
   imageSize: ImageSizeLookup = () => undefined,
   structure: Partial<MindMapStructure> = {},
+  focusId: string | null = null,
 ): MapLayout | null {
   if (!topics[rootId]) return null;
   const levels = new Map<string, ThemeLevel>();
@@ -252,9 +261,14 @@ export function computeMapLayout(
     return { ...node, width: content.width, height: content.height };
   });
   const tree = buildTree(measured, rootId, extras);
-  const visible = visibleTree(tree, collapsed);
+  const scope = focusId === null ? tree : focusedTree(tree, focusId);
+  const folded =
+    collapsed.has(scope.rootId) && scope !== tree
+      ? new Set([...collapsed].filter((id) => id !== scope.rootId))
+      : collapsed;
+  const visible = visibleTree(scope, folded);
   const hidden = new Map<string, number>();
-  for (const id of collapsed) {
+  for (const id of folded) {
     if (visible.nodes.has(id) && childrenOf(tree, id).length > 0) {
       hidden.set(id, descendantCount(tree, id));
     }
@@ -262,6 +276,7 @@ export function computeMapLayout(
   const layoutOptions = spacingLayoutOptions(appearance.spacing);
   return {
     tree,
+    scope,
     visible,
     layout: layoutMindMap(visible, appearance.layout, {
       ...layoutOptions,
@@ -289,6 +304,7 @@ export function useMapLayout(): MapLayout | null {
   const boundaries = useMindMapStore((s) => s.boundaries);
   const summaries = useMindMapStore((s) => s.summaries);
   const rootId = useMindMapStore((s) => s.session?.boardId ?? null);
+  const focusId = useMindMapStore((s) => s.focusId);
   const userCollapsed = useMindMapStore((s) => s.collapsed);
   const searchRevealed = useMindMapStore((s) => s.searchRevealed);
   // Branches the search unfolded are drawn open.
@@ -343,6 +359,7 @@ export function useMapLayout(): MapLayout | null {
             },
             assetImageSize,
             { relationships, boundaries, summaries },
+            focusId,
           )
         : null,
     // `images` changes when an image finished loading: its topic is measured again.
@@ -353,6 +370,7 @@ export function useMapLayout(): MapLayout | null {
       boundaries,
       summaries,
       rootId,
+      focusId,
       collapsed,
       layout,
       theme,

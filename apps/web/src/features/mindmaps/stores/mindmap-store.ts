@@ -104,6 +104,13 @@ interface MindMapState extends MindMapStructure {
    */
   searchRevealed: Set<string>;
   view: MindMapView;
+  /**
+   * Focus (drill down): this topic is shown as the root, its ancestors and the other branches are hidden; the
+   * selection stays inside it. Per-tab view state: never saved, never undone; ends when the topic is deleted.
+   */
+  focusId: string | null;
+  /** Zen mode: the toolbar, the side panel and the focus breadcrumb are hidden (per tab, never saved or undone). */
+  zen: boolean;
 
   start: (session: MindMapSession, snapshot: MindMapSnapshot, collapsed: Iterable<string>) => void;
   /**
@@ -148,6 +155,11 @@ interface MindMapState extends MindMapStructure {
   updateSettings: (changes: MapSettingsChanges) => void;
   setLayout: (layout: MindMapLayout) => void;
   setView: (view: MindMapView) => void;
+  /** Focuses a topic (the central topic or an unknown id ends the focus instead). */
+  enterFocus: (id: string) => void;
+  /** Ends the focus; selected topics inside a folded focus topic hand the selection over to it. */
+  exitFocus: () => void;
+  setZen: (zen: boolean) => void;
   /**
    * Applies server state that replaces the local one (commits, conflicts, remote changes): upserts `topics` and
    * structure objects, drops soft-deleted ones, takes over `settings`. Not reported as a local change.
@@ -258,6 +270,7 @@ function ancestorsOf(
 
 type Draft = Pick<
   MindMapState,
+  | 'focusId'
   | 'topics'
   | 'selection'
   | 'primary'
@@ -306,21 +319,30 @@ function selectFoldedInstead(state: Draft, folded: (id: string) => boolean): voi
   if (state.editing && replacement.has(state.editing.id)) state.editing = null;
 }
 
+/** Whether `id` is shown in the focus: the focus topic or one of its descendants (any topic without a focus). */
+function inFocus(state: Pick<Draft, 'focusId' | 'topics'>, id: string): boolean {
+  const { focusId } = state;
+  return focusId === null || id === focusId || hasAncestor(state.topics, id, focusId);
+}
+
 /**
- * Keeps selection and editing on existing topics and the structure selection on an existing object; an emptied
- * selection falls back to the root (unless a relationship or boundary is selected).
+ * Keeps selection and editing on existing topics (inside the focus) and the structure selection on an existing
+ * object; an emptied selection falls back to the root, or the focus topic (unless a relationship or boundary is
+ * selected). A deleted focus topic ends the focus.
  */
 function repairSelection(state: Draft): void {
+  if (state.focusId !== null && !state.topics[state.focusId]) state.focusId = null;
   const picked = state.structureSelection;
   if (picked && !state[picked.kind][picked.id]) state.structureSelection = null;
-  const selection = state.selection.filter((id) => state.topics[id]);
-  const root = state.session?.boardId;
+  const selection = state.selection.filter((id) => state.topics[id] && inFocus(state, id));
+  const root = state.focusId ?? state.session?.boardId;
   const keepEmpty = !root || !state.topics[root] || state.structureSelection !== null;
   state.selection = selection.length > 0 || keepEmpty ? selection : [root];
   if (state.primary === null || !state.selection.includes(state.primary)) {
     state.primary = state.selection.at(-1) ?? null;
   }
-  if (state.editing && !state.topics[state.editing.id]) state.editing = null;
+  if (state.editing && !(state.topics[state.editing.id] && inFocus(state, state.editing.id)))
+    state.editing = null;
 }
 
 /**
@@ -374,6 +396,8 @@ export const useMindMapStore = create<MindMapState>()(
       collapsed: new Set<string>(),
       searchRevealed: new Set<string>(),
       view: 'map',
+      focusId: null,
+      zen: false,
 
       start: (session, snapshot, collapsed) =>
         set((state) => {
@@ -388,6 +412,8 @@ export const useMindMapStore = create<MindMapState>()(
           state.collapsed = new Set(collapsed);
           state.searchRevealed = new Set();
           state.view = 'map';
+          state.focusId = null;
+          state.zen = false;
         }),
 
       applyEdit: (edit) => {
@@ -592,7 +618,11 @@ export const useMindMapStore = create<MindMapState>()(
 
       select: (ids, primary) =>
         set((state) => {
-          state.selection = [...new Set(ids)].filter((id) => state.topics[id]);
+          const known = [...new Set(ids)].filter((id) => state.topics[id]);
+          state.selection = known.filter((id) => inFocus(state, id));
+          // Topics outside the focus are not on screen: the focus topic stands in for them.
+          if (state.selection.length === 0 && known.length > 0 && state.focusId !== null)
+            state.selection = [state.focusId];
           state.primary = primary !== null && state.selection.includes(primary) ? primary : null;
           if (state.primary === null) state.primary = state.selection.at(-1) ?? null;
           state.structureSelection = null;
@@ -731,6 +761,35 @@ export const useMindMapStore = create<MindMapState>()(
           state.view = view;
         }),
 
+      enterFocus: (id) => {
+        const { focusId, session, topics } = get();
+        if (id === session?.boardId || !topics[id]) {
+          get().exitFocus();
+          return;
+        }
+        if (id === focusId) return;
+        set((state) => {
+          state.focusId = id;
+          // A selected relationship or boundary may be outside the focus.
+          state.structureSelection = null;
+          repairSelection(state);
+        });
+      },
+
+      exitFocus: () => {
+        if (get().focusId === null) return;
+        set((state) => {
+          state.focusId = null;
+          // The focus topic was drawn unfolded: a selection below it may now be folded away.
+          selectFoldedInstead(state, (id) => isFolded(state, id));
+        });
+      },
+
+      setZen: (zen) =>
+        set((state) => {
+          state.zen = zen;
+        }),
+
       applyAuthoritative: (topics, settings, structure) =>
         set((state) => {
           for (const topic of topics) {
@@ -829,6 +888,8 @@ export const useMindMapStore = create<MindMapState>()(
           state.collapsed = new Set();
           state.searchRevealed = new Set();
           state.view = 'map';
+          state.focusId = null;
+          state.zen = false;
         }),
     };
   }),

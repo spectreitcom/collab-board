@@ -103,3 +103,35 @@ describe('TopicContextMenu clipboard entries', () => {
     expect(screen.queryByRole('menuitem', { name: /Duplicate/ })).toBeNull();
   });
 });
+
+describe('TopicContextMenu focus entries', () => {
+  beforeEach(() => void seedStructureTestMap());
+  afterEach(cleanup);
+
+  it('focuses a topic, and offers only child actions and Exit focus on the focus topic', () => {
+    act(() => store().select(['a'], 'a'));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: /Focus on topic/ }));
+    expect(store().focusId).toBe('a');
+    cleanup();
+
+    act(() => store().select(['a'], 'a'));
+    openMenu();
+    expect(screen.getByRole('menuitem', { name: /Add child topic/ })).toBeTruthy();
+    for (const name of [/Add sibling/, /Add parent/, /Add boundary/, /Duplicate/, /Collapse/]) {
+      expect(screen.queryByRole('menuitem', { name })).toBeNull();
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: /Exit focus/ }));
+    expect(store().focusId).toBeNull();
+  });
+
+  it('offers focus on read-only maps, but not on the central topic', () => {
+    act(() => store().select(['b'], 'b'));
+    openMenu(false);
+    expect(screen.getByRole('menuitem', { name: /Focus on topic/ })).toBeTruthy();
+    cleanup();
+    act(() => store().select([store().session!.boardId], store().session!.boardId));
+    openMenu(false);
+    expect(screen.queryByRole('menuitem', { name: /Focus on topic/ })).toBeNull();
+  });
+});

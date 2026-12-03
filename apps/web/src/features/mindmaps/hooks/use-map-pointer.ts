@@ -262,7 +262,8 @@ export function useMapPointer(
       const map = mapRef.current;
       const box = map?.layout.boxes.get(topicId);
       const draggable =
-        canEditMap() && map !== null && box !== undefined && topicId !== map.tree.rootId;
+        // Not the root, nor the focus topic (the root on screen while focused).
+        canEditMap() && map !== null && box !== undefined && topicId !== map.visible.rootId;
       const grab = worldPoint(start);
       let dragging = false;
       let drop: DropTarget | null = null;
@@ -276,8 +277,9 @@ export function useMapPointer(
           if (!point || !latest) return;
           const world = worldPoint(point);
           const zoom = useMapViewportStore.getState().viewport.zoom;
+          // Within the focus: the focus topic only takes children, as the root does.
           drop = findDropTarget({
-            tree: latest.tree,
+            tree: latest.scope,
             layout: latest.layout,
             kind: latest.kind,
             dragged: topicId,

@@ -2,7 +2,7 @@ import { removeTopics } from '@board/mindmap-engine';
 
 import { showMindMapNotice } from '../history/connect-mindmap-history';
 import { useMindMapStore } from '../stores/mindmap-store';
-import { canEditMap, edit, editTargets } from './mindmap-commands';
+import { canEditMap, edit, editTargets, isFocusRoot } from './mindmap-commands';
 import {
   branchesMarkdown,
   type ClipboardMapState,
@@ -66,21 +66,24 @@ function applyPaste(result: PasteResult): boolean {
 }
 
 /**
- * Pastes a paste event's data under the primary selection (the root when nothing is selected). False when there is
- * nothing to paste, the map is read-only or a title is being edited (the browser then pastes into its field).
+ * Pastes a paste event's data under the primary selection (the focus topic or the root when nothing is selected).
+ * False when there is nothing to paste, the map is read-only or a title is being edited (the browser then pastes into
+ * its field).
  */
 export function pasteFrom(data: Pick<DataTransfer, 'getData'>): boolean {
   const state = mapState();
-  if (!state || !canEditMap() || store().editing) return false;
-  return applyPaste(readPaste(data, state, store().primary));
+  const { editing, primary, focusId } = store();
+  if (!state || !canEditMap() || editing) return false;
+  return applyPaste(readPaste(data, state, primary ?? focusId));
 }
 
-/** Mod + D: copies of the selected branches right after the primary topic. */
+/** Mod + D: copies of the selected branches right after the primary topic (not of the focus topic). */
 export function duplicateSelection(): boolean {
   const state = mapState();
   const { primary, editing } = store();
-  if (!state || !canEditMap() || editing || primary === null) return false;
-  return applyPaste(duplicateBranches(state, editTargets(), primary));
+  if (!state || !canEditMap() || editing || primary === null || isFocusRoot(primary)) return false;
+  const ids = editTargets().filter((id) => !isFocusRoot(id));
+  return applyPaste(duplicateBranches(state, ids, primary));
 }
 
 /**
