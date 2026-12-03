@@ -153,3 +153,39 @@ Decisions made while implementing the style options (spec `docs/superpowers/spec
 - **Tapering applies to connectors from the visible root.** With `taperedBranches` on, connectors leaving the root of
   the drawn tree are filled shapes tapering from 3× to 1× the line width; other connectors are unchanged. When a later
   part (MM4 focus mode) draws a sub-branch as the root, its connectors taper instead.
+
+## Addendum (2026-12-03): MM3 – structure
+
+Decisions made while implementing relationships, boundaries, summaries and floating topics:
+
+- **Ranges are an explicit member list, normalised by the server.** The spec describes a boundary / summary range as
+  first and last child id; boundaries and summaries instead store `memberIds` (1–500 children of `parentTopicId`) in one
+  table, `mind_map_ranges` (`kind` `BOUNDARY` | `SUMMARY`), instead of `mind_map_boundaries` / `mind_map_summaries`.
+  After every structural change to the parent (add, move, delete or restore of a child — an `ADD_TOPIC` counts too) the
+  list is replaced by its longest contiguous run of live ordinary children (first run wins a tie), reported as
+  `RANGE_NORMALISED`; an empty run deletes the range. This is the spec's "shrunk to the still-contiguous part" and stays
+  valid under concurrent reorders. Inserting a sibling inside a range therefore splits it (the longer side stays).
+- **Summary topics are created and deleted by the server with their summary.** `ADD_SUMMARY` creates the topic,
+  `DELETE_SUMMARY` deletes its subtree, `RESTORE_SUMMARY` restores it; the client never sends topic operations for a
+  summary topic whose summary is added, deleted or restored in the same batch. `RESTORE_TOPIC` of a summary topic
+  restores its summary too; a summary topic is never re-attached elsewhere — if its parent is gone, both stay deleted
+  and the restore is reported as `RANGE_NORMALISED`.
+- **Client batch order.** Batches keep the order topic adds / restores → topic updates and moves → range adds /
+  restores → relationship adds / restores → range and relationship updates → deletes. A range add whose parent gains,
+  loses or reorders children by `MOVE_TOPIC` in the same batch is held for the next batch, so the server normalises
+  against the final children (one extra round trip); a held summary also holds the moves and relationships that need
+  its summary topic. A new floating topic is `ADD_TOPIC` under the root plus `MOVE_TOPIC` detaching it, in one batch.
+- **No ranges across both sides of a `MAP` root.** Boundaries and summaries need siblings on one side; a selection of
+  root children on both sides creates nothing (server data spanning both sides is drawn on the first side only).
+  Boundaries take no layout space.
+- **Shortcuts:** relationship **Mod + R**, boundary **Mod + Shift + B** (Mod + B stays free for bold), summary
+  **Mod + ]**. The handlers call `preventDefault` on editable maps (reload, the bookmarks bar / library / favourites
+  bar, and "forward" on macOS); Mod + Shift + R and Mod + Shift + ] stay with the browser. On layouts where `]` needs
+  AltGr (German: AltGr + 9) Mod + ] cannot be pressed; the toolbar and the context menu offer the same action.
+- **Floating topics** are created by a double click on empty canvas (after two clean clicks — not after a pan, a box
+  selection or a handle press) and detached by dragging a topic more than 80 screen px away from every topic box
+  (including its own subtree's); the drop indicator says `Detach as floating topic`. A floating topic dropped onto a
+  topic is attached; dropped on free space with the same rule it moves (only floating topics can be positioned).
+- **Structure selection and tools are UI state.** Selecting a relationship or a boundary, the relationship tool and the
+  label / title being edited are not recorded in the undo history; undo of a delete brings the object back without
+  reselecting it.

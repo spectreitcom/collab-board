@@ -273,7 +273,11 @@ klawiatury. Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, de
       w tematach nowe kształty, grubość / styl obramowania, wyrównanie, podkreślenie / przekreślenie, kolor i grubość
       linii gałęzi (dziedziczone), paleta kolorów — projekt `docs/superpowers/specs/2026-12-03-mind-map-styles-design.md`,
       plan `docs/superpowers/plans/2026-12-03-mind-maps-mm2b-styles.md`, decyzje w addendum ADR-020.
-- [ ] **MM3** Struktura: relacje, granice (boundaries), podsumowania (summaries), tematy swobodne.
+- [x] **MM3** Struktura: relacje (etykiety, punkty kontrolne, groty), granice (boundaries) z tytułem, podsumowania
+      (summaries) z tematem podsumowania i jego poddrzewem, tematy swobodne (podwójne kliknięcie, odpinanie
+      przeciągnięciem, przypinanie); normalizacja zakresów na serwerze, narzędzia w pasku na dole mapy, skróty
+      Mod + R / Mod + Shift + B / Mod + ], menu kontekstowe, konspekt (`Σ`, „Floating topics”) — plan
+      `docs/superpowers/plans/2026-12-02-mind-maps-mm3-structure.md`, decyzje w addendum ADR-020.
 - [ ] **MM4** Widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego tekstu /
       list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.
 
@@ -309,5 +313,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 ## 4. Następny krok
 
 MVP ukończone (Fazy 1–6b), Faza 7 i z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki). Faza 8c
-(mapy myśli): MM1, MM2 i MM2b gotowe — dalej **MM3** (struktura: relacje, granice, podsumowania, tematy swobodne),
-potem MM4. Po Fazie 8c: 8.2 (powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).
+(mapy myśli): MM1, MM2, MM2b i MM3 gotowe — dalej **MM4** (widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG
+i Markdown, wklejanie wciętego tekstu, duplikowanie z treścią, kopiowanie gałęzi między mapami). Po Fazie 8c: 8.2 (powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).

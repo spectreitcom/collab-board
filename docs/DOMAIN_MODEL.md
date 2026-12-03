@@ -268,9 +268,18 @@ kinds, three line styles), resolves themes and topic styles (`resolveTopicStyle`
 searches topics (`searchTopics`: title, note and labels, ignoring case and diacritics) and implements structure edits
 and spatial navigation; the server stores the tree, the topic content and the map settings. Search unfolds folded
 branches locally only (never saved as view state) until the search closes, unless the user edits inside them.
+Structure (MM3) on the client: the engine lays out floating subtrees at their positions, boundaries around their
+members (nested boundaries grow over inner ones; boundaries take no layout space), summary brackets with the summary
+topic beside the last member, and relationship curves (an end hidden by folding is drawn, dashed, to its nearest
+visible ancestor). `addBoundary` / `addSummary` take the selected contiguous siblings (on a `MAP` root, siblings on one
+side only), `detach` / `attach` / `addFloating` / `moveFloating` edit floating topics, and keyboard navigation reaches a
+summary topic from the end of its last member's branch. The web client batches structure edits so a range add whose
+parent gains, loses or reorders children through `MOVE_TOPIC` in the same batch waits for the next batch (the server
+normalises against the final children); a new floating topic is sent as `ADD_TOPIC` under the root plus `MOVE_TOPIC`
+detaching it, in one batch. The relationship tool, the label / title being edited and the structure selection are
+local UI state, not undo history.
 
-**Deferred (MM3–MM4):** relationships, boundaries, summaries, floating topics, focus, zen mode, export, paste of
-indented text, copying content when a board is duplicated.
+**Deferred (MM4):** focus, zen mode, export, paste of indented text, copying content when a board is duplicated.
 
 ### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
 

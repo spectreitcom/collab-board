@@ -110,17 +110,17 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
       appropriate.
   - The conflict `target` enum adds `RELATIONSHIP`, `BOUNDARY` and `SUMMARY`.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - A self-relationship is rejected.
   - A topic with `floatingPosition` and a parent is rejected.
   - `ADD_BOUNDARY` with 0 members is rejected.
   - An MM2 snapshot without the new arrays parses with defaults `[]`.
   - All new operations parse.
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/contracts test -- mindmaps`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass;** then build.
-- [ ] **Step 5: Commit.** `git commit -m "feat(contracts): mind map relationships, boundaries, summaries, floating topics"`
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass;** then build.
+- [x] **Step 5: Commit.** `git commit -m "feat(contracts): mind map relationships, boundaries, summaries, floating topics"`
 
 ### Task 2: API – domain, persistence, handler
 
@@ -163,7 +163,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
        - A summary topic cannot be detached → `RULE_VIOLATION`, reason `SUMMARY_TOPIC_FIXED`.
     6. Relationship limit: 1 000 → `RelationshipLimitExceededException`.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `range-rules.spec`:
     - `normalizeRange([a,b,c], [a,x,b,c])` gives `[b,c]`.
     - `normalizeRange([a,b], [b,a])` gives `[b,a]` (still contiguous).
@@ -177,11 +177,11 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
     - `root cannot be detached`
     - `stale UPDATE_BOUNDARY → conflict with current boundary`
   - Integration: a snapshot round trip for all new objects, and board-delete cascade.
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/api test -- mindmaps && pnpm --filter @board/api test:integration -- mindmaps`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass.**
-- [ ] **Step 5: Commit.** `git commit -m "feat(mindmaps): relationships, boundaries, summaries, floating topics"`
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass.**
+- [x] **Step 5: Commit.** `git commit -m "feat(mindmaps): relationships, boundaries, summaries, floating topics"`
 
 ### Task 3: Engine – layout and edits for structure
 
@@ -225,7 +225,7 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
   - Navigation: from a member, `right` (or the outward direction) enters the summary topic when on the last member.
     Floating topics are reachable with `Mod+Arrow` from the root (nearest in that direction).
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - Invariants with summaries (no overlap, including the summary subtree) and with boundaries (each boundary rect
     contains all member subtree boxes).
   - The relationship path for a collapsed endpoint is `dashed` and targets the ancestor.
@@ -233,11 +233,11 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
   - `moveTo(root)` gives `null`.
   - A floating subtree never overlaps the main tree when its position is far away. An overlapping position is left as
     is: this is the user's choice, and there is no test for overlap.
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/mindmap-engine test`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass;** then build.
-- [ ] **Step 5: Commit.** `git commit -m "feat(mindmap-engine): summaries, boundaries, relationships, floating"`
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass;** then build.
+- [x] **Step 5: Commit.** `git commit -m "feat(mindmap-engine): summaries, boundaries, relationships, floating"`
 
 ### Task 4: Web – sync and store for new objects
 
@@ -266,15 +266,15 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
     belongs to a summary being added in the same batch.
   - Resolutions: `RANGE_NORMALISED` and `RELATIONSHIP_DROPPED` are applied silently from the result objects.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - `undo of a delete restores topic then relationship in one batch, in that order`
   - `ADD_SUMMARY batch contains no ADD_TOPIC for the summary topic`
   - `offline queue round-trips dirty relationships`
-- [ ] **Step 2: Run and confirm failure.**
+- [x] **Step 2: Run and confirm failure.**
   - Run: `pnpm --filter @board/web test -- mindmaps`
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run and confirm pass.**
-- [ ] **Step 5: Commit.** `git commit -m "feat(web): sync relationships, boundaries, summaries"`
+- [x] **Step 3: Implement.**
+- [x] **Step 4: Run and confirm pass.**
+- [x] **Step 5: Commit.** `git commit -m "feat(web): sync relationships, boundaries, summaries"`
 
 ### Task 5: Web – rendering and interaction; E2E; docs
 
@@ -312,17 +312,17 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
     after their last member, prefixed `Σ`. Relationships and boundaries are not shown.
   - Read-only users see everything and can select and follow, but not change.
 
-- [ ] **Step 1: Write failing tests:**
+- [x] **Step 1: Write failing tests:**
   - Shortcut tests (Mod+R, Mod+Shift+B, Mod+]).
   - E2E:
     - Create a relationship between two topics, label it, reload; it is still there.
     - Boundary over two siblings; drag one sibling away; the boundary covers only the other.
     - Summary topic with a child.
     - Double-click creates a floating topic; drag it onto the root, and it becomes a child.
-- [ ] **Step 2: Run and confirm failure.**
-- [ ] **Step 3: Implement**, plus docs (Polish notes in the plan and progress files).
-- [ ] **Step 4: Run the full check.**
+- [x] **Step 2: Run and confirm failure.**
+- [x] **Step 3: Implement**, plus docs (Polish notes in the plan and progress files).
+- [x] **Step 4: Run the full check.**
   - Run: `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm test:integration`,
     then the stack E2E.
   - Expected: PASS.
-- [ ] **Step 5: Commit.** `git commit -m "feat(web): mind map relationships, boundaries, summaries, floating topics; docs: MM3"`
+- [x] **Step 5: Commit.** `git commit -m "feat(web): mind map relationships, boundaries, summaries, floating topics; docs: MM3"`

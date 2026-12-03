@@ -1325,3 +1325,131 @@ Odstępstwa od planu / specyfikacji:
   podkreślenia `UNDERLINE` tylko bez własnej grubości obramowania, posortowane importy enumów w kontraktach.
 
 **Następny krok:** MM3 — struktura: relacje, granice, podsumowania, tematy swobodne.
+
+## Faza 8c MM3 – Mapy myśli: struktura — ukończone (2026-12-03)
+
+Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md` (część MM3), plan
+`docs/superpowers/plans/2026-12-02-mind-maps-mm3-structure.md` (zadania odhaczone), gałąź `feat/mind-maps`. Decyzje:
+addendum „MM3 – structure” w ADR-020.
+
+Co się zmieniło:
+
+- Kontrakty (`c23fc31`, `0782a4a`): `Relationship` (etykieta ≤ 200, dwa przesunięcia punktów kontrolnych, groty
+  `NONE` / `ARROW`), zakresy `Boundary` (tytuł ≤ 200) i `Summary` (`topicId`) z `memberIds` (1–500, unikalne), pola
+  tematu `summaryId` i `floatingPosition`; operacje `ADD/UPDATE/DELETE/RESTORE_RELATIONSHIP`, `_BOUNDARY`,
+  `_SUMMARY`; `MOVE_TOPIC` z `parentId: null` odpina temat; konflikty jako unia rozróżniana po `target`.
+- API (`92d6076`, `1cbaf2e`, `b9d3d2d`): migracja `20261203095535_mindmap_structure` (tabele
+  `mind_map_relationships`, `mind_map_ranges`, kolumny `summary_id`, `floating_x`, `floating_y` w `mind_map_topics`),
+  agregaty `Relationship` i `TopicRange`, normalizacja zakresów do najdłuższego ciągłego fragmentu żywych dzieci
+  (`RANGE_NORMALISED`), kaskady przy usuwaniu / przywracaniu tematów, `RELATIONSHIP_DROPPED`, limit 1 000 relacji.
+  Handler podzielony na współpracowników (`batch-state`, `batch-loader`, operacje tematów / relacji / zakresów,
+  `batch-conflicts`); `Topic.move` → `attach`.
+- `@board/mindmap-engine` (`a28331b`, `b0863db`, `cd5b674`): `buildTree` z zakresami i relacjami, układ poddrzew
+  swobodnych, obrysy granic (zagnieżdżone obejmują wewnętrzne), klamry podsumowań z tematem podsumowania (rezerwuje
+  miejsce), krzywe relacji (koniec ukryty przez zwinięcie → przerywana linia do najbliższego widocznego przodka),
+  `addBoundary` / `addSummary`, `detach` / `attach`, `addFloating` / `moveFloating`, nawigacja do tematu
+  podsumowania i między tematami swobodnymi.
+- Web — synchronizacja i store (`cf24d8b`, `606f850`, `a113f36`, `96110b6`): relacje / granice / podsumowania w store,
+  historii undo, diffie paczek i kolejce offline; `StateReconciler` wydzielony z `MindMapSync`; odzyskiwanie po
+  `*_EXISTS`; nowy temat swobodny = `ADD_TOPIC` + `MOVE_TOPIC` w jednej paczce.
+- Web — rysowanie (`f77e60e`, `ecf7065`): warstwy `boundary-layer` (pod wszystkim), `summary-layer` (z liniami
+  gałęzi), `relationship-layer` (nad liniami gałęzi, pod tematami), osobne zaznaczenie struktury
+  (`structureSelection`), konspekt z tematami podsumowań po ostatnim członku (`Σ`) i sekcją „Floating topics”.
+- Web — interakcja (`1783a35`, `fbbee7a`): narzędzie relacji (Mod+R lub przycisk; kliknięcie tematu tworzy relację,
+  Esc / kliknięcie obok anuluje), uchwyty punktów kontrolnych, edycja etykiety relacji i tytułu granicy podwójnym
+  kliknięciem, Delete / Backspace usuwa zaznaczoną relację lub granicę, granica Mod+Shift+B, podsumowanie Mod+] (od razu
+  edycja tematu podsumowania), pasek narzędzi na dole mapy (`Relationship`, `Boundary`, `Summary`), wpisy w menu
+  kontekstowym, podwójne kliknięcie pustego płótna tworzy temat swobodny, przeciągnięcie tematu > 80 px od każdego
+  tematu odpina go (`Detach as floating topic`), upuszczenie tematu swobodnego na temat przypina go. Tylko do odczytu:
+  widać wszystko, zaznaczanie działa, zmiany nie.
+- E2E stack (`98d82c3`, `e2e/stack/mindmap.spec.ts`), 4 nowe testy: relacja Goal → Budget przez Mod+R, etykieta
+  podwójnym kliknięciem na krzywej, po przeładowaniu nadal jest (Konva + snapshot API); granica nad dwoma rodzeństwem
+  (Mod+Shift+B), przeciągnięcie jednego na korzeń — granica obejmuje już tylko drugi temat (prostokąty Konva,
+  `memberIds` na serwerze, także po przeładowaniu); podsumowanie (Mod+]) z tematem „Total” i jego dzieckiem „Detail”
+  (konspekt `Σ Total`, snapshot, po przeładowaniu); podwójne kliknięcie pustego płótna tworzy temat swobodny (grupa
+  „Floating topics” w konspekcie), przeciągnięty na korzeń staje się jego dzieckiem (także po przeładowaniu).
+- Poprawka znaleziona przez E2E: uchwyty punktów kontrolnych zaznaczonej relacji między bliskimi tematami zasłaniają
+  środek krzywej, gdzie leży etykieta — pustej etykiety nie dało się otworzyć podwójnym kliknięciem (trafiało w uchwyt).
+  Podwójne kliknięcie uchwytu otwiera teraz edytor etykiety jego relacji (`use-map-pointer.ts`); test
+  `map-interaction.test.tsx` (RED przed poprawką: `editing` = `null`). Test E2E klika punkt krzywej, który sama krzywa
+  przyjmuje (sprawdzone `stage.getIntersection`), a osobny tymczasowy przebieg potwierdził poprawkę w przeglądarce.
+- Zrzuty ekranu (motyw Default i Dark: granica z tytułem i edytorem tytułu, podsumowanie, temat swobodny w edycji,
+  narzędzie relacji, relacja z etykietą i uchwytami, podgląd odpinania, konspekt) obejrzane ręcznie — poza powyższym
+  bez błędów rysowania.
+- Dokumentacja: `API.md` (operacje MM3 — z zadania 2), `DATABASE.md` (nowe tabele i kolumny), `DOMAIN_MODEL.md`
+  (struktura po stronie klienta, kolejność paczek), addendum ADR-020, `IMPLEMENTATION_PLAN.md` (MM3 odhaczone,
+  „Następny krok” → MM4).
+- Brak nowych zależności.
+
+Weryfikacja (uruchomione w worktree `feat/mind-maps`, na `98d82c3` + dokumentacja):
+
+| Sprawdzenie                                                                                                         | Wynik                                                                                                                                             |
+| ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check`                                                                                                 | Pliki w repozytorium OK (`prettier --check` na `git ls-files`); `pnpm format:check` zgłasza tylko 5 git-ignorowanych notatek `.superpowers/sdd/…` |
+| `pnpm lint`, `pnpm typecheck`                                                                                       | OK — 14/14, 13/13                                                                                                                                 |
+| `pnpm test --force`                                                                                                 | OK — web 545, mindmap-engine 391, api 272, canvas-engine 97, contracts 86, api-client 15, ui 7, utils 6                                           |
+| `pnpm build --force`                                                                                                | OK — 7/7                                                                                                                                          |
+| `pnpm test:integration`                                                                                             | OK — 12 zestawów / 101 testów                                                                                                                     |
+| Playwright full-stack (`playwright test --config playwright.stack.config.ts`, `E2E_BASE_URL=http://localhost:8088`) | OK — `mindmap` 13/13 (w tym 4 nowe); nowe testy `--repeat-each=3`: 12/12; cały zestaw stack 55/55                                                 |
+
+Stack do E2E jako osobny projekt Compose `mm-e2e` (`docker compose -p mm-e2e -f docker-compose.yml -f
+docker-compose.dev.yml -f <tymczasowy override poza repozytorium> up --build --renew-anon-volumes -d --wait`): nginx na
+`127.0.0.1:8088`, bez publikowania portów Postgresa / Redisa / MinIO / API, `WEB_URL` i `S3_PUBLIC_ENDPOINT` na
+`http://localhost:8088`, osobne tagi obrazów (`mm-e2e/*`); stack użytkownika (`board`, port 80) nietknięty. Po testach
+`down -v` tylko projektu `mm-e2e`.
+
+Decyzje (rulingi) w trakcie MM3 odbiegające od planu / specyfikacji:
+
+- S1: zakres jako jawna lista `memberIds` normalizowana do najdłuższego ciągłego fragmentu (spec: pierwszy / ostatni
+  id dziecka); jedna tabela `mind_map_ranges` zamiast `mind_map_boundaries` / `mind_map_summaries`.
+- S2: klient nie wysyła `ADD/DELETE/RESTORE_TOPIC` dla tematu podsumowania, którego podsumowanie jest dodawane /
+  usuwane / przywracane w tej samej paczce (robi to serwer).
+- S3: `ADD_TOPIC` to zmiana struktury rodzica — zakresy rodzica są normalizowane (wstawienie rodzeństwa w środek
+  zakresu dzieli go; zostaje dłuższa część).
+- S4 / S6: `RESTORE_TOPIC` tematu podsumowania przywraca też podsumowanie; temat podsumowania nigdy nie jest
+  podpinany gdzie indziej — gdy rodzic nie żyje, oba zostają usunięte, wynik to `RANGE_NORMALISED` z usuniętymi
+  obiektami (klient cofa optymistyczne przywrócenie).
+- S5: handler operacji podzielony na współpracowników w warstwie `application/` (zachowanie bez zmian).
+- S7: temat podsumowania osiągalny z klawiatury także wtedy, gdy ostatni członek ma dzieci (wyjście „na zewnątrz” z
+  końca łańcucha ostatniego potomka lub ze zwiniętego ostatniego członka).
+- S8: brak granic / podsumowań przez obie strony korzenia układu `MAP` (zaznaczenie po obu stronach nic nie tworzy;
+  dane z serwera rysowane po pierwszej stronie).
+- S9 → S10: plan zakładał kolejność paczki bez wyjątków; zostaje kolejność planu, ale `ADD` zakresu, którego rodzic
+  zyskuje / traci / zmienia kolejność dzieci przez `MOVE_TOPIC` w tej samej paczce, czeka na następną paczkę
+  (wstrzymane podsumowanie wstrzymuje ruchy i relacje wymagające jego tematu) — kosztem jednej dodatkowej rundy.
+- S11: zadanie 5 podzielone na 5a (rysowanie, konspekt), 5b (interakcja), 5c (E2E, dokumentacja, pełne sprawdzenie).
+- M0 (z MM2): istniejące nazwy w kodzie wygrywają z nazwami z planu (`Topic.move` → `attach`, `structureSelection`
+  osobno od zaznaczenia tematów, `treeExtrasOf`, `structure-commands.ts`, `structure-tool-store.ts`).
+- Ponad plan: przesunięcie tematu swobodnego upuszczeniem na wolne miejsce (ta sama reguła 80 px); po usunięciu
+  relacji / granicy zaznaczany jest temat źródłowy / pierwszy członek; podwójne kliknięcie uchwytu relacji edytuje
+  etykietę (poprawka z E2E). Bez „Edit label” w menu kontekstowym (Radix oddaje fokus i od razu zatwierdzałby pole) i
+  bez podglądu linii przy wyborze celu relacji (kursor krzyżyk i podpowiedź).
+- Skróty Mod+R, Mod+Shift+B, Mod+] sprawdzone w Chromium (Playwright, headless, macOS → ⌘): docierają do strony i
+  wykonują akcje edytora (strona się nie przeładowała). Zastrzeżenie jak w MM2: Playwright wysyła klawisze przez CDP
+  prosto do renderera, więc nie sprawdza, czy interfejs przeglądarki przechwyciłby prawdziwe naciśnięcie; Firefox i
+  Safari niesprawdzone.
+
+Znane ograniczenia (widoczne dla użytkownika):
+
+- Mod+] jest nieosiągalny na układach, gdzie `]` wymaga AltGr (niemiecki: AltGr+9) — podsumowanie zostaje w pasku
+  narzędzi i menu kontekstowym.
+- Temat swobodny trzeba przesunąć o ponad 80 px (ekranowych) od każdego tematu — także od swojego starego miejsca, więc
+  w praktyce o 80 px plus swój rozmiar; przy 60–80 px nie ma ani celu, ani odpięcia i temat wraca na miejsce.
+- `ADD` zakresu nad dziećmi przeniesionymi w tej samej paczce czeka na następną paczkę (S10) — granica / podsumowanie
+  pojawia się na serwerze chwilę później (jedna dodatkowa runda).
+- Wstawienie rodzeństwa w środek zakresu dzieli zakres (zostaje dłuższa część) — S3.
+- Granice nie zajmują miejsca w układzie: tytuł granicy nachodzi na górną krawędź pierwszego tematu, klamra
+  podsumowania stoi tuż przy prawej krawędzi granicy nad tymi samymi tematami, sąsiednie granice nachodzą na siebie o
+  ok. 4 px (obserwacje ze zrzutów, niepoprawiane).
+- Zaznaczenie relacji / granicy nie trafia do historii undo (undo usunięcia przywraca obiekt bez zaznaczenia);
+  zaznaczenie struktury zostaje po przełączeniu do konspektu, gdzie Delete usunęłoby niewidoczny tam obiekt.
+- Przesunięcia uchwytów relacji do zwiniętego końca liczą się względem widocznego przodka.
+
+Odłożone (technicznie, do końcowego review gałęzi): `use-map-pointer.ts` 409 linii i `mindmap-store.ts` 814 linii
+(kandydaci do podziału), `TopicNode.summaryId` / `floatingPosition` w silniku nadal opcjonalne (48 błędów typów w
+testach przy zmianie), brak indeksu dla wyszukiwania relacji po końcu (`from_topic_id` / `to_topic_id`),
+`pointercancel` przy przeciąganiu tematu / panoramowaniu traktowany jak puszczenie (wcześniejsze zachowanie), pozostałe
+drobne uwagi z review zadań 1–5 w notatkach SDD.
+
+**Następny krok:** MM4 — widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego
+tekstu / list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.
