@@ -50,19 +50,21 @@ model Board {
   archivedAt   DateTime?       @map("archived_at") @db.Timestamptz(3)
   deletedAt    DateTime?       @map("deleted_at") @db.Timestamptz(3)
 
-  favorites   BoardFavorite[]
-  permissions BoardPermission[]
-  invitations BoardInvitation[]
-  shareLinks  ShareLink[]
+  favorites            BoardFavorite[]
+  permissions          BoardPermission[]
+  invitations          BoardInvitation[]
+  shareLinks           ShareLink[]
   /// Canvas context (canvas.prisma); removed with the board.
-  canvasState BoardCanvasState?
-  elements    CanvasElement[]
-  operations  BoardOperation[]
+  canvasState          BoardCanvasState?
+  elements             CanvasElement[]
+  operations           BoardOperation[]
   /// Mind maps context (mindmaps.prisma); removed with the board.
-  mindMap           MindMap?
-  mindMapTopics     MindMapTopic[]
-  mindMapOperations MindMapOperation[]
-  mindMapViewStates MindMapViewState[]
+  mindMap              MindMap?
+  mindMapTopics        MindMapTopic[]
+  mindMapRelationships MindMapRelationship[]
+  mindMapRanges        MindMapRange[]
+  mindMapOperations    MindMapOperation[]
+  mindMapViewStates    MindMapViewState[]
 
   /// Workspace board lists filtered by status, newest first.
   @@index([workspaceId, status, updatedAt])

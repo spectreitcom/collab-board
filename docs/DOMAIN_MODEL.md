@@ -226,8 +226,15 @@ view for snapshots, changes and the own view state, edit for operations; whitebo
 - `Topic` — `parentId`, `orderKey` (fractional index), `side` (`LEFT` | `RIGHT`, root children only), `title` (plain
   text, ≤ 2 000 characters), content (MM2): `note` (Markdown), `markers`, `labels`, `hyperlink`, `image`
   (`{ assetId, width }`), `style` (overrides of the theme), `version`, `deletedAt`. `isRoot` is `id === boardId`.
-  Behaviour: `create`, `changes(changes)`, `update(changes)` (`rename` delegates to it), `move`, `delete`,
-  `undelete`, `requireVersion`; the root cannot be deleted or moved (`ROOT_TOPIC_IMMUTABLE`).
+  Structure (MM3): `summaryId` (topic of a summary), `floatingPosition` (floating topics: no parent, not the root).
+  Behaviour: `create`, `changes(changes)`, `update(changes)` (`rename` delegates to it), `attach`, `detach`, `delete`,
+  `undelete`, `requireVersion`; the root cannot be deleted, moved or detached (`ROOT_TOPIC_IMMUTABLE`), a summary topic
+  stays under its summary's parent (`SUMMARY_TOPIC_FIXED`).
+- `Relationship` (MM3) — `fromTopicId`, `toTopicId` (two different live topics of the map), `label`, `controls`,
+  `startArrow`, `endArrow`, `version`, `deletedAt`. At most 1 000 live per map (`RELATIONSHIP_LIMIT_EXCEEDED`).
+- `TopicRange` (MM3) — a boundary (`title`) or summary (`topicId`) over `memberIds` of `parentTopicId`, kept as the
+  longest contiguous run of live ordinary children (`normalizeRange`); `version`, `deletedAt`. Stored in
+  `mind_map_ranges` (`kind` `BOUNDARY` | `SUMMARY`).
 
 **Domain service:** `TopicTree` (pure) — `resolveParent` (nearest live ancestor of a requested parent, for
 re-attachment), `createsCycle`, `sideFor`.
@@ -238,7 +245,9 @@ re-attachment), `createsCycle`, `sideFor`.
 - No cycles; a move that would create one is skipped and reported (`MOVE_REJECTED`), the rest of the batch commits.
 - Adding, moving or reordering children does not change the parent's version; an add or move under a deleted parent
   is re-attached to the nearest surviving ancestor (`REATTACHED`).
-- Deleting a topic soft-deletes its subtree; `RESTORE_TOPIC` restores it (undo).
+- Deleting a topic soft-deletes its subtree, the relationships touching it and the summary of a deleted summary topic;
+  `RESTORE_TOPIC` restores it (undo). Ranges of parents whose children moved, were deleted or restored are normalised
+  at the end of the batch (`RANGE_NORMALISED`) or deleted when empty.
 - At most 10 000 live topics per map (`TOPIC_LIMIT_EXCEEDED`); batches of at most 200 operations, atomic and
   idempotent by `operationId`; a stale `expectedVersion` rejects the whole batch (`VERSION_CONFLICT`).
 - Folding is per-user view state (`collapsed` topic ids), not document content: unversioned, outside the journal and

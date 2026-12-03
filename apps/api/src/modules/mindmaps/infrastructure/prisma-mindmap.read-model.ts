@@ -1,8 +1,11 @@
 import {
   type CommittedMindMapOperation,
+  MindMapBoundarySchema,
   type MindMapOperation,
-  type MindMapSettings,
+  MindMapRelationshipSchema,
   MindMapSettingsSchema,
+  type MindMapSnapshot,
+  MindMapSummarySchema,
   type MindMapTopic,
   MindMapTopicSchema,
 } from '@board/contracts';
@@ -10,20 +13,30 @@ import { Injectable } from '@nestjs/common';
 
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
-import { journalSettingsToView, journalTopicsToViews } from '../application/views';
+import {
+  journalSettingsToView,
+  journalStructureToViews,
+  journalTopicsToViews,
+} from '../application/views';
 import type { MindMapReadModel } from '../application/ports';
 import type { MindMapJournalResult } from '../domain';
 
 const ROOT_TITLE = 'Central Topic';
 
+const isoDates = (row: { createdAt: Date; updatedAt: Date; deletedAt: Date | null }) => ({
+  createdAt: row.createdAt.toISOString(),
+  updatedAt: row.updatedAt.toISOString(),
+  deletedAt: row.deletedAt?.toISOString() ?? null,
+});
+
 @Injectable()
 export class PrismaMindMapReadModel implements MindMapReadModel {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** REPEATABLE READ: the revision, settings and topics come from the same database snapshot. */
+  /** REPEATABLE READ: the revision, settings, topics and structure come from the same database snapshot. */
   snapshot(
     boardId: string,
-  ): Promise<{ revision: bigint; settings: MindMapSettings; topics: MindMapTopic[] }> {
+  ): Promise<{ revision: bigint } & Omit<MindMapSnapshot, 'boardId' | 'revision'>> {
     return this.prisma.$transaction(
       async (db) => {
         const map = await db.mindMap.findUnique({ where: { boardId } });
@@ -32,11 +45,23 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
             revision: 0n,
             settings: MindMapSettingsSchema.parse({ layout: 'MAP', version: 1 }),
             topics: [await this.virtualRoot(db, boardId)],
+            relationships: [],
+            boundaries: [],
+            summaries: [],
           };
         }
+        const live = { boardId, deletedAt: null };
         const rows = await db.mindMapTopic.findMany({
-          where: { boardId, deletedAt: null },
+          where: live,
           orderBy: [{ orderKey: 'asc' }, { id: 'asc' }],
+        });
+        const relationships = await db.mindMapRelationship.findMany({
+          where: live,
+          orderBy: { createdAt: 'asc' },
+        });
+        const ranges = await db.mindMapRange.findMany({
+          where: live,
+          orderBy: { createdAt: 'asc' },
         });
         return {
           revision: map.revision,
@@ -47,17 +72,26 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
             lineStyle: map.lineStyle,
             version: map.version,
           }),
-          topics: rows.map((row) =>
+          topics: rows.map(({ floatingX, floatingY, ...row }) =>
             MindMapTopicSchema.parse({
               ...row,
               // Rows inserted without the MM2 columns (or before them) may hold NULL arrays (as in `topicFromRow`).
               markers: row.markers ?? [],
               labels: row.labels ?? [],
-              createdAt: row.createdAt.toISOString(),
-              updatedAt: row.updatedAt.toISOString(),
-              deletedAt: row.deletedAt?.toISOString() ?? null,
+              floatingPosition:
+                floatingX === null || floatingY === null ? null : { x: floatingX, y: floatingY },
+              ...isoDates(row),
             }),
           ),
+          relationships: relationships.map((row) =>
+            MindMapRelationshipSchema.parse({ ...row, ...isoDates(row) }),
+          ),
+          boundaries: ranges
+            .filter((row) => row.kind === 'BOUNDARY')
+            .map((row) => MindMapBoundarySchema.parse({ ...row, ...isoDates(row) })),
+          summaries: ranges
+            .filter((row) => row.kind === 'SUMMARY')
+            .map((row) => MindMapSummarySchema.parse({ ...row, ...isoDates(row) })),
         };
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
@@ -88,9 +122,7 @@ export class PrismaMindMapReadModel implements MindMapReadModel {
               clientId: row.clientId,
               operations: row.payload as MindMapOperation[],
               topics: journalTopicsToViews(result.topics),
-              relationships: [],
-              boundaries: [],
-              summaries: [],
+              ...journalStructureToViews(result),
               settings: journalSettingsToView(result.settings),
               createdAt: row.createdAt.toISOString(),
             };

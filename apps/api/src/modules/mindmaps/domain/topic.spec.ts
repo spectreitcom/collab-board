@@ -1,5 +1,9 @@
 import { UserId } from '../../../shared/domain';
-import { RootTopicImmutableException, TopicVersionConflictException } from './mindmap.exceptions';
+import {
+  RootTopicImmutableException,
+  SummaryTopicFixedException,
+  TopicVersionConflictException,
+} from './mindmap.exceptions';
 import { Topic } from './topic';
 
 const BOARD = '11111111-1111-4111-8111-111111111111';
@@ -46,12 +50,55 @@ describe('Topic', () => {
     expect(topic.title).toBe('Renamed');
   });
 
-  it('rejects move and delete of the root', () => {
+  it('rejects move, detach and delete of the root', () => {
     const topic = root();
-    expect(() => topic.move({ parentId: CHILD, orderKey: 'a1', side: null }, actor, now)).toThrow(
+    expect(() => topic.attach({ parentId: CHILD, orderKey: 'a1', side: null }, actor, now)).toThrow(
+      RootTopicImmutableException,
+    );
+    expect(() => topic.detach({ x: 0, y: 0 }, 'a1', actor, now)).toThrow(
       RootTopicImmutableException,
     );
     expect(() => topic.delete(actor, now)).toThrow(RootTopicImmutableException);
+  });
+
+  it('detaches to a floating position and attaches again', () => {
+    const topic = child();
+    topic.detach({ x: 120, y: -30 }, 'a5', actor, later);
+    expect(topic.toSnapshot()).toMatchObject({
+      parentId: null,
+      side: null,
+      orderKey: 'a5',
+      floatingPosition: { x: 120, y: -30 },
+      version: 2,
+    });
+    topic.attach({ parentId: BOARD, orderKey: 'a1', side: 'LEFT' }, actor, later);
+    expect(topic.toSnapshot()).toMatchObject({
+      parentId: BOARD,
+      side: 'LEFT',
+      floatingPosition: null,
+      version: 3,
+    });
+  });
+
+  it('keeps a summary topic under its parent', () => {
+    const topic = Topic.create({
+      id: CHILD,
+      boardId: BOARD,
+      parentId: BOARD,
+      orderKey: 'a0',
+      side: 'RIGHT',
+      title: 'Summary',
+      summaryId: '33333333-3333-4333-8333-333333333333',
+      actorId: actor,
+      now,
+    });
+    expect(() => topic.detach({ x: 0, y: 0 }, 'a0', actor, now)).toThrow(
+      SummaryTopicFixedException,
+    );
+    const other = '44444444-4444-4444-8444-444444444444';
+    expect(() => topic.attach({ parentId: other, orderKey: 'a0', side: null }, actor, now)).toThrow(
+      SummaryTopicFixedException,
+    );
   });
 
   it('increments the version on every change', () => {
@@ -59,7 +106,7 @@ describe('Topic', () => {
     expect(topic.version).toBe(1);
     topic.rename('New', actor, later);
     expect(topic.version).toBe(2);
-    topic.move({ parentId: BOARD, orderKey: 'a1', side: 'LEFT' }, actor, later);
+    topic.attach({ parentId: BOARD, orderKey: 'a1', side: 'LEFT' }, actor, later);
     expect(topic.version).toBe(3);
     expect(topic.side).toBe('LEFT');
   });

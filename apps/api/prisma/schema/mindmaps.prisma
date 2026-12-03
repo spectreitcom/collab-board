@@ -43,6 +43,11 @@ model MindMapTopic {
   image     Json?
   /// Style overrides (fill, shape, borderColor, textColor, fontSize, bold, italic); replaced as a whole.
   style     Json      @default("{}")
+  /// Set on the topic of a summary (mind_map_ranges.id, kind SUMMARY).
+  summaryId String?   @map("summary_id") @db.Uuid
+  /// Floating topics only (no parent, not the root): position relative to the root centre.
+  floatingX Float?    @map("floating_x")
+  floatingY Float?    @map("floating_y")
   /// Optimistic concurrency; incremented by every committed change.
   version   Int       @default(1)
   createdBy String    @map("created_by") @db.Uuid
@@ -58,6 +63,55 @@ model MindMapTopic {
   @@index([boardId, deletedAt])
   @@index([boardId, parentId])
   @@map("mind_map_topics")
+}
+
+/// A free link between two topics of one map. Soft-deleted with its endpoints; ids are unique per board.
+model MindMapRelationship {
+  id          String    @db.Uuid
+  boardId     String    @map("board_id") @db.Uuid
+  fromTopicId String    @map("from_topic_id") @db.Uuid
+  toTopicId   String    @map("to_topic_id") @db.Uuid
+  label       String    @default("") @db.VarChar(200)
+  /// Two Bezier control offsets [{ dx, dy }, { dx, dy }] (source end, target end).
+  controls    Json
+  /// NONE | ARROW
+  startArrow  String    @map("start_arrow") @db.VarChar(8)
+  endArrow    String    @map("end_arrow") @db.VarChar(8)
+  version     Int       @default(1)
+  createdAt   DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @map("updated_at") @db.Timestamptz(3)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, id])
+  @@index([boardId, deletedAt])
+  @@map("mind_map_relationships")
+}
+
+/// A boundary or a summary over contiguous sibling topics of `parentTopicId` (one id space per board).
+model MindMapRange {
+  id            String    @db.Uuid
+  boardId       String    @map("board_id") @db.Uuid
+  /// BOUNDARY | SUMMARY
+  kind          String    @db.VarChar(16)
+  parentTopicId String    @map("parent_topic_id") @db.Uuid
+  /// Members in sibling order, normalised to a contiguous run by the server.
+  memberIds     String[]  @map("member_ids") @db.Uuid
+  /// SUMMARY only: the summary topic.
+  topicId       String?   @map("topic_id") @db.Uuid
+  /// BOUNDARY only.
+  title         String    @default("") @db.VarChar(200)
+  version       Int       @default(1)
+  createdAt     DateTime  @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime  @map("updated_at") @db.Timestamptz(3)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  board Board @relation(fields: [boardId], references: [id], onDelete: Cascade)
+
+  @@id([boardId, id])
+  @@index([boardId, parentTopicId])
+  @@map("mind_map_ranges")
 }
 
 /// A committed mind map operation batch; one revision per batch.

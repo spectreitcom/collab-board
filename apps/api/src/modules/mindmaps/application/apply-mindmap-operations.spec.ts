@@ -21,12 +21,20 @@ import {
   type MindMapProps,
   type MindMapRepository,
   MindMapEditDeniedException,
+  Relationship,
+  RelationshipLimitExceededException,
+  type RelationshipProps,
+  type RelationshipRepository,
   RootTopicImmutableException,
   Topic,
   TopicAssetNotUsableException,
   TopicLimitExceededException,
   type TopicProps,
+  TopicRange,
+  type TopicRangeProps,
+  type TopicRangeRepository,
   type TopicRepository,
+  compareSiblings,
 } from '../domain';
 import {
   ApplyMindMapOperationsCommand,
@@ -68,6 +76,8 @@ class InMemoryTopics implements TopicRepository {
       hyperlink: null,
       image: null,
       style: {},
+      summaryId: null,
+      floatingPosition: null,
       version: 1,
       createdBy: alice,
       updatedBy: alice,
@@ -113,6 +123,14 @@ class InMemoryTopics implements TopicRepository {
     }
     return Promise.resolve(out);
   }
+  liveChildrenOrdered(boardId: string, parentId: string): Promise<Topic[]> {
+    return Promise.resolve(
+      [...this.rows.values()]
+        .filter((r) => r.boardId === boardId && r.deletedAt === null && r.parentId === parentId)
+        .sort(compareSiblings)
+        .map((r) => Topic.restore(r)),
+    );
+  }
   countLive(boardId: string): Promise<number> {
     let count = 0;
     for (const r of this.rows.values()) if (r.boardId === boardId && r.deletedAt === null) count++;
@@ -120,6 +138,79 @@ class InMemoryTopics implements TopicRepository {
   }
   saveAll(topics: readonly Topic[]): Promise<void> {
     for (const t of topics) this.rows.set(t.id, t.toSnapshot());
+    return Promise.resolve();
+  }
+}
+
+class InMemoryRelationships implements RelationshipRepository {
+  readonly rows = new Map<string, RelationshipProps>();
+  seed(props: Pick<RelationshipProps, 'id' | 'fromTopicId' | 'toTopicId'>): RelationshipProps {
+    const row: RelationshipProps = {
+      boardId: BOARD,
+      label: '',
+      controls: [
+        { dx: 0, dy: 0 },
+        { dx: 0, dy: 0 },
+      ],
+      startArrow: 'NONE',
+      endArrow: 'ARROW',
+      version: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+      deletedAt: null,
+      ...props,
+    };
+    this.rows.set(row.id, row);
+    return row;
+  }
+  findByIds(boardId: string, ids: readonly string[]): Promise<Relationship[]> {
+    return Promise.resolve(
+      ids
+        .map((i) => this.rows.get(i))
+        .filter((r): r is RelationshipProps => r?.boardId === boardId)
+        .map((r) => Relationship.restore(r)),
+    );
+  }
+  findLiveTouching(boardId: string, topicIds: readonly string[]): Promise<Relationship[]> {
+    const ids = new Set(topicIds);
+    return Promise.resolve(
+      [...this.rows.values()]
+        .filter((r) => r.boardId === boardId && r.deletedAt === null)
+        .filter((r) => ids.has(r.fromTopicId) || ids.has(r.toTopicId))
+        .map((r) => Relationship.restore(r)),
+    );
+  }
+  countLive(boardId: string): Promise<number> {
+    return Promise.resolve(
+      [...this.rows.values()].filter((r) => r.boardId === boardId && r.deletedAt === null).length,
+    );
+  }
+  saveAll(relationships: readonly Relationship[]): Promise<void> {
+    for (const r of relationships) this.rows.set(r.id, r.toSnapshot());
+    return Promise.resolve();
+  }
+}
+
+class InMemoryRanges implements TopicRangeRepository {
+  readonly rows = new Map<string, TopicRangeProps>();
+  findByIds(boardId: string, ids: readonly string[]): Promise<TopicRange[]> {
+    return Promise.resolve(
+      ids
+        .map((i) => this.rows.get(i))
+        .filter((r): r is TopicRangeProps => r?.boardId === boardId)
+        .map((r) => TopicRange.restore(r)),
+    );
+  }
+  findLiveByParents(boardId: string, parentTopicIds: readonly string[]): Promise<TopicRange[]> {
+    const ids = new Set(parentTopicIds);
+    return Promise.resolve(
+      [...this.rows.values()]
+        .filter((r) => r.boardId === boardId && r.deletedAt === null && ids.has(r.parentTopicId))
+        .map((r) => TopicRange.restore(r)),
+    );
+  }
+  saveAll(ranges: readonly TopicRange[]): Promise<void> {
+    for (const r of ranges) this.rows.set(r.id, r.toSnapshot());
     return Promise.resolve();
   }
 }
@@ -176,6 +267,8 @@ function setup(canEdit = true) {
   const topics = new InMemoryTopics();
   topics.seed({ id: BOARD, parentId: null, title: 'Central Topic' });
   const maps = new InMemoryMaps();
+  const relationships = new InMemoryRelationships();
+  const ranges = new InMemoryRanges();
   const journal = new InMemoryJournal();
   const directory: BoardDirectory = {
     access: (boardId): Promise<BoardAccessSummary | null> => {
@@ -203,6 +296,8 @@ function setup(canEdit = true) {
     tx,
     maps,
     topics,
+    relationships,
+    ranges,
     journal,
     assetDirectory,
     clock,
@@ -229,7 +324,17 @@ function setup(canEdit = true) {
   const viewStates = new InMemoryViewStates();
   const saveView = new SaveMindMapViewStateHandler(access, topics, viewStates, clock);
   const getView = new GetMindMapViewStateHandler(access, viewStates);
-  return { topics, maps, journal, published, apply, saveView, getView };
+  return {
+    topics,
+    relationships,
+    ranges,
+    maps,
+    journal,
+    published,
+    apply,
+    saveView,
+    getView,
+  };
 }
 
 const add = (
@@ -605,6 +710,271 @@ describe('ApplyMindMapOperationsHandler', () => {
     const { apply, topics } = setup();
     for (let i = 1; i < 10_000; i++) topics.seed({ id: id(), parentId: BOARD });
     await expect(apply(alice, [add(id(), BOARD)])).rejects.toThrow(TopicLimitExceededException);
+  });
+});
+
+const CONTROLS: [{ dx: number; dy: number }, { dx: number; dy: number }] = [
+  { dx: 10, dy: 0 },
+  { dx: -10, dy: 0 },
+];
+const addRelationship = (relationshipId: string, from: string, to: string): MindMapOperation => ({
+  type: 'ADD_RELATIONSHIP',
+  relationshipId,
+  payload: {
+    fromTopicId: from,
+    toTopicId: to,
+    label: '',
+    controls: CONTROLS,
+    startArrow: 'NONE',
+    endArrow: 'ARROW',
+  },
+});
+const addBoundary = (boundaryId: string, parentTopicId: string, memberIds: string[]) =>
+  ({
+    type: 'ADD_BOUNDARY',
+    boundaryId,
+    payload: { parentTopicId, memberIds, title: '' },
+  }) satisfies MindMapOperation;
+const detach = (topicId: string, expectedVersion: number, x = 100, y = 50): MindMapOperation => ({
+  type: 'MOVE_TOPIC',
+  topicId,
+  expectedVersion,
+  payload: { parentId: null, orderKey: 'a0', side: null, floatingPosition: { x, y } },
+});
+
+/** Root children `a1`..`aN` in sibling order. */
+function seedChildren(topics: InMemoryTopics, n: number): string[] {
+  const ids = Array.from({ length: n }, () => id());
+  ids.forEach((topicId, i) => topics.seed({ id: topicId, parentId: BOARD, orderKey: `a${i + 1}` }));
+  return ids;
+}
+
+describe('ApplyMindMapOperationsHandler – structure', () => {
+  it('moving a boundary member to another parent shrinks the boundary (RANGE_NORMALISED)', async () => {
+    const { apply, topics, ranges } = setup();
+    const [a, b, c, x] = seedChildren(topics, 4) as [string, string, string, string];
+    const boundary = id();
+    const added = await apply(alice, [addBoundary(boundary, BOARD, [a, b, c])]);
+    expect(added.boundaries).toMatchObject([{ id: boundary, memberIds: [a, b, c], version: 1 }]);
+
+    const result = await apply(alice, [move(a, 1, x)]);
+    expect(result.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: boundary }]);
+    expect(result.boundaries).toMatchObject([
+      { id: boundary, memberIds: [b, c], version: 2, deletedAt: null },
+    ]);
+    expect(ranges.rows.get(boundary)).toMatchObject({ memberIds: [b, c], version: 2 });
+  });
+
+  it('ADD_BOUNDARY normalises its members and rejects a range without live ordinary children', async () => {
+    const { apply, topics } = setup();
+    const [a, b, c] = seedChildren(topics, 3) as [string, string, string];
+    const result = await apply(alice, [addBoundary(id(), BOARD, [a, c])]);
+    expect(result.boundaries[0]!.memberIds).toEqual([a]);
+    expect(result.resolutions).toEqual([
+      { kind: 'RANGE_NORMALISED', rangeId: result.boundaries[0]!.id },
+    ]);
+    await expect(apply(alice, [addBoundary(id(), b, [a])])).rejects.toMatchObject({
+      reason: 'RANGE_INVALID',
+      category: 'RULE_VIOLATION',
+    });
+  });
+
+  it('deleting the last member deletes the boundary', async () => {
+    const { apply, topics, ranges } = setup();
+    const [a] = seedChildren(topics, 2) as [string, string];
+    const boundary = id();
+    await apply(alice, [addBoundary(boundary, BOARD, [a])]);
+    const result = await apply(alice, [del(a, 1)]);
+    expect(result.boundaries).toMatchObject([
+      { id: boundary, memberIds: [a], deletedAt: NOW.toISOString() },
+    ]);
+    expect(ranges.rows.get(boundary)?.deletedAt).toEqual(NOW);
+
+    // Undo restores the member and the boundary together.
+    const undo = await apply(alice, [
+      { type: 'RESTORE_BOUNDARY', boundaryId: boundary, expectedVersion: 2, payload: {} },
+      restore(a, 2),
+    ]);
+    expect(undo.resolutions).toEqual([]);
+    expect(ranges.rows.get(boundary)).toMatchObject({ deletedAt: null, memberIds: [a] });
+  });
+
+  it('deleting a topic deletes its relationships; RESTORE_RELATIONSHIP with deleted other endpoint → RELATIONSHIP_DROPPED, batch commits', async () => {
+    const { apply, topics, relationships } = setup();
+    const [a, b, c] = seedChildren(topics, 3) as [string, string, string];
+    const ab = id();
+    const bc = id();
+    await apply(alice, [addRelationship(ab, a, b), addRelationship(bc, b, c)]);
+
+    const deleted = await apply(alice, [del(a, 1)]);
+    expect(deleted.relationships).toMatchObject([
+      { id: ab, deletedAt: NOW.toISOString(), version: 2 },
+    ]);
+    expect(relationships.rows.get(bc)?.deletedAt).toBeNull();
+
+    const result = await apply(alice, [
+      { type: 'RESTORE_RELATIONSHIP', relationshipId: ab, expectedVersion: 2, payload: {} },
+      rename(c, 1, 'Still saved'),
+    ]);
+    expect(result.resolutions).toEqual([{ kind: 'RELATIONSHIP_DROPPED', relationshipId: ab }]);
+    expect(result.revision).toBe('3');
+    expect(relationships.rows.get(ab)?.deletedAt).toEqual(NOW);
+    expect(topics.rows.get(c)?.title).toBe('Still saved');
+  });
+
+  it('relationship endpoints must be topics of the map; the 1 001st live relationship is rejected', async () => {
+    const { apply, topics, relationships } = setup();
+    const [a, b] = seedChildren(topics, 2) as [string, string];
+    await expect(apply(alice, [addRelationship(id(), a, id())])).rejects.toMatchObject({
+      reason: 'TOPIC_NOT_FOUND',
+    });
+    for (let i = 0; i < 1000; i++) relationships.seed({ id: id(), fromTopicId: a, toTopicId: b });
+    await expect(apply(alice, [addRelationship(id(), a, b)])).rejects.toThrow(
+      RelationshipLimitExceededException,
+    );
+  });
+
+  it('ADD_SUMMARY creates summary topic with summaryId; DELETE_SUMMARY deletes the summary topic subtree', async () => {
+    const { apply, topics, ranges, journal } = setup();
+    const [a, b] = seedChildren(topics, 2) as [string, string];
+    const summary = id();
+    const summaryTopic = id();
+    const added = await apply(alice, [
+      {
+        type: 'ADD_SUMMARY',
+        summaryId: summary,
+        payload: { parentTopicId: BOARD, memberIds: [a, b], topicId: summaryTopic, title: 'Sum' },
+      },
+    ]);
+    expect(added.summaries).toMatchObject([
+      { id: summary, parentTopicId: BOARD, memberIds: [a, b], topicId: summaryTopic, version: 1 },
+    ]);
+    expect(added.topics).toMatchObject([
+      { id: summaryTopic, parentId: BOARD, summaryId: summary, title: 'Sum', version: 1 },
+    ]);
+    expect(journal.entries[0]!.result.summaries).toHaveLength(1);
+
+    // The summary topic is not an ordinary child: it is never a range member.
+    await expect(apply(alice, [addBoundary(id(), BOARD, [summaryTopic])])).rejects.toMatchObject({
+      reason: 'RANGE_INVALID',
+    });
+    const child = id();
+    await apply(alice, [add(child, summaryTopic)]);
+
+    const deleted = await apply(alice, [
+      { type: 'DELETE_SUMMARY', summaryId: summary, expectedVersion: 1, payload: {} },
+    ]);
+    expect(deleted.summaries).toMatchObject([{ id: summary, deletedAt: NOW.toISOString() }]);
+    expect(deleted.topics.map((t) => t.id).sort()).toEqual([summaryTopic, child].sort());
+    for (const t of [summaryTopic, child]) expect(topics.rows.get(t)?.deletedAt).toEqual(NOW);
+
+    const restored = await apply(alice, [
+      { type: 'RESTORE_SUMMARY', summaryId: summary, expectedVersion: 2, payload: {} },
+    ]);
+    expect(restored.topics.map((t) => t.id)).toEqual([summaryTopic]);
+    expect(ranges.rows.get(summary)?.deletedAt).toBeNull();
+    expect(topics.rows.get(child)?.deletedAt).toEqual(NOW);
+  });
+
+  it('deleting the summary topic deletes its summary; emptying the summary deletes its topic', async () => {
+    const { apply, topics, ranges } = setup();
+    const [a, b] = seedChildren(topics, 2) as [string, string];
+    const addSummary = (summaryId: string, topicId: string, memberIds: string[]) =>
+      ({
+        type: 'ADD_SUMMARY',
+        summaryId,
+        payload: { parentTopicId: BOARD, memberIds, topicId, title: '' },
+      }) satisfies MindMapOperation;
+    const s1 = id();
+    const t1 = id();
+    const s2 = id();
+    const t2 = id();
+    await apply(alice, [addSummary(s1, t1, [a]), addSummary(s2, t2, [b])]);
+
+    await apply(alice, [del(t1, 1)]);
+    expect(ranges.rows.get(s1)?.deletedAt).toEqual(NOW);
+
+    const result = await apply(alice, [del(b, 1)]);
+    expect(result.summaries).toMatchObject([{ id: s2, deletedAt: NOW.toISOString() }]);
+    expect(topics.rows.get(t2)?.deletedAt).toEqual(NOW);
+  });
+
+  it('detach to floating and re-attach', async () => {
+    const { apply, topics } = setup();
+    const [a] = seedChildren(topics, 1) as [string];
+    const child = id();
+    topics.seed({ id: child, parentId: a });
+
+    const detached = await apply(alice, [detach(a, 1, 300, -40)]);
+    expect(detached.topics).toMatchObject([
+      { id: a, parentId: null, side: null, floatingPosition: { x: 300, y: -40 }, version: 2 },
+    ]);
+    // Attaching a floating topic under its own descendant is rejected for that operation only.
+    const cycle = await apply(alice, [move(a, 2, child)]);
+    expect(cycle.resolutions).toEqual([{ topicId: a, kind: 'MOVE_REJECTED', parentId: null }]);
+
+    const attached = await apply(alice, [move(a, 2, BOARD)]);
+    expect(attached.topics).toMatchObject([
+      { id: a, parentId: BOARD, side: 'RIGHT', floatingPosition: null, version: 3 },
+    ]);
+  });
+
+  it('adding under a deleted floating subtree re-attaches to the root', async () => {
+    const { apply, topics } = setup();
+    const floating = id();
+    const child = id();
+    topics.seed({ id: floating, parentId: null, floatingPosition: { x: 1, y: 2 }, deletedAt: NOW });
+    topics.seed({ id: child, parentId: floating, deletedAt: NOW });
+    const fresh = id();
+    const result = await apply(alice, [add(fresh, child)]);
+    expect(result.resolutions).toEqual([{ topicId: fresh, kind: 'REATTACHED', parentId: BOARD }]);
+  });
+
+  it('root cannot be detached; a summary topic cannot be detached or moved to another parent', async () => {
+    const { apply, topics } = setup();
+    const [a, b] = seedChildren(topics, 2) as [string, string];
+    await expect(apply(alice, [detach(BOARD, 1)])).rejects.toThrow(RootTopicImmutableException);
+    const summaryTopic = id();
+    await apply(alice, [
+      {
+        type: 'ADD_SUMMARY',
+        summaryId: id(),
+        payload: { parentTopicId: BOARD, memberIds: [a], topicId: summaryTopic, title: '' },
+      },
+    ]);
+    for (const op of [detach(summaryTopic, 1), move(summaryTopic, 1, b)])
+      await expect(apply(alice, [op])).rejects.toMatchObject({
+        reason: 'SUMMARY_TOPIC_FIXED',
+        category: 'RULE_VIOLATION',
+      });
+  });
+
+  it('stale UPDATE_BOUNDARY → conflict with current boundary', async () => {
+    const { apply, topics } = setup();
+    const [a] = seedChildren(topics, 1) as [string];
+    const boundary = id();
+    await apply(alice, [addBoundary(boundary, BOARD, [a])]);
+    const update = (expectedVersion: number, title: string): MindMapOperation => ({
+      type: 'UPDATE_BOUNDARY',
+      boundaryId: boundary,
+      expectedVersion,
+      payload: { changes: { title } },
+    });
+    await apply(alice, [update(1, 'Server')]);
+    const error = await apply(bob, [update(1, 'Mine')]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(MindMapConflictException);
+    expect((error as MindMapConflictException).conflicts).toMatchObject([
+      { target: 'BOUNDARY', id: boundary, current: { title: 'Server', version: 2 } },
+    ]);
+  });
+
+  it('a duplicate replay returns the stored structure changes', async () => {
+    const { apply, topics } = setup();
+    const [a, b] = seedChildren(topics, 2) as [string, string];
+    const operationId = id();
+    const ops = [addRelationship(id(), a, b), addBoundary(id(), BOARD, [a, b])];
+    const first = await apply(alice, ops, operationId);
+    expect(await apply(alice, ops, operationId)).toEqual({ ...first, duplicate: true });
   });
 });
 

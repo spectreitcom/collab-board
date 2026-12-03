@@ -1,6 +1,10 @@
+import type { MindMapBoundary, MindMapRelationship, MindMapSummary } from '@board/contracts';
+
 import type { UserId } from '../../../shared/domain';
 import type { MindMap, MindMapProps } from './mind-map';
+import type { Relationship } from './relationship';
 import type { Topic, TopicProps } from './topic';
+import type { TopicRange } from './topic-range';
 import type { AncestorChain } from './topic-tree';
 
 export const MIND_MAP_REPOSITORY = Symbol('MindMapRepository');
@@ -27,8 +31,32 @@ export interface TopicRepository {
   ancestorChain(boardId: string, topicId: string): Promise<AncestorChain>;
   /** Live topics below the topic (the topic itself excluded). */
   liveDescendantIds(boardId: string, topicId: string): Promise<string[]>;
+  /** Live direct children of the topic (summary topics included), ordered by `(orderKey, id)`. */
+  liveChildrenOrdered(boardId: string, parentId: string): Promise<Topic[]>;
   countLive(boardId: string): Promise<number>;
   saveAll(topics: readonly Topic[]): Promise<void>;
+}
+
+export const RELATIONSHIP_REPOSITORY = Symbol('RelationshipRepository');
+
+export interface RelationshipRepository {
+  /** Relationships with these ids on the map, deleted ones included. */
+  findByIds(boardId: string, ids: readonly string[]): Promise<Relationship[]>;
+  /** Live relationships with an endpoint among the topics. */
+  findLiveTouching(boardId: string, topicIds: readonly string[]): Promise<Relationship[]>;
+  countLive(boardId: string): Promise<number>;
+  saveAll(relationships: readonly Relationship[]): Promise<void>;
+}
+
+export const RANGE_REPOSITORY = Symbol('TopicRangeRepository');
+
+/** Boundaries and summaries (one id space per map). */
+export interface TopicRangeRepository {
+  /** Ranges with these ids on the map, deleted ones included. */
+  findByIds(boardId: string, ids: readonly string[]): Promise<TopicRange[]>;
+  /** Live ranges whose parent topic is one of these. */
+  findLiveByParents(boardId: string, parentTopicIds: readonly string[]): Promise<TopicRange[]>;
+  saveAll(ranges: readonly TopicRange[]): Promise<void>;
 }
 
 /** A topic state as stored in the journal (JSON: dates are ISO strings). */
@@ -38,18 +66,22 @@ export type JournalTopic = Omit<TopicProps, 'createdAt' | 'updatedAt' | 'deleted
   deletedAt: string | null;
 };
 
-/** A server adjustment of a topic: re-attached to another parent, or a move rejected (it would create a cycle). */
+/** A server adjustment: a topic re-attached or its move rejected, a relationship dropped, a range normalised. */
 export type JournalResolution =
   | { kind: 'REATTACHED' | 'MOVE_REJECTED'; topicId: string; parentId: string | null }
   | { kind: 'RELATIONSHIP_DROPPED'; relationshipId: string }
   | { kind: 'RANGE_NORMALISED'; rangeId: string };
 
 /**
- * The `result` of a journal entry: every changed topic (soft-deleted included), the settings if they changed, and the
- * resolutions (returned again when the batch is replayed with the same `operationId`).
+ * The `result` of a journal entry: every changed topic, relationship, boundary and summary (soft-deleted included),
+ * the settings if they changed, and the resolutions (returned again when the batch is replayed with the same
+ * `operationId`). Entries written before MM3 have no structure arrays.
  */
 export interface MindMapJournalResult {
   topics: JournalTopic[];
+  relationships?: MindMapRelationship[];
+  boundaries?: MindMapBoundary[];
+  summaries?: MindMapSummary[];
   /** Settings fields before MM2 (layout, version) only; older rows are completed with defaults when read. */
   settings:
     | (Pick<MindMapProps, 'layout' | 'version'> &

@@ -155,6 +155,20 @@ both are reported in `resolutions` (`REATTACHED` / `MOVE_REJECTED`) while the re
 `TOPIC_LIMIT_EXCEEDED` (10 000 live topics), `TOPIC_NOT_DELETED`, `TOPIC_PARENT_REQUIRED`, `BOARD_MISMATCH` (422),
 `BOARD_PERMISSION_DENIED` (403). The commit response does not include others' changes: when the committed revision
 skips ahead, the client pulls `changes?afterRevision=`.
+Structure (MM3): `ADD/UPDATE/DELETE/RESTORE_RELATIONSHIP`, `_BOUNDARY` and `_SUMMARY`; snapshots, results and changes
+carry `relationships`, `boundaries` and `summaries` (empty for older entries) and topics carry `summaryId` and
+`floatingPosition` (`null` by default). `MOVE_TOPIC` with `parentId: null` and a `floatingPosition` detaches a topic
+(floating); a parent attaches it again. `ADD_SUMMARY` also creates the summary topic (`summaryId` set, a child of the
+summary's parent but not an ordinary child); `DELETE_SUMMARY` deletes its subtree, `RESTORE_SUMMARY` restores the
+summary topic only. A range (`memberIds`) is normalised to the longest contiguous run of live ordinary children in
+sibling order — on add/update, and at the end of every batch that moves, deletes or restores children of its parent
+(`RANGE_NORMALISED` resolution); a range left empty is deleted (with its summary topic subtree). Deleting topics
+deletes the relationships touching them and the summary of a deleted summary topic; adding or restoring a
+relationship whose endpoint is deleted is skipped (`RELATIONSHIP_DROPPED`) while the batch commits. Reasons:
+`RELATIONSHIP_VERSION_CONFLICT`, `RANGE_VERSION_CONFLICT` (409 `VERSION_CONFLICT`, `conflicts[].target`
+`RELATIONSHIP` / `BOUNDARY` / `SUMMARY`), `RELATIONSHIP_EXISTS`, `RANGE_EXISTS` (409), `RANGE_INVALID`,
+`SUMMARY_TOPIC_FIXED`, `RELATIONSHIP_LIMIT_EXCEEDED` (1 000 live relationships), `RELATIONSHIP_NOT_DELETED`,
+`RANGE_NOT_DELETED` (422).
 `GET /boards/:id/elements[/:elementId]` from spec 20 is not implemented yet (the snapshot covers the editor's needs).
 
 Real-time editing uses Socket.IO on `/socket.io` with the same commands and error contract — see

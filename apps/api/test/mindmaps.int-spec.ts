@@ -58,6 +58,28 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
     payload: { parentId: boardId, orderKey, side: null, title },
   });
 
+  const CONTROLS: [{ dx: number; dy: number }, { dx: number; dy: number }] = [
+    { dx: 40, dy: -20 },
+    { dx: -40, dy: 20 },
+  ];
+  const addRelationship = (relationshipId: string, from: string, to: string) => ({
+    type: 'ADD_RELATIONSHIP' as const,
+    relationshipId,
+    payload: {
+      fromTopicId: from,
+      toTopicId: to,
+      label: 'causes',
+      controls: CONTROLS,
+      startArrow: 'NONE' as const,
+      endArrow: 'ARROW' as const,
+    },
+  });
+  const addBoundary = (boundaryId: string, parentTopicId: string, memberIds: string[]) => ({
+    type: 'ADD_BOUNDARY' as const,
+    boundaryId,
+    payload: { parentTopicId, memberIds, title: 'Group' },
+  });
+
   const batch = (boardId: string, operations: MindMapOperation[]): MindMapOperationRequest => ({
     operationId: randomUUID(),
     boardId,
@@ -164,13 +186,26 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
   it('board deletion removes mind map rows', async () => {
     const { owner, map } = await setup();
     const topic = addTopic(map.id);
-    await submit(owner, batch(map.id, [topic])).expect(200);
+    const other = addTopic(map.id, 'a1');
+    await submit(
+      owner,
+      batch(map.id, [
+        topic,
+        other,
+        addRelationship(randomUUID(), topic.topicId, other.topicId),
+        addBoundary(randomUUID(), map.id, [topic.topicId]),
+      ]),
+    ).expect(200);
     await owner.put(`/boards/${map.id}/mindmap/view`, { collapsed: [topic.topicId] }).expect(204);
     expect(await count('mind_map_view_states', map.id)).toBe('1');
+    expect(await count('mind_map_relationships', map.id)).toBe('1');
+    expect(await count('mind_map_ranges', map.id)).toBe('1');
     await t.sql(`delete from boards where id = '${map.id}'`);
     for (const table of [
       'mind_maps',
       'mind_map_topics',
+      'mind_map_relationships',
+      'mind_map_ranges',
       'mind_map_operations',
       'mind_map_view_states',
     ]) {
@@ -245,6 +280,140 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
       parentId: b.map.id,
       title: 'Squat',
     });
+  });
+
+  it('round-trips relationships, boundaries, summaries and floating topics through the result, snapshot and changes', async () => {
+    const { owner, map } = await setup();
+    const [a, b, c, floating] = ['a0', 'a1', 'a2', 'a3'].map((key) => addTopic(map.id, key)) as [
+      ReturnType<typeof addTopic>,
+      ReturnType<typeof addTopic>,
+      ReturnType<typeof addTopic>,
+      ReturnType<typeof addTopic>,
+    ];
+    const relationshipId = randomUUID();
+    const boundaryId = randomUUID();
+    const summaryId = randomUUID();
+    const summaryTopicId = randomUUID();
+    const result = bodyOf<MindMapOperationResult>(
+      await submit(
+        owner,
+        batch(map.id, [
+          a,
+          b,
+          c,
+          floating,
+          addRelationship(relationshipId, a.topicId, b.topicId),
+          addBoundary(boundaryId, map.id, [a.topicId, b.topicId]),
+          {
+            type: 'ADD_SUMMARY',
+            summaryId,
+            payload: {
+              parentTopicId: map.id,
+              memberIds: [b.topicId, c.topicId],
+              topicId: summaryTopicId,
+              title: 'Sum',
+            },
+          },
+          {
+            type: 'MOVE_TOPIC',
+            topicId: floating.topicId,
+            expectedVersion: 1,
+            payload: {
+              parentId: null,
+              orderKey: 'a0',
+              side: null,
+              floatingPosition: { x: 250.5, y: -80 },
+            },
+          },
+        ]),
+      ).expect(200),
+    );
+    const relationship = {
+      id: relationshipId,
+      boardId: map.id,
+      fromTopicId: a.topicId,
+      toTopicId: b.topicId,
+      label: 'causes',
+      controls: CONTROLS,
+      startArrow: 'NONE',
+      endArrow: 'ARROW',
+      version: 1,
+      deletedAt: null,
+    };
+    const boundary = {
+      id: boundaryId,
+      parentTopicId: map.id,
+      memberIds: [a.topicId, b.topicId],
+      title: 'Group',
+      version: 1,
+    };
+    const summary = {
+      id: summaryId,
+      parentTopicId: map.id,
+      memberIds: [b.topicId, c.topicId],
+      topicId: summaryTopicId,
+      version: 1,
+    };
+    const floatingTopic = {
+      id: floating.topicId,
+      parentId: null,
+      side: null,
+      floatingPosition: { x: 250.5, y: -80 },
+      summaryId: null,
+    };
+    const summaryTopic = { id: summaryTopicId, parentId: map.id, summaryId, title: 'Sum' };
+    expect(result).toMatchObject({
+      relationships: [relationship],
+      boundaries: [boundary],
+      summaries: [summary],
+      resolutions: [],
+    });
+
+    const snapshot = bodyOf<MindMapSnapshot>(
+      await owner.get(`/boards/${map.id}/mindmap`).expect(200),
+    );
+    expect(snapshot).toMatchObject({
+      relationships: [relationship],
+      boundaries: [boundary],
+      summaries: [summary],
+    });
+    expect(snapshot.topics).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining(floatingTopic),
+        expect.objectContaining(summaryTopic),
+        expect.objectContaining({ id: a.topicId, summaryId: null, floatingPosition: null }),
+      ]),
+    );
+    const changes = bodyOf<MindMapChangesResponse>(
+      await owner.get(`/boards/${map.id}/mindmap/changes?afterRevision=0`).expect(200),
+    );
+    expect(changes.operations[0]).toMatchObject({
+      relationships: [relationship],
+      boundaries: [boundary],
+      summaries: [summary],
+    });
+
+    // Deleting a member deletes its relationship and shrinks the boundary.
+    const deleted = bodyOf<MindMapOperationResult>(
+      await submit(owner, {
+        ...batch(map.id, [
+          { type: 'DELETE_TOPIC', topicId: a.topicId, expectedVersion: 1, payload: {} },
+        ]),
+        baseRevision: '1',
+      }).expect(200),
+    );
+    expect(deleted.resolutions).toEqual([{ kind: 'RANGE_NORMALISED', rangeId: boundaryId }]);
+    const after = bodyOf<MindMapSnapshot>(await owner.get(`/boards/${map.id}/mindmap`).expect(200));
+    expect(after.relationships).toEqual([]);
+    expect(after.boundaries).toMatchObject([
+      { id: boundaryId, memberIds: [b.topicId], version: 2 },
+    ]);
+
+    const invalid = await submit(owner, {
+      ...batch(map.id, [addBoundary(randomUUID(), map.id, [a.topicId])]),
+      baseRevision: '2',
+    }).expect(422);
+    expect(errorOf(invalid)).toMatchObject({ code: 'VALIDATION_FAILED', reason: 'RANGE_INVALID' });
   });
 
   describe('topic content and map appearance', () => {
@@ -426,7 +595,10 @@ describe('Mind maps (HTTP + PostgreSQL)', () => {
         hyperlink: null,
         image: null,
         style: {},
+        summaryId: null,
+        floatingPosition: null,
       });
+      expect(snapshot).toMatchObject({ relationships: [], boundaries: [], summaries: [] });
       expect(snapshot.settings).toMatchObject({
         theme: 'default',
         branchColoring: 'NONE',

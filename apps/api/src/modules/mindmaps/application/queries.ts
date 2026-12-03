@@ -16,7 +16,7 @@ export class GetMindMapSnapshotQuery {
   ) {}
 }
 
-/** Live topics and settings at one consistent revision. */
+/** Live topics, structure and settings at one consistent revision. */
 @QueryHandler(GetMindMapSnapshotQuery)
 export class GetMindMapSnapshotHandler implements IQueryHandler<
   GetMindMapSnapshotQuery,
@@ -29,17 +29,8 @@ export class GetMindMapSnapshotHandler implements IQueryHandler<
 
   async execute(query: GetMindMapSnapshotQuery): Promise<MindMapSnapshot> {
     const { boardId } = await this.access.requireViewable(query.boardId, query.userId);
-    const { revision, settings, topics } = await this.readModel.snapshot(boardId);
-    // Structure arrays are filled in MM3 Task 2.
-    return {
-      boardId,
-      revision: revision.toString(),
-      settings,
-      topics,
-      relationships: [],
-      boundaries: [],
-      summaries: [],
-    };
+    const { revision, ...state } = await this.readModel.snapshot(boardId);
+    return { boardId, revision: revision.toString(), ...state };
   }
 }
 

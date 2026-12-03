@@ -1,7 +1,11 @@
-import type { MarkerId, TopicChanges, TopicImage, TopicStyle } from '@board/contracts';
+import type { MapPoint, MarkerId, TopicChanges, TopicImage, TopicStyle } from '@board/contracts';
 
 import { AggregateRoot, type UserId } from '../../../shared/domain';
-import { RootTopicImmutableException, TopicVersionConflictException } from './mindmap.exceptions';
+import {
+  RootTopicImmutableException,
+  SummaryTopicFixedException,
+  TopicVersionConflictException,
+} from './mindmap.exceptions';
 
 export type TopicSide = 'LEFT' | 'RIGHT';
 
@@ -24,6 +28,10 @@ export interface TopicProps extends TopicContent {
   orderKey: string;
   side: TopicSide | null;
   title: string;
+  /** Set on the topic of a summary: it stays under the summary's parent and is not an ordinary child. */
+  summaryId: string | null;
+  /** Position relative to the root centre; set exactly for floating topics (no parent, not the root). */
+  floatingPosition: MapPoint | null;
   version: number;
   createdBy: UserId;
   updatedBy: UserId;
@@ -39,6 +47,8 @@ export interface NewTopicInput {
   orderKey: string;
   side: TopicSide | null;
   title: string;
+  /** The summary this topic belongs to (summary topics only). */
+  summaryId?: string;
   actorId: UserId;
   now: Date;
 }
@@ -50,8 +60,9 @@ export interface TopicPlacement {
 }
 
 /**
- * A node of a mind map. The root topic has `id === boardId`: it can be renamed, never moved or deleted. Every
- * committed change increments `version` (optimistic concurrency); deletion is soft (`deletedAt`).
+ * A node of a mind map. The root topic has `id === boardId`: it can be renamed, never moved, detached or deleted.
+ * A floating topic has no parent and a `floatingPosition`; a summary topic (`summaryId`) is fixed under its summary's
+ * parent. Every committed change increments `version` (optimistic concurrency); deletion is soft (`deletedAt`).
  */
 export class Topic extends AggregateRoot<string> {
   private constructor(private props: TopicProps) {
@@ -72,6 +83,8 @@ export class Topic extends AggregateRoot<string> {
       hyperlink: null,
       image: null,
       style: {},
+      summaryId: input.summaryId ?? null,
+      floatingPosition: null,
       version: 1,
       createdBy: input.actorId,
       updatedBy: input.actorId,
@@ -109,6 +122,12 @@ export class Topic extends AggregateRoot<string> {
   get deletedAt(): Date | null {
     return this.props.deletedAt;
   }
+  get summaryId(): string | null {
+    return this.props.summaryId;
+  }
+  get floatingPosition(): MapPoint | null {
+    return this.props.floatingPosition;
+  }
   get isRoot(): boolean {
     return this.props.id === this.props.boardId;
   }
@@ -135,11 +154,26 @@ export class Topic extends AggregateRoot<string> {
     this.update({ title }, actorId, now);
   }
 
-  move(placement: TopicPlacement, actorId: UserId, now: Date): void {
+  /** Places the topic under a parent (a floating topic stops floating). A summary topic keeps its parent. */
+  attach(placement: TopicPlacement, actorId: UserId, now: Date): void {
     this.assertNotRoot();
+    if (this.props.summaryId !== null && placement.parentId !== this.props.parentId)
+      throw new SummaryTopicFixedException();
     this.props.parentId = placement.parentId;
     this.props.orderKey = placement.orderKey;
     this.props.side = placement.side;
+    this.props.floatingPosition = null;
+    this.touch(actorId, now);
+  }
+
+  /** Makes the topic floating at `position` (or moves a floating topic there). */
+  detach(position: MapPoint, orderKey: string, actorId: UserId, now: Date): void {
+    this.assertNotRoot();
+    if (this.props.summaryId !== null) throw new SummaryTopicFixedException();
+    this.props.parentId = null;
+    this.props.orderKey = orderKey;
+    this.props.side = null;
+    this.props.floatingPosition = { ...position };
     this.touch(actorId, now);
   }
 

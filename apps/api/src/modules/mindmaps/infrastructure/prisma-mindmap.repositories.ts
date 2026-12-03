@@ -2,6 +2,8 @@ import type {
   BranchColoring,
   LineStyle,
   MarkerId,
+  RelationshipArrow,
+  RelationshipControls,
   ThemeId,
   TopicImage,
   TopicStyle,
@@ -20,7 +22,13 @@ import {
   type MindMapJournalResult,
   type MindMapLayoutName,
   type MindMapRepository,
+  compareSiblings,
+  Relationship,
+  type RelationshipRepository,
   Topic,
+  TopicRange,
+  type TopicRangeKind,
+  type TopicRangeRepository,
   type TopicRepository,
   type TopicSide,
 } from '../domain';
@@ -32,10 +40,19 @@ type TopicRow = NonNullable<
   Awaited<ReturnType<PrismaTransactionManager['executor']['mindMapTopic']['findUnique']>>
 >;
 
+type Executor = PrismaTransactionManager['executor'];
+type RelationshipRow = NonNullable<
+  Awaited<ReturnType<Executor['mindMapRelationship']['findUnique']>>
+>;
+type RangeRow = NonNullable<Awaited<ReturnType<Executor['mindMapRange']['findUnique']>>>;
+
 /** Rows are written only through the domain, so stored values are valid. */
 export function topicFromRow(row: TopicRow): Topic {
+  const { floatingX, floatingY, ...rest } = row;
   return Topic.restore({
-    ...row,
+    ...rest,
+    floatingPosition:
+      floatingX === null || floatingY === null ? null : { x: floatingX, y: floatingY },
     side: row.side as TopicSide | null,
     // Rows inserted without the MM2 columns (or before them) carry the column defaults; arrays may be NULL.
     markers: (row.markers ?? []) as MarkerId[],
@@ -44,6 +61,23 @@ export function topicFromRow(row: TopicRow): Topic {
     style: row.style as TopicStyle,
     createdBy: row.createdBy as UserId,
     updatedBy: row.updatedBy as UserId,
+  });
+}
+
+function relationshipFromRow(row: RelationshipRow): Relationship {
+  return Relationship.restore({
+    ...row,
+    controls: row.controls as RelationshipControls,
+    startArrow: row.startArrow as RelationshipArrow,
+    endArrow: row.endArrow as RelationshipArrow,
+  });
+}
+
+function rangeFromRow(row: RangeRow): TopicRange {
+  return TopicRange.restore({
+    ...row,
+    kind: row.kind as TopicRangeKind,
+    memberIds: row.memberIds ?? [],
   });
 }
 
@@ -155,18 +189,110 @@ export class PrismaTopicRepository implements TopicRepository {
     return rows.map((row) => row.id);
   }
 
+  async liveChildrenOrdered(boardId: string, parentId: string): Promise<Topic[]> {
+    const rows = await this.tx.executor.mindMapTopic.findMany({
+      where: { boardId, parentId, deletedAt: null },
+    });
+    // Sorted here: the database collation may not compare order keys by code units.
+    return rows.map(topicFromRow).sort(compareSiblings);
+  }
+
   countLive(boardId: string): Promise<number> {
     return this.tx.executor.mindMapTopic.count({ where: { boardId, deletedAt: null } });
   }
 
   async saveAll(topics: readonly Topic[]): Promise<void> {
     for (const topic of topics) {
-      const row = topic.toSnapshot();
+      const { floatingPosition, ...row } = topic.toSnapshot();
       const { id: _id, boardId: _boardId, ...changeable } = row;
+      const columns = {
+        image: toJson(row.image),
+        style: row.style,
+        floatingX: floatingPosition?.x ?? null,
+        floatingY: floatingPosition?.y ?? null,
+      };
       await this.tx.executor.mindMapTopic.upsert({
         where: { boardId_id: { boardId: row.boardId, id: row.id } },
-        create: { ...row, image: toJson(row.image), style: row.style },
-        update: { ...changeable, image: toJson(row.image), style: row.style },
+        create: { ...row, ...columns },
+        update: { ...changeable, ...columns },
+      });
+    }
+  }
+}
+
+@Injectable()
+export class PrismaRelationshipRepository implements RelationshipRepository {
+  constructor(private readonly tx: PrismaTransactionManager) {}
+
+  async findByIds(boardId: string, ids: readonly string[]): Promise<Relationship[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.tx.executor.mindMapRelationship.findMany({
+      where: { boardId, id: { in: [...ids] } },
+    });
+    return rows.map(relationshipFromRow);
+  }
+
+  async findLiveTouching(boardId: string, topicIds: readonly string[]): Promise<Relationship[]> {
+    if (topicIds.length === 0) return [];
+    const ids = [...topicIds];
+    const rows = await this.tx.executor.mindMapRelationship.findMany({
+      where: {
+        boardId,
+        deletedAt: null,
+        OR: [{ fromTopicId: { in: ids } }, { toTopicId: { in: ids } }],
+      },
+    });
+    return rows.map(relationshipFromRow);
+  }
+
+  countLive(boardId: string): Promise<number> {
+    return this.tx.executor.mindMapRelationship.count({ where: { boardId, deletedAt: null } });
+  }
+
+  async saveAll(relationships: readonly Relationship[]): Promise<void> {
+    for (const relationship of relationships) {
+      const row = relationship.toSnapshot();
+      const { id: _id, boardId: _boardId, ...changeable } = row;
+      await this.tx.executor.mindMapRelationship.upsert({
+        where: { boardId_id: { boardId: row.boardId, id: row.id } },
+        create: row,
+        update: changeable,
+      });
+    }
+  }
+}
+
+@Injectable()
+export class PrismaTopicRangeRepository implements TopicRangeRepository {
+  constructor(private readonly tx: PrismaTransactionManager) {}
+
+  async findByIds(boardId: string, ids: readonly string[]): Promise<TopicRange[]> {
+    if (ids.length === 0) return [];
+    const rows = await this.tx.executor.mindMapRange.findMany({
+      where: { boardId, id: { in: [...ids] } },
+    });
+    return rows.map(rangeFromRow);
+  }
+
+  async findLiveByParents(
+    boardId: string,
+    parentTopicIds: readonly string[],
+  ): Promise<TopicRange[]> {
+    if (parentTopicIds.length === 0) return [];
+    const rows = await this.tx.executor.mindMapRange.findMany({
+      where: { boardId, deletedAt: null, parentTopicId: { in: [...parentTopicIds] } },
+    });
+    return rows.map(rangeFromRow);
+  }
+
+  async saveAll(ranges: readonly TopicRange[]): Promise<void> {
+    for (const range of ranges) {
+      const row = range.toSnapshot();
+      const { id: _id, boardId: _boardId, ...changeable } = row;
+      await this.tx.executor.mindMapRange.upsert({
+        where: { boardId_id: { boardId: row.boardId, id: row.id } },
+        create: row,
+        update: changeable,
       });
     }
   }

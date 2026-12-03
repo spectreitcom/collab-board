@@ -203,6 +203,31 @@ describe('Mind map persistence (PostgreSQL)', () => {
     expect(await topics.countLive(board.id)).toBe(3);
   });
 
+  it('stores floating positions; liveChildrenOrdered sorts by code units and skips deleted children', async () => {
+    const { board, ownerId } = await newBoard();
+    const lower = topic(board.id, board.id, ownerId, 'a0');
+    const upper = topic(board.id, board.id, ownerId, 'B0');
+    const gone = topic(board.id, board.id, ownerId, 'A0');
+    const floating = topic(board.id, board.id, ownerId, 'c0');
+    await tx.run(async () => {
+      await maps.lock(board.id, new Date());
+      gone.delete(ownerId, new Date());
+      floating.detach({ x: -12.5, y: 40 }, 'c0', ownerId, new Date());
+      await topics.saveAll([lower, upper, gone, floating]);
+    });
+    await tx.run(async () => {
+      expect((await topics.liveChildrenOrdered(board.id, board.id)).map((x) => x.id)).toEqual([
+        upper.id,
+        lower.id,
+      ]);
+      const [stored] = await topics.findByIds(board.id, [floating.id], { includeDeleted: false });
+      expect(stored?.toSnapshot()).toMatchObject({
+        parentId: null,
+        floatingPosition: { x: -12.5, y: 40 },
+      });
+    });
+  });
+
   it('changes round-trips the journal result', async () => {
     const { board, ownerId } = await newBoard();
     const added = topic(board.id, board.id, ownerId);
@@ -255,6 +280,10 @@ describe('Mind map persistence (PostgreSQL)', () => {
       operations,
       topics: result.topics,
       settings: result.settings,
+      // Written without the MM3 structure arrays.
+      relationships: [],
+      boundaries: [],
+      summaries: [],
     });
     expect(await readModel.changes(board.id, 1n, 10)).toMatchObject({ operations: [] });
     expect((await journal.find(board.id, operationId))?.result).toEqual(result);

@@ -105,7 +105,7 @@ export class TopicNotDeletedException extends DomainException {
   }
 }
 
-/** Every topic except the root needs a parent (floating topics come in a later step). */
+/** A new topic needs a parent; a move without a parent needs a floating position. */
 export class TopicParentRequiredException extends DomainException {
   readonly reason = 'TOPIC_PARENT_REQUIRED';
   readonly category = 'RULE_VIOLATION' as const;
@@ -120,5 +120,83 @@ export class TopicAssetNotUsableException extends DomainException {
   readonly category = 'RULE_VIOLATION' as const;
   constructor() {
     super('The image is not available on this mind map');
+  }
+}
+
+/** The topic of a summary stays under the summary's parent: it cannot be detached or moved to another parent. */
+export class SummaryTopicFixedException extends DomainException {
+  readonly reason = 'SUMMARY_TOPIC_FIXED';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor() {
+    super('The topic of a summary cannot be moved to another parent or detached');
+  }
+}
+
+/** A boundary or summary needs at least one live ordinary child of its parent topic. */
+export class RangeInvalidException extends DomainException {
+  readonly reason = 'RANGE_INVALID';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor(readonly rangeId: string) {
+    super('A boundary or summary needs contiguous live children of its parent topic');
+  }
+}
+
+export class RelationshipLimitExceededException extends DomainException {
+  readonly reason = 'RELATIONSHIP_LIMIT_EXCEEDED';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor(limit: number) {
+    super(`A mind map can have at most ${limit} relationships`);
+  }
+}
+
+/** Optimistic concurrency: the relationship changed since the client last saw it. */
+export class RelationshipVersionConflictException extends DomainException {
+  readonly reason = 'RELATIONSHIP_VERSION_CONFLICT';
+  readonly category = 'VERSION_CONFLICT' as const;
+  constructor(readonly relationshipId: string) {
+    super('The relationship was changed by someone else');
+  }
+}
+
+/** Optimistic concurrency: the boundary or summary changed since the client last saw it. */
+export class RangeVersionConflictException extends DomainException {
+  readonly reason = 'RANGE_VERSION_CONFLICT';
+  readonly category = 'VERSION_CONFLICT' as const;
+  constructor(readonly rangeId: string) {
+    super('The boundary or summary was changed by someone else');
+  }
+}
+
+/** A relationship id already used on this map. */
+export class RelationshipAlreadyExistsException extends DomainException {
+  readonly reason = 'RELATIONSHIP_EXISTS';
+  readonly category = 'CONFLICT' as const;
+  constructor() {
+    super('A relationship with this id already exists');
+  }
+}
+
+/** A boundary or summary id already used on this map (boundaries and summaries share ids). */
+export class RangeAlreadyExistsException extends DomainException {
+  readonly reason = 'RANGE_EXISTS';
+  readonly category = 'CONFLICT' as const;
+  constructor() {
+    super('A boundary or summary with this id already exists');
+  }
+}
+
+export class RelationshipNotDeletedException extends DomainException {
+  readonly reason = 'RELATIONSHIP_NOT_DELETED';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor(readonly relationshipId: string) {
+    super('Only deleted relationships can be restored');
+  }
+}
+
+export class RangeNotDeletedException extends DomainException {
+  readonly reason = 'RANGE_NOT_DELETED';
+  readonly category = 'RULE_VIOLATION' as const;
+  constructor(readonly rangeId: string) {
+    super('Only deleted boundaries and summaries can be restored');
   }
 }

@@ -1,16 +1,17 @@
-import type { CommittedMindMapOperation, MindMapSettings, MindMapTopic } from '@board/contracts';
+import type { CommittedMindMapOperation, MindMapSnapshot } from '@board/contracts';
 
 export const MIND_MAP_READ_MODEL = Symbol('MindMapReadModel');
 
 /** Read side of mind maps (CQRS): reads straight from the database into contract views. */
 export interface MindMapReadModel {
   /**
-   * Live topics, settings and the revision they represent, read consistently. A board without a map row yet
-   * yields revision 0, default settings and a virtual root topic (`id === boardId`).
+   * Live topics, relationships, boundaries and summaries, the settings and the revision they represent, read
+   * consistently. A board without a map row yet yields revision 0, default settings and a virtual root topic
+   * (`id === boardId`).
    */
   snapshot(
     boardId: string,
-  ): Promise<{ revision: bigint; settings: MindMapSettings; topics: MindMapTopic[] }>;
+  ): Promise<{ revision: bigint } & Omit<MindMapSnapshot, 'boardId' | 'revision'>>;
   /** Up to `limit` journal entries after `afterRevision`, in revision order, and the current revision. */
   changes(
     boardId: string,
