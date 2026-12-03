@@ -1679,3 +1679,55 @@ okablowania `DuplicateBoardHandler`.
 
 **Następny krok:** ręczne sprawdzenie listy wyżej, końcowe review gałęzi `feat/mind-maps` i scalenie do `main` (po
 zgodzie użytkownika); potem 8.2 (powiadomienia), 8.3 (komentarze i wzmianki), 8b.2 (schematy blokowe).
+
+## MM4 – poprawki po końcowym review gałęzi (2026-12-03)
+
+Review `da2bab8..28b008d`; wszystkie uwagi poprawione (TDD: najpierw test z błędem asercji, potem poprawka).
+
+- **Ruling P9 (obrazy w kopiach w duplikacie mapy).** Wklejenie / Mod + D tematu z obrazem w zduplikowanej mapie
+  traciło całą treść kopii (notatka, etykiety, markery, styl): serwer odrzucał `UPDATE_TOPIC` z assetem tablicy
+  źródłowej i cała zmiana się cofała. Teraz (a) klient wysyła nowy asset obrazu w osobnym `UPDATE_TOPIC`, po reszcie
+  treści (`diffTopic`), więc odmowa kosztuje tylko obraz (komunikat „…this image can't be used on this map.”); zmiana
+  szerokości tego samego assetu idzie razem z resztą; (b) serwer przyjmuje asset, który pokazuje już żywy temat tej
+  samej mapy (`TopicRepository.liveReferencesImage`, zapytanie po `image->>'assetId'`) — bez nowego dostępu, bo
+  odwołanie już jest na tej mapie. Fałszywy serwer testów robi to samo. Sprawdzenie „ta sama tablica” przy wklejaniu
+  nadal ufa `boardId` z JSON-a schowka — błędna deklaracja kosztuje teraz najwyżej obraz.
+- **Eksport PNG:** błąd renderowania sceny poza ekranem (`createRoot(…, { onUncaughtError })`) albo scena niegotowa w
+  `EXPORT_READY_MS` = 10 s odrzuca eksport (dialog pokazuje „The export failed. Try a lower resolution.”), kontener
+  jest zawsze usuwany (`finally`).
+- Zamknięcie dialogu `Export` oddaje fokus przyciskowi `⋯` (`onCloseAutoFocus`), nie `body`.
+- Kopiowanie mapy: rodzeństwo z tym samym `orderKey` (remis rozstrzygany po id, a kopia ma nowe losowe id) dostaje w
+  kopii nowe klucze w kolejności źródła (pierwszy zachowuje klucz, kolejne między nim a następnym kluczem); korzeń nie
+  jest porządkowany względem tematów swobodnych. Mapa dzieci budowana przez `push` (było O(n²)).
+- Transakcja duplikatu ma jawny limit 30 s (`DUPLICATE_TRANSACTION_TIMEOUT_MS`, nowa opcja
+  `TransactionManager.run(work, { timeoutMs })`; domyślny limit Prismy to 5 s). **Pomiar:** duplikat mapy z
+  10 000 tematów (test integracyjny, Testcontainers na macOS) — 3167 ms przed poprawkami, 2984–3090 ms po (czas
+  całego żądania HTTP); blisko domyślnych 5 s, stąd jawny limit.
+- Testy: `shape()` w `mindmaps.int-spec.ts` sortuje relacje / granice / podsumowania i porównuje pozycję wśród
+  rodzeństwa zamiast surowego `orderKey`; test E2E duplikatu czyta stan serwera przez `expect.poll`.
+- Nowa zależność API: `fractional-indexing` 4.0.0 (ta sama wersja co w `@board/mindmap-engine`, ESM ładowany przez
+  `require(esm)`, `engines` node ≥ 16).
+- Dokumentacja: ADR-020 (P9, wyjątek relacji z tematu fokusu w `focusedTree`, błędy eksportu PNG, klucze i limit
+  czasu kopiowania), `API.md` i `DOMAIN_MODEL.md` (reguła obrazu).
+
+Weryfikacja (worktree `feat/mind-maps`):
+
+| Sprawdzenie                                                                                      | Wynik                                                                                                   |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `prettier --check` na `git ls-files` (+ nowe pliki)                                              | OK                                                                                                      |
+| `pnpm lint`, `pnpm typecheck`                                                                    | OK — 14/14, 13/13 (web: 0 błędów, 5 wcześniejszych ostrzeżeń)                                           |
+| `pnpm test --force`                                                                              | OK — web 677, mindmap-engine 442, api 303, canvas-engine 97, contracts 86, api-client 15, ui 7, utils 6 |
+| `pnpm build --force`                                                                             | OK — 7/7                                                                                                |
+| `pnpm test:integration --force`                                                                  | OK — 12 zestawów / 108 testów                                                                           |
+| Playwright full-stack `mindmap` (`E2E_BASE_URL=http://localhost:8088`, projekt Compose `mm-e2e`) | OK — 20/20; duplikat i obraz `--repeat-each=3`: 6/6; potem `down -v` tylko `mm-e2e`                     |
+
+Znane ograniczenie z P9: wycięcie i wklejenie jedynego tematu pokazującego asset tablicy źródłowej (w duplikacie)
+traci obraz — wycięty temat jest usuwany wcześniej, więc żaden żywy temat już go nie pokazuje (reszta treści zostaje,
+z komunikatem).
+
+Do zrobienia później (follow-upy):
+
+- Akcja „Duplicate” na kartach tablic w dashboardzie (dziś tylko w ustawieniach tablicy — brakuje jej wszędzie
+  indziej).
+- Menu `⋯` na Radix Dropdown Menu (ADR), jeśli przybędzie pozycji (dziś ręczne: bez zamykania przy utracie fokusu).
+- Kopiowanie assetów przy duplikacie i wklejaniu między tablicami (Faza 9, razem z kopiowaniem treści tablic).

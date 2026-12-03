@@ -265,8 +265,9 @@ re-attachment), `createsCycle`, `sideFor`.
 - Folding is per-user view state (`collapsed` topic ids), not document content: unversioned, outside the journal and
   undo history, allowed for viewers and on archived maps.
 - An update equal to the stored values is a no-op (no version bump). A topic holds at most one marker per marker
-  group and at most 10 unique labels; a topic image must be a `READY` asset of the same board (`ASSET_NOT_USABLE`,
-  checked through the `ASSET_DIRECTORY` port implemented by the Assets module).
+  group and at most 10 unique labels; a topic image must be a `READY` asset of the same board, or one a live topic of
+  the same map already shows (ruling P9: copies inside a duplicated map) (`ASSET_NOT_USABLE`, checked through the
+  `ASSET_DIRECTORY` port implemented by the Assets module).
 
 **Commands:** `ApplyMindMapOperations`, `SaveMindMapViewState`. **Queries:** `GetMindMapSnapshot`,
 `GetMindMapChanges`, `GetMindMapViewState`.

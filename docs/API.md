@@ -151,7 +151,8 @@ object replaces the whole style). `UPDATE_MAP.changes` holds `layout` (`MAP` / `
 (`NONE` / `DOTS` / `GRID`). Changes equal to the stored values bump no version.
 Topics in snapshots, results and changes always carry these fields (defaults: empty note, no markers or labels, `null`
 link and image, `{}` style; settings default to `default` / `NONE` / `CURVED` / `NORMAL` / `NORMAL` / `false` / `SANS` / `NONE`). A topic image must be an asset of the
-same board with status `READY` (checked only when the asset id changes), otherwise the batch is rejected with `422
+same board with status `READY`, or an asset a live topic of the same map already shows (copies inside a duplicated map,
+ADR-020 ruling P9); it is checked only when the asset id changes, otherwise the batch is rejected with `422
 RULE_VIOLATION`, reason `ASSET_NOT_USABLE`. Adding or moving children does not bump the parent's version. An add or move whose parent was
 deleted meanwhile is re-attached to the nearest surviving ancestor and a move that would create a cycle is skipped —
 both are reported in `resolutions` (`REATTACHED` / `MOVE_REJECTED`) while the rest of the batch commits. Reasons:

@@ -224,8 +224,10 @@ focus and zen:
   kind inside the same transaction, so a failed copy rolls back the new board. The boards module never touches the
   mind-map repositories. The copier locks the source map, copies the live topics, relationships and ranges with new
   ids (the source root becomes the copy's board id; every reference is remapped), keeps the map settings, and starts
-  the copy at revision 1 with settings version 1. View states (folds), the journal and soft-deleted rows are not
-  copied. Whiteboards have no copier yet (Phase 9).
+  the copy at revision 1 with settings version 1. Siblings sharing an order key (their order is broken by id, which
+  the new ids would not keep) are re-keyed in the copy in their source order. The duplicate transaction has a 30 s
+  timeout (Prisma's default is 5 s; copying a 10 000-topic map took about 3 s in the integration test). View states
+  (folds), the journal and soft-deleted rows are not copied. Whiteboards have no copier yet (Phase 9).
 - **`COPY` journal entry (ruling P2).** The copy gets one journal row: a generated `operationId`, `clientId`
   `server-copy`, `type` `COPY`, payload `{ sourceBoardId, sourceRevision }` and a result with empty state arrays.
   Clients load the copy's snapshot at revision 1 and never replay it; the catch-up endpoint maps a non-array payload
@@ -234,8 +236,16 @@ focus and zen:
   references (no asset-copy port exists yet; it belongs with the Phase 9 content-copier work): people who can open
   the copy but not the source see the missing-image placeholder, and the images disappear when the source assets are
   cleaned up. Pasting branches on the same board keeps their images; pasting on another board drops them (the server
-  rejects foreign asset ids and would revert the whole content update) and shows
-  `Images were not copied: they belong to another board.`
+  rejects foreign asset ids) and shows `Images were not copied: they belong to another board.`
+- **Images of pasted and duplicated topics (ruling P9).** The client sends a new image asset in an `UPDATE_TOPIC` of
+  its own, after the rest of the topic's content (`diffTopic`), so a refused asset (`ASSET_NOT_USABLE`) reverts only
+  the image and the user sees `Some changes could not be saved: this image can't be used on this map.`; the note,
+  labels, markers and style stay. The server accepts an image asset that is a `READY` asset of the board **or** that a
+  live topic of the same map already shows (`TopicRepository.liveReferencesImage`): copies inside a duplicated map,
+  whose topics keep the source board's assets, keep their images. No new access is granted — the reference already
+  exists on that map. The same-board check of a paste trusts the clipboard JSON's own `boardId`; a wrong claim (a
+  crafted payload) now costs only the image. Cut and paste of the only topic showing such an asset loses the image
+  (the cut topic is deleted first, so no live topic references it any more).
 - **Clipboard format.** Copy writes the branches twice: the JSON `BranchClipboard`
   (`{ format: 'board-mindmap', version: 1, roots, topics, relationships, boundaries, summaries, boardId }`) under
   `web application/x-board-mindmap`, and Markdown under `text/plain`. Paste prefers the JSON, then the tab's last copy
@@ -252,11 +262,15 @@ focus and zen:
   line becomes a label.
 - **PNG export** draws the map with the editor's own Konva components on an off-screen 1 × 1 stage and calls
   `toBlob` with the export rectangle, capped at 8 192 px per side (the scale is lowered and reported). Images are
-  awaited for at most 10 s; missing ones are drawn as placeholders. The background pattern is not exported (plain
+  awaited for at most 10 s; missing ones are drawn as placeholders. A render error of the off-screen scene
+  (`createRoot` `onUncaughtError`) or a scene not ready within 10 s fails the export (the dialog shows its failure
+  message) and the off-screen container is always removed. The background pattern is not exported (plain
   theme background or transparent).
 - **Focus and zen are per-tab UI state** (`focusId`, `zen` in `mindmap-store`), never saved and never undoable. The
   focus topic acts as the root: only its subtree is drawn and listed in the outline, relationships to topics outside
-  are drawn dashed to the focus topic, Enter on it adds a child, and edits whose result would land outside the focus
+  are drawn dashed to the focus topic — except those starting or ending at the focus topic itself (and those between
+  two outside topics), which would become a loop on the focus topic and are not drawn (`focusedTree`) — Enter on it
+  adds a child, and edits whose result would land outside the focus
   (sibling, insert parent, outdent of its children, folding it, ranges including it, duplicating it, detaching or
   creating floating topics) are not offered. Search is confined to the focus. Undo / redo of a step that changes
   nothing inside the focus leaves the focus, so the change is visible (ruling P8). Export of the entire map ignores the
