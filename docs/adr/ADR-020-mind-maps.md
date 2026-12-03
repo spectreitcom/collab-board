@@ -161,20 +161,34 @@ Decisions made while implementing relationships, boundaries, summaries and float
 - **Ranges are an explicit member list, normalised by the server.** The spec describes a boundary / summary range as
   first and last child id; boundaries and summaries instead store `memberIds` (1–500 children of `parentTopicId`) in one
   table, `mind_map_ranges` (`kind` `BOUNDARY` | `SUMMARY`), instead of `mind_map_boundaries` / `mind_map_summaries`.
-  After every structural change to the parent (add, move, delete or restore of a child — an `ADD_TOPIC` counts too) the
-  list is replaced by its longest contiguous run of live ordinary children (first run wins a tie), reported as
-  `RANGE_NORMALISED`; an empty run deletes the range. This is the spec's "shrunk to the still-contiguous part" and stays
-  valid under concurrent reorders. Inserting a sibling inside a range therefore splits it (the longer side stays).
+  At the end of every batch that changes the parent's children (add, move, delete or restore of a child) the list is
+  normalised, reported as `RANGE_NORMALISED` when it changes:
+  1. _Newcomers join._ A topic that became a child of the parent in the batch (`ADD_TOPIC`, insert parent = add plus
+     move, `MOVE_TOPIC` in from another parent or from floating, `RESTORE_TOPIC`) and sits strictly between two members
+     (the first and the last member in current sibling order) joins the members. Enter on a member therefore keeps the
+     range and adds the new sibling to it, and inserting a parent over an inner member keeps the range with the new
+     parent in that member's place.
+  2. _Longest run._ The list is replaced by its longest contiguous run of live ordinary children (first run wins a tie);
+     an empty run deletes the range.
+     Children that were children already (a reorder) never join, so reordering a sibling into a range and members leaving
+     (move out, delete) shrink it to the still-contiguous part, as the spec says, and the rule stays valid under
+     concurrent reorders. The server (`range-rules.ts`), the web client (`model/structure.ts`, also used to predict the
+     server's result in the batch builder) and the client's fake server share this one function, `normalizeRange(members,
+orderedChildren, newcomers)`. A range add normalises its requested members without newcomers. Restoring a range
+     whose parent is deleted restores nothing: the range (and a summary's topic) are reported unchanged with
+     `RANGE_NORMALISED`.
 - **Summary topics are created and deleted by the server with their summary.** `ADD_SUMMARY` creates the topic,
   `DELETE_SUMMARY` deletes its subtree, `RESTORE_SUMMARY` restores it; the client never sends topic operations for a
   summary topic whose summary is added, deleted or restored in the same batch. `RESTORE_TOPIC` of a summary topic
   restores its summary too; a summary topic is never re-attached elsewhere — if its parent is gone, both stay deleted
   and the restore is reported as `RANGE_NORMALISED`.
-- **Client batch order.** Batches keep the order topic adds / restores → topic updates and moves → range adds /
-  restores → relationship adds / restores → range and relationship updates → deletes. A range add whose parent gains,
-  loses or reorders children by `MOVE_TOPIC` in the same batch is held for the next batch, so the server normalises
-  against the final children (one extra round trip); a held summary also holds the moves and relationships that need
-  its summary topic. A new floating topic is `ADD_TOPIC` under the root plus `MOVE_TOPIC` detaching it, in one batch.
+- **Client batch order.** Batches are ordered: topic adds and restores (parent first; a new floating topic is its
+  `ADD_TOPIC` under the root followed by the `MOVE_TOPIC` detaching it) → range adds and restores (summaries before
+  boundaries) → relationship adds and restores → updates (topics with their moves, then ranges, then relationships) →
+  deletes (relationships, ranges, then topics, topmost only). The server normalises a range add's members immediately,
+  before the batch's later moves, so a range add over a parent that gains, loses or reorders a child by `MOVE_TOPIC` in
+  the same batch is held for the next batch (one extra round trip; moves under a summary topic created in the same
+  batch do not count). A held summary also holds the moves and relationships that need its summary topic.
 - **No ranges across both sides of a `MAP` root.** Boundaries and summaries need siblings on one side; a selection of
   root children on both sides creates nothing (server data spanning both sides is drawn on the first side only).
   Boundaries take no layout space.
@@ -185,7 +199,8 @@ Decisions made while implementing relationships, boundaries, summaries and float
 - **Floating topics** are created by a double click on empty canvas (after two clean clicks — not after a pan, a box
   selection or a handle press) and detached by dragging a topic more than 80 screen px away from every topic box
   (including its own subtree's); the drop indicator says `Detach as floating topic`. A floating topic dropped onto a
-  topic is attached; dropped on free space with the same rule it moves (only floating topics can be positioned).
+  topic is attached; dropped more than 80 screen px from every box outside its own subtree it moves (only floating
+  topics can be positioned), so it can be nudged by any distance. Dropped back at its position it changes nothing.
 - **Structure selection and tools are UI state.** Selecting a relationship or a boundary, the relationship tool and the
   label / title being edited are not recorded in the undo history; undo of a delete brings the object back without
   reselecting it.

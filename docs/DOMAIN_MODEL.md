@@ -232,9 +232,9 @@ view for snapshots, changes and the own view state, edit for operations; whitebo
   stays under its summary's parent (`SUMMARY_TOPIC_FIXED`).
 - `Relationship` (MM3) — `fromTopicId`, `toTopicId` (two different live topics of the map), `label`, `controls`,
   `startArrow`, `endArrow`, `version`, `deletedAt`. At most 1 000 live per map (`RELATIONSHIP_LIMIT_EXCEEDED`).
-- `TopicRange` (MM3) — a boundary (`title`) or summary (`topicId`) over `memberIds` of `parentTopicId`, kept as the
-  longest contiguous run of live ordinary children (`normalizeRange`); `version`, `deletedAt`. Stored in
-  `mind_map_ranges` (`kind` `BOUNDARY` | `SUMMARY`).
+- `TopicRange` (MM3) — a boundary (`title`) or summary (`topicId`) over `memberIds` of `parentTopicId`, kept as a
+  contiguous run of live ordinary children (`normalizeRange`, see the range rule below); `version`, `deletedAt`. Stored
+  in `mind_map_ranges` (`kind` `BOUNDARY` | `SUMMARY`).
 
 **Domain service:** `TopicTree` (pure) — `resolveParent` (nearest live ancestor of a requested parent, for
 re-attachment), `createsCycle`, `sideFor`.
@@ -246,9 +246,15 @@ re-attachment), `createsCycle`, `sideFor`.
 - Adding, moving or reordering children does not change the parent's version; an add or move under a deleted parent
   is re-attached to the nearest surviving ancestor (`REATTACHED`).
 - Deleting a topic soft-deletes its subtree, the relationships touching it and the summary of a deleted summary topic;
-  `RESTORE_TOPIC` restores it (undo; a summary topic comes back with its summary, never re-attached). After any add,
-  move, delete or restore of a child, the parent's ranges are normalised at the end of the batch (`RANGE_NORMALISED`)
-  or deleted when empty.
+  `RESTORE_TOPIC` restores it (undo; a summary topic comes back with its summary, never re-attached).
+- Range rule: after any add, move, delete or restore of a child, the parent's ranges are normalised at the end of the
+  batch (`RANGE_NORMALISED`) or deleted when empty. First, a topic that became a child of the parent in the batch
+  (added — insert parent included —, moved in from another parent or from floating, restored) and sits strictly
+  between two members joins the range (Enter on a member keeps the range and adds the new sibling); then the range
+  keeps its longest contiguous run of live ordinary children, the first run winning a tie. Reordering an existing
+  sibling into a range and members leaving shrink it to the still-contiguous part. A range add or a member update is
+  normalised immediately, without newcomers (`RANGE_INVALID` when nothing is left). Restoring a range whose parent is
+  deleted restores nothing (reported unchanged, `RANGE_NORMALISED`).
 - At most 10 000 live topics per map (`TOPIC_LIMIT_EXCEEDED`); batches of at most 200 operations, atomic and
   idempotent by `operationId`; a stale `expectedVersion` rejects the whole batch (`VERSION_CONFLICT`).
 - Folding is per-user view state (`collapsed` topic ids), not document content: unversioned, outside the journal and
@@ -273,9 +279,10 @@ members (nested boundaries grow over inner ones; boundaries take no layout space
 topic beside the last member, and relationship curves (an end hidden by folding is drawn, dashed, to its nearest
 visible ancestor). `addBoundary` / `addSummary` take the selected contiguous siblings (on a `MAP` root, siblings on one
 side only), `detach` / `attach` / `addFloating` / `moveFloating` edit floating topics, and keyboard navigation reaches a
-summary topic from the end of its last member's branch. The web client batches structure edits so a range add whose
-parent gains, loses or reorders children through `MOVE_TOPIC` in the same batch waits for the next batch (the server
-normalises against the final children); a new floating topic is sent as `ADD_TOPIC` under the root plus `MOVE_TOPIC`
+summary topic from the end of its last member's branch. The web client applies the same range rule locally and batches
+structure edits so a range add whose parent gains, loses or reorders children through `MOVE_TOPIC` in the same batch
+waits for the next batch: the server normalises a range add on arrival, before the batch's later moves, which would
+drop members the moves bring in; a new floating topic is sent as `ADD_TOPIC` under the root plus `MOVE_TOPIC`
 detaching it, in one batch. The relationship tool, the label / title being edited and the structure selection are
 local UI state, not undo history.
 

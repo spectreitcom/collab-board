@@ -32,6 +32,9 @@ Boundary, Summary, floating topics; invariants). Read the MM1 and MM2 plans for 
     the **longest contiguous run** of still-live members in current sibling order. The first run wins a tie.
   - An empty run soft-deletes the range. Undo can restore it.
   - This is the spec's "shrunk to the still-contiguous part".
+  - Amended by ruling S12 (final review): before the longest run is taken, a topic that became a child of the parent in
+    the operation (add, insert parent, move in, restore) and sits strictly between two members joins the range;
+    reorders and members leaving keep the longest-run behaviour. `normalizeRange(members, children, newcomers)`.
 - Summary topic:
   - It is a `Topic` with `summaryId` set and `parentId = summary.parentTopicId`.
   - It is excluded from the parent's ordinary children (layout, navigation, outline order).

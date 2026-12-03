@@ -1404,8 +1404,8 @@ Decyzje (rulingi) w trakcie MM3 odbiegające od planu / specyfikacji:
   id dziecka); jedna tabela `mind_map_ranges` zamiast `mind_map_boundaries` / `mind_map_summaries`.
 - S2: klient nie wysyła `ADD/DELETE/RESTORE_TOPIC` dla tematu podsumowania, którego podsumowanie jest dodawane /
   usuwane / przywracane w tej samej paczce (robi to serwer).
-- S3: `ADD_TOPIC` to zmiana struktury rodzica — zakresy rodzica są normalizowane (wstawienie rodzeństwa w środek
-  zakresu dzieli go; zostaje dłuższa część).
+- S3: `ADD_TOPIC` to zmiana struktury rodzica — zakresy rodzica są normalizowane (zmienione przez S12 po końcowym
+  review: wstawiony temat dołącza do zakresu, patrz niżej).
 - S4 / S6: `RESTORE_TOPIC` tematu podsumowania przywraca też podsumowanie; temat podsumowania nigdy nie jest
   podpinany gdzie indziej — gdy rodzic nie żyje, oba zostają usunięte, wynik to `RANGE_NORMALISED` z usuniętymi
   obiektami (klient cofa optymistyczne przywrócenie).
@@ -1433,11 +1433,8 @@ Znane ograniczenia (widoczne dla użytkownika):
 
 - Mod+] jest nieosiągalny na układach, gdzie `]` wymaga AltGr (niemiecki: AltGr+9) — podsumowanie zostaje w pasku
   narzędzi i menu kontekstowym.
-- Temat swobodny trzeba przesunąć o ponad 80 px (ekranowych) od każdego tematu — także od swojego starego miejsca, więc
-  w praktyce o 80 px plus swój rozmiar; przy 60–80 px nie ma ani celu, ani odpięcia i temat wraca na miejsce.
 - `ADD` zakresu nad dziećmi przeniesionymi w tej samej paczce czeka na następną paczkę (S10) — granica / podsumowanie
   pojawia się na serwerze chwilę później (jedna dodatkowa runda).
-- Wstawienie rodzeństwa w środek zakresu dzieli zakres (zostaje dłuższa część) — S3.
 - Granice nie zajmują miejsca w układzie: tytuł granicy nachodzi na górną krawędź pierwszego tematu, klamra
   podsumowania stoi tuż przy prawej krawędzi granicy nad tymi samymi tematami, sąsiednie granice nachodzą na siebie o
   ok. 4 px (obserwacje ze zrzutów, niepoprawiane).
@@ -1450,6 +1447,45 @@ Odłożone (technicznie, do końcowego review gałęzi): `use-map-pointer.ts` 40
 testach przy zmianie), brak indeksu dla wyszukiwania relacji po końcu (`from_topic_id` / `to_topic_id`),
 `pointercancel` przy przeciąganiu tematu / panoramowaniu traktowany jak puszczenie (wcześniejsze zachowanie), pozostałe
 drobne uwagi z review zadań 1–5 w notatkach SDD.
+
+## MM3 – poprawki po końcowym review gałęzi (2026-12-03)
+
+Review `2a2cf25..84cca3c`; wszystkie uwagi poprawione (TDD: najpierw test z błędem asercji, potem poprawka).
+
+- **S12 (zmienia S3):** temat, który w operacji _staje się_ dzieckiem rodzica zakresu (`ADD_TOPIC`, wstawienie
+  rodzica, `MOVE_TOPIC` z innego rodzica lub z tematów swobodnych, `RESTORE_TOPIC`) i leży ściśle między dwoma
+  członkami, dołącza do zakresu przed regułą najdłuższego ciągłego fragmentu. Enter na członku nie zmniejsza już
+  granicy / podsumowania (`[c1,c2,c3,c4]` + Enter na `c1` → `[c1,nowy,c2,c3,c4]`; wstawienie rodzica na `c2` →
+  `[c1,P,c3,c4]`). Zmiana kolejności istniejących dzieci i wyjście członków (przeniesienie, usunięcie) — bez zmian
+  (najdłuższy fragment). Jedna funkcja o tym samym kształcie na serwerze (`range-rules.ts`), w kliencie
+  (`model/structure.ts`: `settleStructure`, przewidywanie w `batch-builder.ts`) i w fałszywym serwerze testów:
+  `normalizeRange(members, children, newcomers)`; „nowi” to dzieci, które nie były żywymi dziećmi tego rodzica przed
+  paczką / edycją (serwer: stan zapisany, klient: stan przed edycją lub potwierdzony stan serwera).
+- Temat swobodny można przesunąć o dowolną odległość: przy przesuwaniu tematu swobodnego jego własne poddrzewo nie
+  liczy się do reguły 80 px (dla odpinania tematu przypiętego bez zmian). Upuszczenie w tym samym miejscu nic nie
+  zmienia (`moveFloating` zwraca `null`).
+- `RESTORE_BOUNDARY` / `RESTORE_SUMMARY` pod usuniętym rodzicem niczego nie przywraca (jak `RESTORE_TOPIC` tematu
+  podsumowania): zakres i temat podsumowania wracają bez zmian z `RANGE_NORMALISED`, bez rezerwowania miejsca w
+  limicie tematów (wcześniej mógł odrzucić paczkę przy pełnej mapie). Fałszywy serwer testów robi to samo.
+- E2E: odczyty stanu serwera po `saved` w testach MM3 w `expect(...).toPass()`; test granicy sprawdza też Enter w
+  środku granicy (nowy temat dołącza).
+- Dokumentacja: addendum ADR-020 (reguła zakresu z S12, kolejność paczki zgodna z `batch-builder.ts`, przesuwanie
+  tematów swobodnych), `DOMAIN_MODEL.md` (reguła zakresu; wstrzymany `ADD` zakresu — serwer normalizuje przy dodaniu,
+  przed ruchami paczki), `API.md`, `DATABASE.md`, plan MM3 (adnotacja S12 do Global Constraints).
+
+Weryfikacja (worktree `feat/mind-maps`):
+
+| Sprawdzenie                                                                                      | Wynik                                                                                                   |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+| `prettier --check` na `git ls-files`                                                             | OK                                                                                                      |
+| `pnpm lint`, `pnpm typecheck`                                                                    | OK — 14/14, 13/13                                                                                       |
+| `pnpm test --force`                                                                              | OK — web 552, mindmap-engine 392, api 281, canvas-engine 97, contracts 86, api-client 15, ui 7, utils 6 |
+| `pnpm build --force`                                                                             | OK — 7/7                                                                                                |
+| `pnpm test:integration`                                                                          | OK — 12 zestawów / 101 testów                                                                           |
+| Playwright full-stack `mindmap` (`E2E_BASE_URL=http://localhost:8088`, projekt Compose `mm-e2e`) | OK — 13/13; testy MM3 `--repeat-each=3`: 12/12; potem `down -v` tylko `mm-e2e`                          |
+
+Znane ograniczenie (wynika z S12): temat wstawiony jako rodzic _pierwszego lub ostatniego_ członka nie leży między
+członkami, więc zakres traci tego członka (zakres jednego członka znika) — jak dotąd.
 
 **Następny krok:** MM4 — widoki i wymiana: fokus na gałęzi, tryb zen, eksport PNG i Markdown, wklejanie wciętego
 tekstu / list Markdown, duplikowanie z treścią, kopiowanie gałęzi między mapami.
