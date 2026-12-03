@@ -58,7 +58,10 @@ export interface FreeDropQuery {
   readonly point: Point;
   /** Centre of the dragged box where it would land (world). */
   readonly centre: Point;
-  /** Within this of any box (world units), the dragged subtree's own boxes included, it is not a free drop. */
+  /**
+   * Within this of any box (world units) it is not a free drop: the dragged subtree's own boxes count when detaching an
+   * attached topic, not when moving a floating one.
+   */
   readonly minDistance: number;
 }
 
@@ -134,18 +137,23 @@ export function findDropTarget(query: DropQuery): DropTarget | null {
 }
 
 /**
- * A drop on empty space (spec MM3): more than `minDistance` from every box, an attached topic detaches into a floating
- * topic and a floating topic moves. `null` near any box, for the root and for summary topics.
+ * A drop on empty space (spec MM3): more than `minDistance` from every box (the dragged subtree's own boxes included),
+ * an attached topic detaches into a floating topic. A floating topic moves when it is more than `minDistance` from
+ * every box outside its own subtree, so it can be nudged by any distance. `null` near any (other) box, for the root and
+ * for summary topics.
  */
 export function findFreeDrop(query: FreeDropQuery): FreeDrop | null {
   const { tree, layout, dragged, point, centre } = query;
   const root = layout.boxes.get(tree.rootId);
   if (!root || dragged === tree.rootId || isSummaryTopic(tree, dragged)) return null;
-  for (const box of layout.boxes.values()) {
+  const floating = isFloatingRoot(tree, dragged);
+  for (const [id, box] of layout.boxes) {
+    // A floating topic moves by any distance (its own subtree is where it comes from); detaching needs room.
+    if (floating && (id === dragged || isAncestor(tree, dragged, id))) continue;
     if (distanceTo(box, point) <= query.minDistance) return null;
   }
   return {
-    kind: isFloatingRoot(tree, dragged) ? 'move' : 'detach',
+    kind: floating ? 'move' : 'detach',
     position: { x: centre.x - (root.x + root.width / 2), y: centre.y - (root.y + root.height / 2) },
   };
 }

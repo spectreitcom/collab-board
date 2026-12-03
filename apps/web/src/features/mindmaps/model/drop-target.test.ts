@@ -157,4 +157,22 @@ describe('findFreeDrop', () => {
       },
     });
   });
+
+  it('nudges a floating topic: its own subtree does not count, other boxes still do', () => {
+    const withFloating = treeOf({
+      ...topics,
+      f: topic('f', null, 'a0', { floatingPosition: { x: 0, y: 400 } }),
+      f1: topic('f1', 'f', 'a0'),
+    });
+    const result = layoutMindMap(withFloating, 'LOGIC_RIGHT');
+    const on = { tree: withFloating, layout: result };
+    const own = result.boxes.get('f')!;
+    const nudged = { x: own.x + own.width / 2 + 10, y: own.y + own.height / 2 + 10 };
+    expect(free('f', nudged, on)).toMatchObject({ kind: 'move' });
+    const child = result.boxes.get('f1')!;
+    expect(free('f', { x: child.x + 1, y: child.y + 1 }, on)).toMatchObject({ kind: 'move' });
+    // Near another topic it is not a free drop.
+    const b = result.boxes.get('b')!;
+    expect(free('f', { x: b.x + b.width + 10, y: b.y }, on)).toBeNull();
+  });
 });

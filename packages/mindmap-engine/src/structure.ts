@@ -392,10 +392,13 @@ export function addFloating(tree: MindMapTree, newId: string, position: MapPoint
   };
 }
 
-/** Moves a floating topic (with its subtree) to `position`. `null` for every other topic. */
+/** Moves a floating topic (with its subtree) to `position`. `null` for every other topic and for its own position. */
 export function moveFloating(tree: MindMapTree, id: string, position: MapPoint): TreeEdit | null {
   if (!isFloatingRoot(tree, id)) return null;
   const node = tree.nodes.get(id)!;
+  const current = node.floatingPosition;
+  // Dropped back where it was: nothing to change.
+  if (current && current.x === position.x && current.y === position.y) return null;
   return {
     move: [{ id, parentId: null, orderKey: node.orderKey, side: null, floatingPosition: position }],
     select: id,

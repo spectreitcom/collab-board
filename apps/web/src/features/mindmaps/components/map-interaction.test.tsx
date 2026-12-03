@@ -283,12 +283,20 @@ describe('MapView floating topics', () => {
     expect(store().topics.f).toMatchObject({ parentId: 'b', floatingPosition: null });
   });
 
-  it('a floating topic dropped onto its own subtree snaps back and nothing changes', () => {
+  it('a floating topic dropped back where it was changes nothing', () => {
     const map = renderMap();
     const f = centreOf(map, 'f');
     drag(stage().findOne('#f')!, f, [{ x: f.x + 30, y: f.y }, f]);
     expect(store().topics.f?.floatingPosition).toEqual({ x: 0, y: 300 });
     expect(changes).toBe(0);
+  });
+
+  it('a floating topic nudged by a few pixels moves there', () => {
+    const map = renderMap();
+    const f = centreOf(map, 'f');
+    drag(stage().findOne('#f')!, f, [{ x: f.x + 12, y: f.y - 8 }]);
+    expect(store().topics.f?.floatingPosition).toEqual({ x: 12, y: 292 });
+    expect(changes).toBe(1);
   });
 });
 

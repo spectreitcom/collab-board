@@ -545,6 +545,10 @@ describe('structure edits with summary and floating topics', () => {
       expect(moveFloating(structured(), id, { x: 0, y: 0 })).toBeNull();
   });
 
+  it('does not move a floating topic dropped back at its position', () => {
+    expect(moveFloating(structured(), 'F', { x: 500, y: 500 })).toBeNull();
+  });
+
   it('leaves summary topics alone in sibling edits', () => {
     const tree = structured();
     const noopEdit = { select: 'Stopic', edit: false };
