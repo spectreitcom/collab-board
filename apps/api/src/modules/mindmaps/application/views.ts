@@ -23,25 +23,27 @@ import type {
   TopicRange,
 } from '../domain';
 
-/** Maps a topic state to the journal / contract shape (ISO dates). */
-export function toJournalTopic(props: TopicProps): JournalTopic {
+/** The lifecycle dates of a stored row or domain state as contract ISO strings. */
+export function isoDates(props: { createdAt: Date; updatedAt: Date; deletedAt: Date | null }): {
+  createdAt: string;
+  updatedAt: string;
+  deletedAt: string | null;
+} {
   return {
-    ...props,
     createdAt: props.createdAt.toISOString(),
     updatedAt: props.updatedAt.toISOString(),
     deletedAt: props.deletedAt?.toISOString() ?? null,
   };
 }
 
+/** Maps a topic state to the journal / contract shape (ISO dates). */
+export function toJournalTopic(props: TopicProps): JournalTopic {
+  return { ...props, ...isoDates(props) };
+}
+
 export function toTopicView(topic: Topic): MindMapTopic {
   return MindMapTopicSchema.parse(toJournalTopic(topic.toSnapshot()));
 }
-
-const isoDates = (props: { createdAt: Date; updatedAt: Date; deletedAt: Date | null }) => ({
-  createdAt: props.createdAt.toISOString(),
-  updatedAt: props.updatedAt.toISOString(),
-  deletedAt: props.deletedAt?.toISOString() ?? null,
-});
 
 export function toRelationshipView(relationship: Relationship): MindMapRelationship {
   const props = relationship.toSnapshot();

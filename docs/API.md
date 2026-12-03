@@ -161,9 +161,12 @@ carry `relationships`, `boundaries` and `summaries` (empty for older entries) an
 (floating); a parent attaches it again. `ADD_SUMMARY` also creates the summary topic (`summaryId` set, a child of the
 summary's parent but not an ordinary child); `DELETE_SUMMARY` deletes its subtree, `RESTORE_SUMMARY` restores the
 summary topic only. A range (`memberIds`) is normalised to the longest contiguous run of live ordinary children in
-sibling order — on add/update, and at the end of every batch that moves, deletes or restores children of its parent
-(`RANGE_NORMALISED` resolution); a range left empty is deleted (with its summary topic subtree). Deleting topics
-deletes the relationships touching them and the summary of a deleted summary topic; adding or restoring a
+sibling order — on add/update, and at the end of every batch after any add, move, delete or restore of a child of its
+parent (`RANGE_NORMALISED` resolution); a range left empty is deleted (with its summary topic subtree) and comes back
+deleted in the result's `boundaries` / `summaries` (and its topics in `topics`), with no resolution. Deleting topics
+deletes the relationships touching them and the summary of a deleted summary topic; `RESTORE_TOPIC` of a summary topic
+also restores its summary, unless the summary's parent is deleted: then both stay deleted and the restore is reported
+as `RANGE_NORMALISED` for the summary while the batch commits. Adding or restoring a
 relationship whose endpoint is deleted is skipped (`RELATIONSHIP_DROPPED`) while the batch commits. Reasons:
 `RELATIONSHIP_VERSION_CONFLICT`, `RANGE_VERSION_CONFLICT` (409 `VERSION_CONFLICT`, `conflicts[].target`
 `RELATIONSHIP` / `BOUNDARY` / `SUMMARY`), `RELATIONSHIP_EXISTS`, `RANGE_EXISTS` (409), `RANGE_INVALID`,

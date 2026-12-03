@@ -14,6 +14,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/infrastructure/prisma/prisma.service';
 import {
+  isoDates,
   journalSettingsToView,
   journalStructureToViews,
   journalTopicsToViews,
@@ -22,12 +23,6 @@ import type { MindMapReadModel } from '../application/ports';
 import type { MindMapJournalResult } from '../domain';
 
 const ROOT_TITLE = 'Central Topic';
-
-const isoDates = (row: { createdAt: Date; updatedAt: Date; deletedAt: Date | null }) => ({
-  createdAt: row.createdAt.toISOString(),
-  updatedAt: row.updatedAt.toISOString(),
-  deletedAt: row.deletedAt?.toISOString() ?? null,
-});
 
 @Injectable()
 export class PrismaMindMapReadModel implements MindMapReadModel {

@@ -246,8 +246,9 @@ re-attachment), `createsCycle`, `sideFor`.
 - Adding, moving or reordering children does not change the parent's version; an add or move under a deleted parent
   is re-attached to the nearest surviving ancestor (`REATTACHED`).
 - Deleting a topic soft-deletes its subtree, the relationships touching it and the summary of a deleted summary topic;
-  `RESTORE_TOPIC` restores it (undo). Ranges of parents whose children moved, were deleted or restored are normalised
-  at the end of the batch (`RANGE_NORMALISED`) or deleted when empty.
+  `RESTORE_TOPIC` restores it (undo; a summary topic comes back with its summary, never re-attached). After any add,
+  move, delete or restore of a child, the parent's ranges are normalised at the end of the batch (`RANGE_NORMALISED`)
+  or deleted when empty.
 - At most 10 000 live topics per map (`TOPIC_LIMIT_EXCEEDED`); batches of at most 200 operations, atomic and
   idempotent by `operationId`; a stale `expectedVersion` rejects the whole batch (`VERSION_CONFLICT`).
 - Folding is per-user view state (`collapsed` topic ids), not document content: unversioned, outside the journal and
