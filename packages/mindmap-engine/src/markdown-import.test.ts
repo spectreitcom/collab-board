@@ -128,6 +128,44 @@ describe('importOutline', () => {
     ]);
   });
 
+  it('keeps a bare trailing "Floating topics" heading as a topic', () => {
+    expect(shape(importOutline('# Notes\n## Floating topics'))).toEqual([
+      ['Notes', ['Floating topics']],
+    ]);
+    expect(shape(importOutline('# Notes\n\n## Floating topics\n\n'))).toEqual([
+      ['Notes', ['Floating topics']],
+    ]);
+  });
+
+  it('round-trips a childless topic titled like the floating section', () => {
+    const base = { note: '', markers: [], labels: [], hyperlink: null, image: null, style: {} };
+    const plain = { ...base, side: null, summaryId: null, floatingPosition: null };
+    const topics: Record<string, SourceTopic> = {
+      r: { ...plain, id: 'r', parentId: null, orderKey: 'a0', title: 'Root' },
+      f: { ...plain, id: 'f', parentId: 'r', orderKey: 'a0', title: 'Floating topics' },
+      g: {
+        ...plain,
+        id: 'g',
+        parentId: null,
+        orderKey: 'a1',
+        title: 'G',
+        floatingPosition: { x: 1, y: 1 },
+      },
+    };
+    const markdown = exportMarkdown({ topics, summaries: {}, rootId: 'r', includeCollapsed: true });
+    expect(markdown).toBe('# Root\n\n## Floating topics ##\n\n## Floating topics\n\n### G\n');
+    expect(shape(importOutline(markdown))).toEqual([['Root', ['Floating topics']], 'G']);
+    const { g: _g, ...withoutFloating } = topics;
+    const alone = exportMarkdown({
+      topics: withoutFloating,
+      summaries: {},
+      rootId: 'r',
+      includeCollapsed: true,
+    });
+    expect(alone).toBe('# Root\n\n## Floating topics ##\n');
+    expect(shape(importOutline(alone))).toEqual([['Root', ['Floating topics']]]);
+  });
+
   it('round-trips a map with a topic titled like the floating section', () => {
     const base = { note: '', markers: [], labels: [], hyperlink: null, image: null, style: {} };
     const topics: Record<string, SourceTopic> = {

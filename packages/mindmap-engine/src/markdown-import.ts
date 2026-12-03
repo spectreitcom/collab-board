@@ -165,20 +165,16 @@ interface Open {
   readonly node: Building | null;
 }
 
-/** Heading level and text of a (non-blank) line, or `null`. */
-function headingOf(line: string): { depth: number; content: string } | null {
+/** Heading level and text (closing sequence included) of a line, or `null`. */
+function headingOf(line: string): { depth: number; raw: string } | null {
   const match = HEADING.exec(line.trimStart());
-  if (!match) return null;
-  return {
-    depth: match[1]!.length,
-    content: (match[2] ?? '').replace(/(?:^|[ \t]+)#+[ \t]*$/, ''),
-  };
+  return match ? { depth: match[1]!.length, raw: (match[2] ?? '').trim() } : null;
 }
 
 /**
  * Index of the floating section heading of an `exportMarkdown` text, or -1: the last `## Floating topics` after a `#`
- * heading, with no level-1 or level-2 heading after it and only `###` headings (or nothing) right after it. Any other
- * heading with that text is an ordinary topic.
+ * heading (exactly, without a closing sequence), with no level-1 or level-2 heading after it and a `###` heading right
+ * after it. Any other heading with that text is an ordinary topic.
  */
 function floatingSectionIndex(lines: readonly string[]): number {
   let titleSeen = false;
@@ -187,13 +183,15 @@ function floatingSectionIndex(lines: readonly string[]): number {
     const heading = headingOf(line);
     if (!heading) continue;
     if (heading.depth <= 2) candidate = -1;
-    if (heading.depth === 2 && titleSeen && heading.content.trim() === FLOATING_SECTION_TITLE)
+    // Exactly `## Floating topics`: a topic with that title is exported with a closing `##`.
+    if (heading.depth === 2 && titleSeen && heading.raw === FLOATING_SECTION_TITLE)
       candidate = index;
     if (heading.depth === 1) titleSeen = true;
   }
   if (candidate < 0) return -1;
   const next = lines[candidate + 1];
-  return next === undefined || headingOf(next)?.depth === 3 ? candidate : -1;
+  // At least one floating topic (a `###` heading) follows; a bare trailing heading is an ordinary topic.
+  return next !== undefined && headingOf(next)?.depth === 3 ? candidate : -1;
 }
 
 /**

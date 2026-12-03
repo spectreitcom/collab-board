@@ -15,6 +15,8 @@ export interface MarkdownExportInput {
 /** Heading text of the section that lists the floating topics (`importOutline` reads it back as top-level nodes). */
 export const FLOATING_SECTION_TITLE = 'Floating topics';
 
+const SECTION_LINE = `## ${FLOATING_SECTION_TITLE}`;
+
 /** Prefix of summary topics, which follow the last topic they summarise. */
 export const SUMMARY_PREFIX = 'Σ ';
 
@@ -63,8 +65,8 @@ interface Entry {
  * The map (or a branch) as Markdown: depths 0–2 are `#`/`##`/`###` headings, deeper topics nested `- ` list items
  * (2-space indent). A note follows its topic as a blockquote, labels are appended as code chips and a hyperlink turns
  * the title into a link. Summary topics follow their last member, prefixed `Σ `. Exporting the map's root appends
- * the floating topics under `## Floating topics` (each a `###` heading). The section is also written (maybe empty)
- * when a depth-1 topic has that title, so that the last such heading is always the section.
+ * the floating topics under `## Floating topics` (each a `###` heading). A depth-1 topic with that very title is
+ * written `## Floating topics ##` (a closing sequence, rendered the same), which is never read as the section.
  */
 export function exportMarkdown(input: MarkdownExportInput): string {
   const { topics, summaries, rootId, collapsed, includeCollapsed } = input;
@@ -132,7 +134,9 @@ export function exportMarkdown(input: MarkdownExportInput): string {
       if (entry.depth < headingDepths) {
         if (previous !== null) lines.push('');
         const hashes = '#'.repeat(headingLevel + entry.depth);
-        lines.push(text === '' ? hashes : `${hashes} ${text}`);
+        const line = text === '' ? hashes : `${hashes} ${text}`;
+        // A topic titled like the floating section gets a closing `##` (same rendering) to tell them apart.
+        lines.push(line === SECTION_LINE ? `${line} ##` : line);
         quotePrefix = '';
         previous = 'heading';
       } else {
@@ -156,10 +160,8 @@ export function exportMarkdown(input: MarkdownExportInput): string {
 
   writeTree(rootId, 1, 3);
   const isMapRoot = root.parentId === null && root.floatingPosition === null;
-  // A depth-1 topic titled like the section would be read as it: the (last) section then always follows.
-  const sectionLine = `## ${FLOATING_SECTION_TITLE}`;
-  if ((isMapRoot && floating.length > 0) || lines.includes(sectionLine)) {
-    lines.push('', sectionLine);
+  if (isMapRoot && floating.length > 0) {
+    lines.push('', SECTION_LINE);
     previous = 'heading';
     for (const topic of floating.sort(compareTopicOrder)) writeTree(topic.id, 3, 1);
   }
