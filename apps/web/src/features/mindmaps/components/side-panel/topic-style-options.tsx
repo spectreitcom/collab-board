@@ -83,7 +83,10 @@ function LineWidthField({
   );
 }
 
-/** Border, text alignment and branch line options of the selected topics (each change is one undo step). */
+/**
+ * Border, text alignment and branch line options of the selected topics (each change is one undo step). The line
+ * options are hidden when the primary topic is the root.
+ */
 export function TopicStyleOptions({
   topic,
   style,
@@ -98,6 +101,8 @@ export function TopicStyleOptions({
   setStyle: (changes: TopicStyle) => void;
 }) {
   const borderWidth = topic.style.borderWidth;
+  // The root has no incoming branch line, so there is nothing for line controls to change.
+  const isRoot = topic.id === topic.boardId;
   return (
     <>
       <Field label="Border width">
@@ -153,23 +158,27 @@ export function TopicStyleOptions({
           );
         })}
       </div>
-      <ColorField
-        label="Line colour"
-        value={style.lineColor}
-        override={topic.style.lineColor}
-        palette={palette}
-        disabled={readOnly}
-        reset
-        onChange={(lineColor) => setStyle({ lineColor })}
-      />
-      <Field label="Line width">
-        <LineWidthField
-          value={style.lineWidth}
-          override={topic.style.lineWidth}
-          disabled={readOnly}
-          onChange={(lineWidth) => setStyle({ lineWidth })}
-        />
-      </Field>
+      {isRoot ? null : (
+        <>
+          <ColorField
+            label="Line colour"
+            value={style.lineColor}
+            override={topic.style.lineColor}
+            palette={palette}
+            disabled={readOnly}
+            reset
+            onChange={(lineColor) => setStyle({ lineColor })}
+          />
+          <Field label="Line width">
+            <LineWidthField
+              value={style.lineWidth}
+              override={topic.style.lineWidth}
+              disabled={readOnly}
+              onChange={(lineWidth) => setStyle({ lineWidth })}
+            />
+          </Field>
+        </>
+      )}
     </>
   );
 }

@@ -305,6 +305,18 @@ describe('FormatTab style options', () => {
       expect(styleOf('a1')?.lineColor).toBe(THEMES.default.rainbow[0]);
       expect(changes).toHaveLength(1);
     });
+
+    it('hides the line controls for the root, which has no incoming line', () => {
+      renderFormat();
+      expect(screen.getByRole('spinbutton', { name: 'Line width' })).toBeTruthy();
+      act(() => useMindMapStore.getState().select([BOARD], BOARD));
+      expect(combobox('Border width')).toBeTruthy();
+      expect(screen.queryByRole('spinbutton', { name: 'Line width' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Reset line colour' })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: `Line colour ${THEMES.default.rainbow[0]}` }),
+      ).toBeNull();
+    });
   });
 
   it('disables every style control on a read-only map', () => {
