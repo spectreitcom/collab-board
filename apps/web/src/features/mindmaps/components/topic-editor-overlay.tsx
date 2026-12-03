@@ -1,12 +1,14 @@
-import type { Rect } from '@board/mindmap-engine';
+import type { Rect, TopicTextAlign } from '@board/mindmap-engine';
 
 import { type TitleFieldOptions, useTitleField } from '../hooks/use-title-field';
 import { layoutTitleText, type TopicFont } from '../model/measure-topic';
-import { TOPIC_FONT_FAMILY } from '../model/topic-theme';
 
 export interface TopicEditorOverlayProps extends TitleFieldOptions {
-  /** The topic's title font. */
+  /** The topic's title font (its `family` is the map's font stack). */
   font: TopicFont;
+  textAlign: TopicTextAlign;
+  underline: boolean;
+  strikethrough: boolean;
   color: string;
   background: string;
   /** Margin around the text (world px). */
@@ -27,6 +29,9 @@ export function TopicEditorOverlay({
   title,
   initialText,
   font,
+  textAlign,
+  underline,
+  strikethrough,
   color,
   background,
   padding,
@@ -49,7 +54,7 @@ export function TopicEditorOverlay({
       {...field.props}
       data-testid="topic-editor"
       rows={1}
-      className="absolute m-0 resize-none overflow-hidden border-0 text-center outline-2 outline-blue-600"
+      className="absolute m-0 resize-none overflow-hidden border-0 outline-2 outline-blue-600"
       style={{
         left: rect.x,
         top: rect.y,
@@ -57,11 +62,16 @@ export function TopicEditorOverlay({
         height: Math.max(rect.height, (text.height + padding.y * 2) * zoom),
         padding: `${padding.y * zoom}px ${padding.x * zoom}px`,
         borderRadius: 4 * zoom,
-        fontFamily: TOPIC_FONT_FAMILY,
+        fontFamily: font.family,
         fontSize: font.size * zoom,
         fontWeight: font.bold ? 'bold' : 'normal',
         fontStyle: font.italic ? 'italic' : 'normal',
         lineHeight: `${font.lineHeight * zoom}px`,
+        textAlign: textAlign === 'LEFT' ? 'left' : textAlign === 'RIGHT' ? 'right' : 'center',
+        textDecoration:
+          [underline ? 'underline' : '', strikethrough ? 'line-through' : '']
+            .filter(Boolean)
+            .join(' ') || 'none',
         color,
         background,
       }}

@@ -5,14 +5,25 @@ import { TopicEditorOverlay } from './topic-editor-overlay';
 
 const RECT = { x: 100, y: 50, width: 120, height: 36 };
 
-function renderOverlay(props: { title?: string; initialText?: string } = {}) {
+function renderOverlay(
+  props: {
+    title?: string;
+    initialText?: string;
+    textAlign?: 'LEFT' | 'CENTER' | 'RIGHT';
+    underline?: boolean;
+    strikethrough?: boolean;
+  } = {},
+) {
   const onCommit = vi.fn();
   const onCancel = vi.fn();
   render(
     <TopicEditorOverlay
       title={props.title ?? 'Old title'}
       {...(props.initialText === undefined ? {} : { initialText: props.initialText })}
-      font={{ size: 16, lineHeight: 21, bold: true, italic: false, family: 'sans-serif' }}
+      font={{ size: 16, lineHeight: 21, bold: true, italic: false, family: 'ui-serif, serif' }}
+      textAlign={props.textAlign ?? 'CENTER'}
+      underline={props.underline ?? false}
+      strikethrough={props.strikethrough ?? false}
       color="#1e1b4b"
       background="#e0e7ff"
       padding={{ x: 12, y: 8 }}
@@ -39,6 +50,22 @@ describe('TopicEditorOverlay', () => {
     expect(textarea.value).toBe('ą');
     expect(document.activeElement).toBe(textarea);
     expect(textarea.selectionStart).toBe(1);
+  });
+
+  it('uses the map font, the topic alignment and the text decoration', () => {
+    const { textarea } = renderOverlay({
+      textAlign: 'RIGHT',
+      underline: true,
+      strikethrough: true,
+    });
+    expect(textarea.style.fontFamily).toBe('ui-serif, serif');
+    expect(textarea.style.textAlign).toBe('right');
+    expect(textarea.style.textDecoration).toBe('underline line-through');
+    cleanup();
+
+    const plain = renderOverlay();
+    expect(plain.textarea.style.textAlign).toBe('center');
+    expect(plain.textarea.style.textDecoration).toBe('none');
   });
 
   it('keeps the title when editing starts without text', () => {

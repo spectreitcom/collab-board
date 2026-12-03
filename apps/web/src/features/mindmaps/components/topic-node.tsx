@@ -1,12 +1,8 @@
 import type { MarkerId, MindMapTopic } from '@board/contracts';
-import {
-  type BoxDirection,
-  DEFAULT_LAYOUT_OPTIONS,
-  type ResolvedStyle,
-} from '@board/mindmap-engine';
+import { type BoxDirection, type ResolvedStyle } from '@board/mindmap-engine';
 import { markerImage } from '@board/ui/lib/marker-image';
 import type { KonvaEventObject } from 'konva/lib/Node';
-import { memo, useEffect, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { Circle, Ellipse, Group, Image as KonvaImage, Line, Path, Rect, Text } from 'react-konva';
 
 import { useAssetImage } from '~/lib/assets/asset-image';
@@ -19,7 +15,8 @@ import {
   MARKER_SIZE,
   type TopicContentLayout,
 } from '../model/measure-topic';
-import { cornerRadiusOf, MAP_COLORS, TOPIC_FONT_FAMILY } from '../model/topic-theme';
+import { shapeOutline } from '../model/topic-shapes';
+import { cornerRadiusOf, MAP_COLORS } from '../model/topic-theme';
 
 /** Radius of the fold badge and the "+" handle (world units). */
 const CONTROL_RADIUS = 10;
@@ -40,6 +37,8 @@ export interface TopicNodeProps {
   width: number;
   height: number;
   side: BoxDirection;
+  /** Indent of `TREE` children (the layout's `levelGap.TREE`): their connectors leave from its middle. */
+  treeIndent: number;
   topic: MindMapTopic;
   style: ResolvedStyle;
   content: TopicContentLayout;
@@ -59,6 +58,7 @@ export interface TopicNodeProps {
 function controlCentre(
   side: BoxDirection,
   box: { width: number; height: number },
+  treeIndent: number,
 ): { x: number; y: number } {
   switch (side) {
     case 'LEFT':
@@ -69,7 +69,7 @@ function controlCentre(
       return { x: box.width, y: box.height / 2 };
     case 'INDENT':
       // Where the children's connectors leave the bottom edge: the middle of the indent.
-      return { x: DEFAULT_LAYOUT_OPTIONS.levelGap.TREE / 2, y: box.height };
+      return { x: treeIndent / 2, y: box.height };
   }
 }
 
@@ -77,6 +77,31 @@ function controlCentre(
 const stopGesture = (event: KonvaEventObject<PointerEvent>) => {
   event.cancelBubble = true;
 };
+
+/** The underline of an `UNDERLINE` topic is never thinner than before MM2b (2 px). */
+const UNDERLINE_MIN_WIDTH = 2;
+
+/** Stroke props of a border: `borderWidth` 0 draws none; dashes scale with the width. */
+function borderStroke(style: ResolvedStyle, width = style.borderWidth) {
+  const w = width;
+  return {
+    stroke: style.borderColor,
+    strokeWidth: w,
+    strokeEnabled: w > 0,
+    ...(style.borderStyle === 'DASHED'
+      ? { dash: [3 * w, 2 * w] }
+      : style.borderStyle === 'DOTTED'
+        ? { dash: [w, 1.5 * w], lineCap: 'round' as const }
+        : {}),
+  };
+}
+
+/** Konva `textDecoration` of a title. */
+function textDecorationOf(style: ResolvedStyle): string {
+  return [style.underline ? 'underline' : '', style.strikethrough ? 'line-through' : '']
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** The box background for the style's shape (transparent shapes still take pointer events). */
 function TopicShape({
@@ -88,49 +113,77 @@ function TopicShape({
   width: number;
   height: number;
 }) {
+  const outline = useMemo(
+    () => shapeOutline(style.shape, width, height),
+    [style.shape, width, height],
+  );
   switch (style.shape) {
     case 'ELLIPSE':
       return (
         <Ellipse
+          name="topic-shape"
           x={width / 2}
           y={height / 2}
           radiusX={width / 2}
           radiusY={height / 2}
           fill={style.fill}
-          stroke={style.borderColor}
-          strokeWidth={1.5}
+          {...borderStroke(style)}
         />
       );
     case 'UNDERLINE':
       return (
         <>
-          <Rect width={width} height={height} fill="transparent" />
+          <Rect name="topic-shape" width={width} height={height} fill="transparent" />
           <Line
             points={[0, height, width, height]}
-            stroke={style.borderColor}
-            strokeWidth={2}
+            {...borderStroke(
+              style,
+              style.borderWidth > 0 ? Math.max(UNDERLINE_MIN_WIDTH, style.borderWidth) : 0,
+            )}
             listening={false}
           />
         </>
       );
     case 'NONE':
-      return <Rect width={width} height={height} fill="transparent" />;
-    // Placeholder until the MM2b shapes are drawn: they show as a rectangle for now.
-    case 'RECT':
-    case 'ROUNDED':
+      return <Rect name="topic-shape" width={width} height={height} fill="transparent" />;
     case 'DIAMOND':
     case 'HEXAGON':
-    case 'CAPSULE':
     case 'PARALLELOGRAM':
+      return (
+        <Line
+          name="topic-shape"
+          points={[...outline.points]}
+          closed
+          fill={style.fill}
+          lineJoin="round"
+          {...borderStroke(style)}
+        />
+      );
     case 'CLOUD':
       return (
+        <>
+          {/* The whole box takes pointer events, like the other shapes. */}
+          <Rect width={width} height={height} fill="transparent" />
+          <Path
+            name="topic-shape"
+            data={outline.path ?? ''}
+            fill={style.fill}
+            lineJoin="round"
+            {...borderStroke(style)}
+          />
+        </>
+      );
+    case 'RECT':
+    case 'ROUNDED':
+    case 'CAPSULE':
+      return (
         <Rect
+          name="topic-shape"
           width={width}
           height={height}
           fill={style.fill}
-          stroke={style.borderColor}
-          strokeWidth={1.5}
           cornerRadius={cornerRadiusOf(style, height)}
+          {...borderStroke(style)}
         />
       );
   }
@@ -200,6 +253,7 @@ export const TopicNode = memo(function TopicNode({
   width,
   height,
   side,
+  treeIndent,
   topic,
   style,
   content,
@@ -214,7 +268,7 @@ export const TopicNode = memo(function TopicNode({
 }: TopicNodeProps) {
   const [hovered, setHovered] = useState(false);
   const box = { width, height };
-  const control = controlCentre(side, box);
+  const control = controlCentre(side, box, treeIndent);
   const font = content.font;
   const radius = cornerRadiusOf(style, height);
 
@@ -248,14 +302,16 @@ export const TopicNode = memo(function TopicNode({
         <MarkerGlyph key={marker.id} id={marker.id} x={marker.x} y={marker.y} />
       ))}
       <Text
+        name="topic-title"
         x={content.title.x}
         y={content.title.y}
         // One extra pixel: Konva would otherwise wrap a line measured exactly at the width.
         width={content.title.width + 1}
         text={content.lines.join('\n')}
         wrap="none"
-        align="center"
-        fontFamily={TOPIC_FONT_FAMILY}
+        align={style.textAlign.toLowerCase()}
+        textDecoration={textDecorationOf(style)}
+        fontFamily={font.family}
         fontSize={font.size}
         fontStyle={konvaFontStyle(font)}
         lineHeight={font.lineHeight / font.size}
@@ -311,7 +367,7 @@ export const TopicNode = memo(function TopicNode({
             verticalAlign="middle"
             wrap="none"
             ellipsis
-            fontFamily={TOPIC_FONT_FAMILY}
+            fontFamily={font.family}
             fontSize={LABEL_CHIP.fontSize}
             fill={style.textColor}
           />
@@ -341,7 +397,7 @@ export const TopicNode = memo(function TopicNode({
             align="center"
             verticalAlign="middle"
             fontSize={hiddenCount > 99 ? 8 : 10}
-            fontFamily={TOPIC_FONT_FAMILY}
+            fontFamily={font.family}
             fill={MAP_COLORS.badge}
             listening={false}
           />
