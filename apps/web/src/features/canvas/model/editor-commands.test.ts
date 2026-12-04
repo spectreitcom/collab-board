@@ -1,3 +1,4 @@
+import type { EntityElement } from '@board/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { connectHistory, redo, undo } from '../history/history-store';
@@ -294,6 +295,73 @@ describe('connectors', () => {
   it('never connects an element to itself', () => {
     const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
     expect(addConnector(attached(a.id), attached(a.id))).toBeNull();
+  });
+
+  function entityWith(x: number, fks: boolean[]): EntityElement {
+    const created = addElement('ENTITY', { x, y: 0, width: 240, height: 100 }) as EntityElement;
+    const columns = fks.map((fk, i) => ({
+      id: `c${i}`,
+      name: `c${i}`,
+      type: 'int',
+      pk: false,
+      fk,
+    }));
+    useCanvasStore.getState().update({ [created.id]: { properties: { columns } } });
+    return useCanvasStore.getState().elements[created.id] as EntityElement;
+  }
+  const column = (elementId: string, columnId: string) => ({ ...attached(elementId), columnId });
+
+  it('connects two different columns of one entity, never one column to itself', () => {
+    const e = entityWith(0, [false, false]);
+    expect(addConnector(column(e.id, 'c0'), column(e.id, 'c0'))).toBeNull();
+    expect(addConnector(column(e.id, 'c0'), attached(e.id))).toBeNull();
+    expect(addConnector(attached(e.id), attached(e.id))).toBeNull();
+    expect(addConnector(column(e.id, 'c1'), column(e.id, 'c0'))).not.toBeNull();
+  });
+
+  it('never makes a self-relation on a non-entity, even with column ids', () => {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    expect(addConnector(column(a.id, 'x'), column(a.id, 'y'))).toBeNull();
+  });
+
+  it('keeps the source entity attachable (self-relations), but not other sources', () => {
+    const e = entityWith(0, [false]);
+    expect(attachableElementAt({ x: 100, y: 45 }, e.id)).toBe(e.id);
+    const a = addElement('RECTANGLE', { x: 0, y: 200, width: 100, height: 50 })!;
+    expect(attachableElementAt({ x: 50, y: 225 }, a.id)).toBeNull();
+  });
+
+  it('never re-attaches a dragged end to the entity its other end is on', () => {
+    const e = entityWith(0, [false, false]);
+    const b = entityWith(400, [false]);
+    const created = addConnector(column(e.id, 'c0'), column(b.id, 'c0'))!;
+    moveConnectorEnd(created.id, 'target', { x: 100, y: 72 });
+    expect(props(created.id).properties.target.elementId).not.toBe(e.id);
+  });
+
+  it.each([
+    { name: 'source FK', fks: [true, false], heads: ['er-many', 'er-only-one'] },
+    { name: 'target FK only', fks: [false, true], heads: ['er-only-one', 'er-many'] },
+    { name: 'neither FK', fks: [false, false], heads: ['er-many', 'er-only-one'] },
+    { name: 'both FK', fks: [true, true], heads: ['er-many', 'er-only-one'] },
+  ])('gives column-to-column relations default ER heads ($name)', ({ fks, heads }) => {
+    const a = entityWith(0, [fks[0]!]);
+    const b = entityWith(400, [fks[1]!]);
+    const created = addConnector(column(a.id, 'c0'), column(b.id, 'c0'))!;
+    expect(props(created.id).properties).toMatchObject({
+      startArrowhead: heads[0],
+      endArrowhead: heads[1],
+    });
+  });
+
+  it('keeps the default heads when an end is not on a column', () => {
+    const a = entityWith(0, [true]);
+    const b = entityWith(400, [false]);
+    const created = addConnector(column(a.id, 'c0'), attached(b.id))!;
+    expect(props(created.id).properties).toMatchObject({
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+    });
   });
 
   it('deletes connectors together with a connected element (cascade policy)', () => {

@@ -44,6 +44,8 @@ export type InteractionState =
       current: Point;
       /** Element under the pointer the connector would attach to. */
       targetId: string | null;
+      /** Entity column (row) under the pointer the connector would attach to. */
+      targetColumnId: string | null;
     }
   | { mode: 'EDITING_TEXT'; elementId: string }
   | { mode: 'EDITING_LABEL'; elementId: string; slot: ConnectorLabelSlot }

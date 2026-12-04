@@ -2,7 +2,13 @@ import type { EntityColumn, EntityElement } from '@board/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { createElement } from './element-model';
-import { entityCellAt, entityCellRect, entityTypeColumnX, withEntityHeight } from './entity-layout';
+import {
+  entityCellAt,
+  entityCellRect,
+  entityColumnAt,
+  entityTypeColumnX,
+  withEntityHeight,
+} from './entity-layout';
 
 const context = {
   boardId: '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d',
@@ -103,5 +109,21 @@ describe('entityCellRect', () => {
 
   it('returns null for a missing column', () => {
     expect(entityCellRect(e, { columnId: 'gone', cell: 'name' }, measure)).toBeNull();
+  });
+});
+
+describe('entityColumnAt', () => {
+  // Entity at (100, 50): header 50–80.8, row 0 80.8–108.8, row 1 108.8–136.8.
+  const e = entity([column('a', 'id'), column('b', 'created_at')]);
+
+  it('gives the id of the column under the point', () => {
+    expect(entityColumnAt(e, { x: 150, y: 95 })).toBe('a');
+    expect(entityColumnAt(e, { x: 330, y: 120 })).toBe('b');
+  });
+
+  it('is null on the header and outside the rows', () => {
+    expect(entityColumnAt(e, { x: 150, y: 60 })).toBeNull();
+    expect(entityColumnAt(e, { x: 150, y: 140 })).toBeNull();
+    expect(entityColumnAt(e, { x: 50, y: 95 })).toBeNull();
   });
 });

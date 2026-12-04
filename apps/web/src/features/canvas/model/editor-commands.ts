@@ -43,7 +43,7 @@ import {
   useToolStyleStore,
   useViewportStore,
 } from '../stores';
-import { canAttach } from './connectors';
+import { canAttach, canConnect, defaultErHeads } from './connectors';
 import { entityCellAt } from './entity-layout';
 import {
   type BoxElementType,
@@ -290,11 +290,20 @@ export function addFreehand(points: readonly Point[], tool: FreehandTool): Canva
 }
 
 /** Top-most element a connector end may attach to at `point` (never a connector). */
-export function attachableElementAt(point: Point, excludeId?: string | null): string | null {
-  const targets = hitTargets().filter((t) => {
-    const element = canvas().elements[t.id];
-    return t.id !== excludeId && canAttach(element);
-  });
+/**
+ * Topmost element a connector end at `point` may attach to, skipping `excludeId` (the other end's element) unless it
+ * is an entity: two of its columns may be joined by a self-relation. With `strict` the excluded element is always
+ * skipped.
+ */
+export function attachableElementAt(
+  point: Point,
+  excludeId?: string | null,
+  strict = false,
+): string | null {
+  const { elements } = canvas();
+  const excluded =
+    excludeId && (strict || elements[excludeId]?.type !== 'ENTITY') ? excludeId : null;
+  const targets = hitTargets().filter((t) => t.id !== excluded && canAttach(elements[t.id]));
   for (let i = targets.length - 1; i >= 0; i--) {
     const target = targets[i]!;
     if (hitTestBox(point, target.box, target.shape, 2)) return target.id;
@@ -309,8 +318,11 @@ export function addConnector(
 ): CanvasElement | null {
   const context = newElementContext();
   if (!context) return null;
-  if (source.elementId !== null && source.elementId === target.elementId) return null;
-  return insert(createConnectorElement(source, target, context, routing));
+  const { elements } = canvas();
+  if (!canConnect(source, target, elements)) return null;
+  const created = createConnectorElement(source, target, context, routing);
+  const heads = defaultErHeads(source, target, elements);
+  return insert(heads ? { ...created, properties: { ...created.properties, ...heads } } : created);
 }
 
 const NEXT_STEP_IGNORED_OBSTACLES: ReadonlySet<CanvasElement['type']> = new Set([
@@ -407,7 +419,8 @@ export function moveConnectorEnd(id: string, end: 'source' | 'target', point: Po
   const connector = canvas().elements[id];
   if (connector?.type !== 'CONNECTOR') return;
   const other = end === 'source' ? connector.properties.target : connector.properties.source;
-  const elementId = attachableElementAt(point, other.elementId);
+  // Dragging an end only attaches to whole elements, so it never lands on the other end's element.
+  const elementId = attachableElementAt(point, other.elementId, true);
   const endpoint: ConnectorEndpoint = { elementId, anchor: 'auto', x: point.x, y: point.y };
   updateElements({ [id]: { properties: { [end]: endpoint } } });
 }

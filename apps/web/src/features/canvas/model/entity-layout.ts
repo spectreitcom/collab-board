@@ -8,7 +8,7 @@ import {
   type Rect,
 } from '@board/canvas-engine';
 
-import type { EntityEditTarget } from '../stores';
+import { type EntityEditTarget, useCanvasStore } from '../stores';
 
 import { measureText } from '../utils/text-measure';
 import { textInsets } from './element-model';
@@ -72,6 +72,19 @@ export function entityCellAt(
   if (hit === null || hit === 'header') return hit;
   const local = point.x - element.x;
   return { row: hit, cell: local < entityTypeColumnX(element, measure) ? 'name' : 'type' };
+}
+
+/** Id of the column whose row is under `point`; null on the header, the empty-state row or outside. */
+export function entityColumnAt(element: EntityElement, point: Point): string | null {
+  const { fontSize, columns } = element.properties;
+  const hit = entityRowAt(element, fontSize, columns.length, point);
+  return typeof hit === 'number' ? (columns[hit]?.id ?? null) : null;
+}
+
+/** Column under `point` on the canvas element `elementId`; null when it is not an entity row. */
+export function columnAt(elementId: string, point: Point): string | null {
+  const element = useCanvasStore.getState().elements[elementId];
+  return element?.type === 'ENTITY' ? entityColumnAt(element, point) : null;
 }
 
 /**

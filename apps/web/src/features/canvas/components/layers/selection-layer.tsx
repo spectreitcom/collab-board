@@ -12,13 +12,13 @@ import { memo, useEffect, useRef } from 'react';
 import { Arrow, Circle, Layer, Line, Rect, Transformer } from 'react-konva';
 import { useShallow } from 'zustand/react/shallow';
 
-import { connectorGeometry } from '../../model/connectors';
+import { connectorGeometry, endOf } from '../../model/connectors';
 import {
   moveConnectorEnd,
   refreshFrameMembership,
   updateElements,
 } from '../../model/editor-commands';
-import { PEN_STYLE, toBox } from '../../model/element-model';
+import { PEN_STYLE } from '../../model/element-model';
 import { withEntityHeight } from '../../model/entity-layout';
 import { isEffectivelyLocked } from '../../model/hierarchy';
 import {
@@ -252,23 +252,44 @@ function ConnectingPreview({
     source: ConnectorElement['properties']['source'];
     current: { x: number; y: number };
     targetId: string | null;
+    targetColumnId: string | null;
   };
   zoom: number;
 }) {
   const elements = useCanvasStore((s) => s.elements);
-  const sourceElement = connector.source.elementId
-    ? elements[connector.source.elementId]
-    : undefined;
   const targetElement = connector.targetId ? elements[connector.targetId] : undefined;
-  const { start, end } = resolveConnector(
-    { box: sourceElement ? toBox(sourceElement) : null, anchor: 'auto', point: connector.source },
-    { box: targetElement ? toBox(targetElement) : null, anchor: 'auto', point: connector.current },
+  const targetEnd = endOf(
+    {
+      elementId: targetElement ? targetElement.id : null,
+      anchor: 'auto',
+      ...connector.current,
+      ...(connector.targetColumnId !== null ? { columnId: connector.targetColumnId } : {}),
+    },
+    elements,
   );
+  const { start, end } = resolveConnector(endOf(connector.source, elements), targetEnd);
+  const targetBox = targetEnd.box;
+  // On an entity row, highlight just that row; otherwise the whole element.
+  const highlight =
+    targetBox && targetEnd.row
+      ? {
+          x: targetBox.x,
+          y: targetBox.y + targetEnd.row.top,
+          width: targetBox.width,
+          height: targetEnd.row.height,
+          rotation: 0,
+        }
+      : targetBox;
   return (
     <>
-      {targetElement ? (
+      {highlight ? (
         <Rect
-          {...toBox(targetElement)}
+          name={targetEnd.row ? 'connecting-row-highlight' : undefined}
+          x={highlight.x}
+          y={highlight.y}
+          width={highlight.width}
+          height={highlight.height}
+          rotation={highlight.rotation}
           stroke={ACCENT}
           strokeWidth={2 / zoom}
           dash={[6 / zoom, 4 / zoom]}

@@ -1,4 +1,9 @@
-import type { CanvasElement, ConnectorElement, ConnectorEndpoint } from '@board/contracts';
+import type {
+  Arrowhead,
+  CanvasElement,
+  ConnectorElement,
+  ConnectorEndpoint,
+} from '@board/contracts';
 import {
   type Box,
   type ConnectorEnd,
@@ -26,7 +31,8 @@ export interface ConnectorGeometry {
 /** Live positions of elements being dragged (their store position is updated only on drag end). */
 export type PositionOverrides = ReadonlyMap<string, Point>;
 
-function endOf(
+/** An endpoint resolved for the engine: its element's live box and, for a column end, the column's row. */
+export function endOf(
   endpoint: ConnectorEndpoint,
   elements: Readonly<Record<string, CanvasElement>>,
   overrides?: PositionOverrides,
@@ -91,4 +97,45 @@ export function canAttach(element: CanvasElement | undefined): element is Canvas
     element.type !== 'GROUP' &&
     element.visible
   );
+}
+
+/**
+ * Whether two endpoints may form a connector: different elements (or a free end), or two different columns of one
+ * entity (a self-relation).
+ */
+export function canConnect(
+  source: ConnectorEndpoint,
+  target: ConnectorEndpoint,
+  elements: Readonly<Record<string, CanvasElement>>,
+): boolean {
+  if (source.elementId === null || source.elementId !== target.elementId) return true;
+  return (
+    elements[source.elementId]?.type === 'ENTITY' &&
+    source.columnId !== undefined &&
+    target.columnId !== undefined &&
+    source.columnId !== target.columnId
+  );
+}
+
+/**
+ * Heads for a relation drawn with both ends on entity columns: `er-many` on the FK end (the source end when neither
+ * or both are FK), `er-only-one` on the other. Null when an end is not on an existing column.
+ */
+export function defaultErHeads(
+  source: ConnectorEndpoint,
+  target: ConnectorEndpoint,
+  elements: Readonly<Record<string, CanvasElement>>,
+): { startArrowhead: Arrowhead; endArrowhead: Arrowhead } | null {
+  const columnOf = (endpoint: ConnectorEndpoint) => {
+    const element = endpoint.elementId ? elements[endpoint.elementId] : undefined;
+    if (element?.type !== 'ENTITY' || endpoint.columnId === undefined) return undefined;
+    return element.properties.columns.find((c) => c.id === endpoint.columnId);
+  };
+  const from = columnOf(source);
+  const to = columnOf(target);
+  if (!from || !to) return null;
+  const manyAtTarget = to.fk && !from.fk;
+  return manyAtTarget
+    ? { startArrowhead: 'er-only-one', endArrowhead: 'er-many' }
+    : { startArrowhead: 'er-many', endArrowhead: 'er-only-one' };
 }
