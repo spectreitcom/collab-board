@@ -46,7 +46,11 @@ export type InteractionState =
       targetId: string | null;
     }
   | { mode: 'EDITING_TEXT'; elementId: string }
-  | { mode: 'EDITING_LABEL'; elementId: string; slot: ConnectorLabelSlot };
+  | { mode: 'EDITING_LABEL'; elementId: string; slot: ConnectorLabelSlot }
+  | { mode: 'EDITING_ENTITY'; elementId: string; target: EntityEditTarget };
+
+/** The entity name (header) or one cell of a column row. */
+export type EntityEditTarget = 'name' | { columnId: string; cell: 'name' | 'type' };
 
 export const IDLE: InteractionState = { mode: 'IDLE' };
 
@@ -80,4 +84,11 @@ export function editingLabel(
 
 export function editingElementId(interaction: InteractionState): string | null {
   return interaction.mode === 'EDITING_TEXT' ? interaction.elementId : null;
+}
+
+/** The entity cell being edited; returns the interaction itself so it is stable as a store selector. */
+export function editingEntity(
+  interaction: InteractionState,
+): Extract<InteractionState, { mode: 'EDITING_ENTITY' }> | null {
+  return interaction.mode === 'EDITING_ENTITY' ? interaction : null;
 }

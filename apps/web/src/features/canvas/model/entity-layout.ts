@@ -1,5 +1,14 @@
 import type { EntityElement } from '@board/contracts';
-import { entityHeight, entityLayout, entityRowAt, type Point } from '@board/canvas-engine';
+import {
+  entityHeight,
+  entityLayout,
+  entityRowAt,
+  entityRowRect,
+  type Point,
+  type Rect,
+} from '@board/canvas-engine';
+
+import type { EntityEditTarget } from '../stores';
 
 import { measureText } from '../utils/text-measure';
 import { textInsets } from './element-model';
@@ -63,6 +72,45 @@ export function entityCellAt(
   if (hit === null || hit === 'header') return hit;
   const local = point.x - element.x;
   return { row: hit, cell: local < entityTypeColumnX(element, measure) ? 'name' : 'type' };
+}
+
+/**
+ * World rectangle of an editable cell, matching where the canvas draws its text: the header inside the padding, a
+ * row's name cell up to half the gap before the type column, or its type cell. Null for a missing column.
+ */
+export function entityCellRect(
+  element: EntityElement,
+  target: EntityEditTarget,
+  measure: MeasureText = measureColumnName,
+): Rect | null {
+  const { fontSize, columns } = element.properties;
+  const layout = entityLayout(fontSize);
+  if (target === 'name') {
+    return {
+      x: element.x + layout.padding,
+      y: element.y,
+      width: Math.max(0, element.width - layout.padding * 2),
+      height: layout.headerHeight,
+    };
+  }
+  const index = columns.findIndex((c) => c.id === target.columnId);
+  if (index < 0) return null;
+  const row = entityRowRect(element, fontSize, index);
+  const nameX = entityNameColumnX(fontSize);
+  const typeX = entityTypeColumnX(element, measure);
+  return target.cell === 'name'
+    ? {
+        x: element.x + nameX,
+        y: row.y,
+        width: Math.max(0, typeX - nameX - entityColumnGap(fontSize) / 2),
+        height: row.height,
+      }
+    : {
+        x: element.x + typeX,
+        y: row.y,
+        width: Math.max(0, element.width - layout.padding - typeX),
+        height: row.height,
+      };
 }
 
 /** The entity with its height derived from the font size and the column count. */

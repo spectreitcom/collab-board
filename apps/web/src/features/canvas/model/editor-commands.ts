@@ -33,6 +33,7 @@ import {
 
 import {
   type ElementPatch,
+  type EntityEditTarget,
   IDLE,
   type ToolId,
   useCanvasStore,
@@ -43,6 +44,7 @@ import {
   useViewportStore,
 } from '../stores';
 import { canAttach } from './connectors';
+import { entityCellAt } from './entity-layout';
 import {
   type BoxElementType,
   createConnectorElement,
@@ -741,11 +743,21 @@ export function commitConnectorLabel(id: string, slot: ConnectorLabelSlot, text:
   updateElements({ [id]: { properties: { [CONNECTOR_LABEL_FIELD[slot]]: label } } });
 }
 
+/** Opens the in-place entity editor on the header (`'name'`) or a column cell. */
+export function startEntityEditing(id: string, target: EntityEditTarget): void {
+  const element = canvas().elements[id];
+  if (element?.type !== 'ENTITY' || isEffectivelyLocked(canvas().elements, id) || !canEdit()) {
+    return;
+  }
+  selection().select([id]);
+  useToolStore.getState().setInteraction({ mode: 'EDITING_ENTITY', elementId: id, target });
+}
+
 /**
- * Double click: selects inside a selected group; otherwise edits text (or a frame title), plays a video card in
- * place, or opens a link card in a new tab.
+ * Double click: selects inside a selected group; otherwise edits text (or a frame title, or the entity cell under
+ * `point`, in world coordinates), plays a video card in place, or opens a link card in a new tab.
  */
-export function activateElement(id: string): void {
+export function activateElement(id: string, point?: Point): void {
   const { elements } = canvas();
   const element = elements[id];
   if (!element) return;
@@ -756,6 +768,16 @@ export function activateElement(id: string): void {
   if (element.type === 'LINK') {
     if (element.properties.embed) useMediaStore.getState().play(id);
     else window.open(element.properties.url, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  if (element.type === 'ENTITY') {
+    const cell = point ? entityCellAt(element, point) : null;
+    if (cell === 'header') {
+      startEntityEditing(id, 'name');
+      return;
+    }
+    const column = cell ? element.properties.columns[cell.row] : undefined;
+    if (cell && column) startEntityEditing(id, { columnId: column.id, cell: cell.cell });
     return;
   }
   startTextEditing(id);

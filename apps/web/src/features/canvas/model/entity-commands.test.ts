@@ -2,9 +2,9 @@ import { ENTITY_MAX_COLUMNS, type EntityElement } from '@board/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import { connectHistory, undo } from '../history/history-store';
-import { resetEditorStores, useCanvasStore, useSelectionStore } from '../stores';
+import { resetEditorStores, useCanvasStore, useSelectionStore, useToolStore } from '../stores';
 import { parseClipboard, pasteElements, serializeSelection } from './clipboard';
-import { addConnector, addElement } from './editor-commands';
+import { activateElement, addConnector, addElement } from './editor-commands';
 import {
   addEntityColumn,
   deleteEntityColumn,
@@ -202,5 +202,40 @@ describe('pasting a connector without its entity', () => {
     expect(copy.properties.source.elementId).toBeNull();
     expect(copy.properties.source.columnId).toBeUndefined();
     expect(copy.properties.target.elementId).toBeNull();
+  });
+});
+
+describe('double click on an entity', () => {
+  beforeEach(() => start());
+  const interaction = () => useToolStore.getState().interaction;
+
+  it('edits the name from the header', () => {
+    const e = makeEntity();
+    activateElement(e.id, { x: 100, y: 10 });
+    expect(interaction()).toEqual({ mode: 'EDITING_ENTITY', elementId: e.id, target: 'name' });
+    expect(useSelectionStore.getState().selectedIds).toEqual([e.id]);
+  });
+
+  it('edits the name or type cell under the pointer', () => {
+    const e = makeEntity();
+    // Header 30.8, rows 28 high: y = 70 is the second row ("a").
+    activateElement(e.id, { x: 40, y: 70 });
+    expect(interaction()).toMatchObject({ target: { columnId: 'ca', cell: 'name' } });
+    activateElement(e.id, { x: 230, y: 70 });
+    expect(interaction()).toMatchObject({ target: { columnId: 'ca', cell: 'type' } });
+  });
+
+  it('does not edit without a point, on a locked entity or on a read-only board', () => {
+    const e = makeEntity();
+    activateElement(e.id);
+    expect(interaction().mode).toBe('IDLE');
+    useCanvasStore.getState().update({ [e.id]: { locked: true } });
+    activateElement(e.id, { x: 100, y: 10 });
+    expect(interaction().mode).toBe('IDLE');
+    const other = makeEntity();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: false });
+    useCanvasStore.setState({ elements: { [other.id]: other }, order: [other.id] });
+    activateElement(other.id, { x: 100, y: 10 });
+    expect(interaction().mode).toBe('IDLE');
   });
 });

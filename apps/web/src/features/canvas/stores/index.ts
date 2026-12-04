@@ -18,7 +18,9 @@ export { GRID_SIZE, useSnapStore } from './snap-store';
 export { type SyncStatus, useSyncStore } from '~/lib/sync/sync-store';
 export {
   editingElementId,
+  editingEntity,
   editingLabel,
+  type EntityEditTarget,
   type FlowchartToolId,
   IDLE,
   type InteractionState,

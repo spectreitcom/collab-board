@@ -2,7 +2,7 @@ import type { EntityColumn, EntityElement } from '@board/contracts';
 import { describe, expect, it } from 'vitest';
 
 import { createElement } from './element-model';
-import { entityCellAt, entityTypeColumnX, withEntityHeight } from './entity-layout';
+import { entityCellAt, entityCellRect, entityTypeColumnX, withEntityHeight } from './entity-layout';
 
 const context = {
   boardId: '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d',
@@ -74,5 +74,34 @@ describe('entityCellAt', () => {
   it('returns null outside the entity', () => {
     expect(entityCellAt(e, { x: 50, y: 60 }, measure)).toBeNull();
     expect(entityCellAt(e, { x: 150, y: 500 }, measure)).toBeNull();
+  });
+});
+
+describe('entityCellRect', () => {
+  const e = entity([column('a', 'id'), column('b', 'created_at')]);
+  const split = entityTypeColumnX(e, measure);
+
+  it('covers the header inside the padding', () => {
+    expect(entityCellRect(e, 'name', measure)).toEqual({
+      x: 110,
+      y: 50,
+      width: 220,
+      height: expect.closeTo(30.8) as number,
+    });
+  });
+
+  it('covers the name and type cells of a row', () => {
+    const name = entityCellRect(e, { columnId: 'b', cell: 'name' }, measure)!;
+    expect(name.x).toBeCloseTo(100 + 10 + 22.4);
+    expect(name.y).toBeCloseTo(50 + 30.8 + 28);
+    expect(name.width).toBeCloseTo(split - 32.4 - 7);
+    expect(name.height).toBeCloseTo(28);
+    const type = entityCellRect(e, { columnId: 'b', cell: 'type' }, measure)!;
+    expect(type.x).toBeCloseTo(100 + split);
+    expect(type.width).toBeCloseTo(240 - 10 - split);
+  });
+
+  it('returns null for a missing column', () => {
+    expect(entityCellRect(e, { columnId: 'gone', cell: 'name' }, measure)).toBeNull();
   });
 });

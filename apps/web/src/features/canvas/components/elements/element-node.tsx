@@ -1,3 +1,5 @@
+import type { Point } from '@board/canvas-engine';
+import type Konva from 'konva';
 import { memo } from 'react';
 import { Group } from 'react-konva';
 
@@ -6,6 +8,11 @@ import { isEffectivelyLocked } from '../../model/hierarchy';
 import { useCanvasStore, useToolStore } from '../../stores';
 import { onElementDragEnd, onElementDragMove, onElementDragStart } from '../../utils/element-drag';
 import { ElementBody } from './element-body';
+
+/** The pointer in world coordinates: the stage carries the viewport transform. */
+function worldPointer(node: Konva.Node): Point | undefined {
+  return node.getStage()?.getRelativePointerPosition() ?? undefined;
+}
 
 /** One canvas element. Subscribes only to its own record, so other elements' changes do not re-render it. */
 export const ElementNode = memo(function ElementNode({ id }: { id: string }) {
@@ -32,8 +39,8 @@ export const ElementNode = memo(function ElementNode({ id }: { id: string }) {
       onDragStart={(e) => onElementDragStart(e, id)}
       onDragMove={(e) => onElementDragMove(e, id)}
       onDragEnd={(e) => onElementDragEnd(e, id)}
-      onDblClick={() => activateElement(id)}
-      onDblTap={() => activateElement(id)}
+      onDblClick={(event) => activateElement(id, worldPointer(event.target))}
+      onDblTap={(event) => activateElement(id, worldPointer(event.target))}
     >
       <ElementBody element={element} hideText={editing} />
     </Group>

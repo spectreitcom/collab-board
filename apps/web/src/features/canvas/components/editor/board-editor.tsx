@@ -30,6 +30,7 @@ import { ViewControls } from '../toolbar/zoom-controls';
 import { BoardStage } from './board-stage';
 import { CanvasContextMenu } from './canvas-context-menu';
 import { ElementList } from './element-list';
+import { EntityCellEditor } from './entity-cell-editor';
 import { EmbedOverlay } from './embed-overlay';
 import { ExportDialog } from './export-dialog';
 import { FloatingToolbar } from './floating-toolbar';
@@ -99,6 +100,7 @@ export function BoardEditor({
         <AccessRevokedNotice />
         <EmbedOverlay />
         <TextEditorOverlay />
+        <EntityCellEditor />
         <ElementList />
         <EmptyHint />
         <div className="pointer-events-none absolute inset-y-2 left-3 flex items-center">
