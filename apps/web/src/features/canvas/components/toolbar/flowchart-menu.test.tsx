@@ -38,15 +38,25 @@ describe('flowchart menu', () => {
     ]);
   });
 
-  it('picks a symbol: activates the tool, remembers it, closes and refocuses the button', () => {
+  it('picks a symbol with the mouse: activates the tool, remembers it, closes, leaves focus off the button', () => {
     render(<FlowchartMenu />);
     fireEvent.click(button());
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Loop' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Loop' }), { detail: 1 });
     expect(useToolStore.getState().activeTool).toBe('preparation');
     expect(useToolStyleStore.getState().flowchartTool).toBe('preparation');
     expect(screen.queryByRole('menu')).toBeNull();
-    expect(document.activeElement).toBe(button());
+    // A focused button would swallow Space, which pans the canvas.
+    expect(document.activeElement).not.toBe(button());
     expect(button().querySelector('[data-symbol="preparation"]')).not.toBeNull();
+  });
+
+  it('picks a symbol with the keyboard and returns focus to the button', () => {
+    render(<FlowchartMenu />);
+    fireEvent.click(button());
+    // Enter / Space on a button fire a click without a pointer (detail 0).
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Loop' }), { detail: 0 });
+    expect(useToolStore.getState().activeTool).toBe('preparation');
+    expect(document.activeElement).toBe(button());
   });
 
   it('toggles closed when the button is clicked again', () => {

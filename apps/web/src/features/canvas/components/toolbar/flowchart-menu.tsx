@@ -1,5 +1,12 @@
 import { cn } from '@board/ui/lib/utils';
-import { type KeyboardEvent, type PointerEvent, useEffect, useRef, useState } from 'react';
+import {
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 
 import { setTool } from '../../model/editor-commands';
 import {
@@ -92,22 +99,23 @@ export function FlowchartMenu() {
     setOpen((value) => !value);
   };
 
-  const close = () => {
+  const close = (refocus: boolean) => {
     setOpen(false);
-    trigger.current?.focus();
+    if (refocus) trigger.current?.focus();
   };
 
-  const pick = (id: FlowchartToolId) => {
+  // A mouse pick leaves focus alone (a focused button would swallow Space, which pans); keyboard picks refocus.
+  const pick = (id: FlowchartToolId, event: MouseEvent) => {
     useToolStyleStore.getState().setFlowchartTool(id);
     setTool(id);
-    close();
+    close(event.detail === 0);
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      close();
+      close(true);
       return;
     }
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
@@ -153,7 +161,8 @@ export function FlowchartMenu() {
               type="button"
               role="menuitem"
               aria-label={tool.label}
-              onClick={() => pick(tool.id)}
+              onPointerDown={keepFocus}
+              onClick={(event) => pick(tool.id, event)}
               className={cn(
                 'flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
                 activeTool === tool.id && 'text-primary',
