@@ -117,7 +117,7 @@ function FrameTitleEditor({ element, viewport }: { element: FrameElement; viewpo
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
     ref.current?.select();
   }, []);
   const finish = () => {
@@ -220,7 +220,7 @@ function TextEditor({ element, viewport }: { element: TextElement; viewport: Vie
   const done = useRef(false);
 
   useEffect(() => {
-    ref.current?.focus();
+    ref.current?.focus({ preventScroll: true });
     ref.current?.select();
   }, []);
 
