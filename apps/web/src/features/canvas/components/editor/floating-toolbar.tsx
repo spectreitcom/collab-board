@@ -23,6 +23,8 @@ import { useCanvasStore, useSelectionStore, useToolStore, useViewportStore } fro
 
 /** Gap between the selection and the toolbar, in screen pixels (clear of the transformer's rotation handle). */
 const GAP = 66;
+/** Gap below the selection: clears the bottom next-step "+" handle (16-36 px below the edge) plus a margin. */
+const GAP_BELOW = 44;
 const HEIGHT = 40;
 const MAX_SWATCHES = 6;
 
@@ -67,7 +69,7 @@ export function FloatingToolbar() {
   const bottom = worldToScreen({ x, y: y + height }, viewport).y;
   const centre = topLeft.x + (width * viewport.zoom) / 2;
   // Above the selection; below it when there is no room at the top.
-  const top = topLeft.y - GAP - HEIGHT >= 8 ? topLeft.y - GAP - HEIGHT : bottom + 16;
+  const top = topLeft.y - GAP - HEIGHT >= 8 ? topLeft.y - GAP - HEIGHT : bottom + GAP_BELOW;
   if (top > screen.height || centre < -200 || centre > screen.width + 200) return null;
 
   const first = selected[0]!;
