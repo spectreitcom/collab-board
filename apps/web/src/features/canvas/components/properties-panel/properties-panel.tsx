@@ -193,6 +193,7 @@ const COLOR_TITLE: Record<NonNullable<ReturnType<typeof colorPropertyOf>>, strin
   color: 'Text colour',
   fillColor: 'Fill',
   strokeColor: 'Colour',
+  headerColor: 'Header',
 };
 
 function ColorSection({ elements }: { elements: CanvasElement[] }) {

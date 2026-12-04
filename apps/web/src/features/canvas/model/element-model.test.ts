@@ -3,11 +3,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type BoxElementType,
+  colorPropertyOf,
   createConnectorElement,
   createElement,
   createFreehandElement,
   createImageElement,
   createLinkElement,
+  currentColor,
   DEFAULT_SIZE,
   describeElement,
   ELEMENT_LABEL,
@@ -16,8 +18,10 @@ import {
   imageInsertSize,
   konvaFontStyle,
   normalizeBox,
+  paletteFor,
   PEN_STYLE,
   textInsets,
+  textOf,
   withPropertyDefaults,
 } from './element-model';
 
@@ -250,5 +254,66 @@ describe('flowchart symbols', () => {
   it('treats symbols as text elements with labels', () => {
     expect(isTextElementType('PREPARATION')).toBe(true);
     expect(ELEMENT_LABEL.TERMINATOR).toBe('Start / end');
+  });
+});
+
+describe('entities', () => {
+  const rect = { x: 10, y: 20, width: 240, height: 500 };
+
+  it('creates an entity named table with one id column and a derived height', () => {
+    const entity = createElement('ENTITY', rect, context);
+    if (entity.type !== 'ENTITY') throw new Error('expected an entity');
+    expect(CanvasElementSchema.safeParse(entity).success).toBe(true);
+    expect(entity.width).toBe(240);
+    expect(entity.height).toBeCloseTo(58.8);
+    expect(entity.rotation).toBe(0);
+    expect(entity.properties.name).toBe('table');
+    expect(entity.properties.columns).toHaveLength(1);
+    const [column] = entity.properties.columns;
+    expect(column).toMatchObject({ name: 'id', type: 'uuid', pk: true, fk: false });
+    expect(column!.id.length).toBeGreaterThan(0);
+    expect(entity.properties).toMatchObject({
+      headerColor: '#bfdbfe',
+      fillColor: '#ffffff',
+      strokeColor: '#1e293b',
+      textColor: '#111827',
+      fontSize: 14,
+    });
+  });
+
+  it('gives new entities distinct column ids', () => {
+    const a = createElement('ENTITY', rect, context);
+    const b = createElement('ENTITY', rect, context);
+    if (a.type !== 'ENTITY' || b.type !== 'ENTITY') throw new Error('expected entities');
+    expect(a.properties.columns[0]!.id).not.toBe(b.properties.columns[0]!.id);
+  });
+
+  it('places entities with the default size', () => {
+    expect(DEFAULT_SIZE.ENTITY.width).toBe(240);
+    expect(DEFAULT_SIZE.ENTITY.height).toBeCloseTo(58.8);
+  });
+
+  it('keeps entities unrotated and derives their height in normalizeBox', () => {
+    const box = normalizeBox(
+      'ENTITY',
+      { x: 0, y: 0, width: 300, height: 999, rotation: 45 },
+      { fontSize: 14, rowCount: 3 },
+    );
+    expect(box.rotation).toBe(0);
+    expect(box.width).toBe(300);
+    expect(box.height).toBeCloseTo(114.8);
+  });
+
+  it('describes entities, exposes the name as text and colours the header', () => {
+    const entity = createElement('ENTITY', rect, context);
+    expect(ELEMENT_LABEL.ENTITY).toBe('Entity');
+    expect(hitShapeOf('ENTITY')).toBe('rect');
+    expect(textOf(entity)).toBe('table');
+    expect(describeElement(entity)).toBe('Entity: table');
+    expect(colorPropertyOf(entity)).toBe('headerColor');
+    expect(currentColor(entity)).toBe('#bfdbfe');
+    expect(paletteFor(entity)).toContain('#bfdbfe');
+    expect(paletteFor(entity)).not.toContain('transparent');
+    expect(isTextElementType('ENTITY')).toBe(false);
   });
 });

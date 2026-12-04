@@ -684,7 +684,8 @@ export function commitText(id: string, text: string, contentHeight?: number): vo
     return;
   }
   const current = textOf(element);
-  if (current === null) return;
+  // Entity names and cells commit through the entity commands, not as `text`.
+  if (current === null || element.type === 'ENTITY') return;
   if (element.type === 'TEXT' && text.trim() === '') {
     deleteElement(id);
     return;

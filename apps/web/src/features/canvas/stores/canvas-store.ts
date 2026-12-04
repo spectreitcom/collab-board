@@ -1,10 +1,10 @@
-import type { CanvasElement, ElementProperties } from '@board/contracts';
+import type { CanvasElement, ElementProperties, EntityProperties } from '@board/contracts';
 import { scaleFlatPoints, sortByOrder } from '@board/canvas-engine';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
 import { connectorGeometry, isAttachedTo } from '../model/connectors';
-import { normalizeBox, withPropertyDefaults } from '../model/element-model';
+import { type EntityShape, normalizeBox, withPropertyDefaults } from '../model/element-model';
 import {
   ancestorsOf,
   childrenIndex,
@@ -216,13 +216,26 @@ export const useCanvasStore = create<CanvasState>()(
           if (!element) continue;
           const { properties, ...fields } = patch;
           const previous = { width: element.width, height: element.height };
-          const box = normalizeBox(element.type, {
-            x: fields.x ?? element.x,
-            y: fields.y ?? element.y,
-            width: fields.width ?? element.width,
-            height: fields.height ?? element.height,
-            rotation: fields.rotation ?? element.rotation,
-          });
+          // An entity's height follows its (possibly patched) font size and column count.
+          let entity: EntityShape | undefined;
+          if (element.type === 'ENTITY') {
+            const next = properties as Partial<EntityProperties> | undefined;
+            entity = {
+              fontSize: next?.fontSize ?? element.properties.fontSize,
+              rowCount: (next?.columns ?? element.properties.columns).length,
+            };
+          }
+          const box = normalizeBox(
+            element.type,
+            {
+              x: fields.x ?? element.x,
+              y: fields.y ?? element.y,
+              width: fields.width ?? element.width,
+              height: fields.height ?? element.height,
+              rotation: fields.rotation ?? element.rotation,
+            },
+            entity,
+          );
           Object.assign(element, box);
           if (fields.opacity !== undefined)
             element.opacity = Math.min(Math.max(fields.opacity, 0), 1);

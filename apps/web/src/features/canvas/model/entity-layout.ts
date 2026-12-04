@@ -1,0 +1,72 @@
+import type { EntityElement } from '@board/contracts';
+import { entityHeight, entityLayout, entityRowAt, type Point } from '@board/canvas-engine';
+
+import { measureText } from '../utils/text-measure';
+import { textInsets } from './element-model';
+
+/** Width of `text` drawn at `fontSize` (world units). */
+export type MeasureText = (text: string, fontSize: number) => number;
+
+const measureCache = new Map<string, number>();
+
+/** Width of a column name as the canvas draws it (bold, so PK rows fit too); cached per text and size. */
+const measureColumnName: MeasureText = (text, fontSize) => {
+  const key = `${fontSize}\u0000${text}`;
+  const cached = measureCache.get(key);
+  if (cached !== undefined) return cached;
+  const padding = textInsets('TEXT', 0, 0).x;
+  const width = Math.max(
+    0,
+    measureText({ text, fontFamily: 'SANS', fontSize, fontWeight: 'bold' }).width - padding * 2,
+  );
+  if (measureCache.size > 2_000) measureCache.clear();
+  measureCache.set(key, width);
+  return width;
+};
+
+/** Gap between the widest name and the type column. */
+export function entityColumnGap(fontSize: number): number {
+  return fontSize;
+}
+
+/** Local x where the name column starts (after the padding and the PK/FK marker column). */
+export function entityNameColumnX(fontSize: number): number {
+  const layout = entityLayout(fontSize);
+  return layout.padding + layout.markerWidth;
+}
+
+/**
+ * Local x of the type column: after the widest measured column name plus a gap, so all types are left-aligned. It
+ * never leaves the type column less than a third of the entity, and the name column at least two em wide.
+ */
+export function entityTypeColumnX(
+  element: EntityElement,
+  measure: MeasureText = measureColumnName,
+): number {
+  const { fontSize, columns } = element.properties;
+  const start = entityNameColumnX(fontSize);
+  const widest = columns.reduce((max, column) => Math.max(max, measure(column.name, fontSize)), 0);
+  const natural = start + widest + entityColumnGap(fontSize);
+  const minimum = start + fontSize * 2;
+  const maximum = (element.width * 2) / 3;
+  return Math.max(minimum, Math.min(natural, maximum));
+}
+
+/** The header, a row's name or type cell, or null (outside the entity or on the empty-state row). */
+export function entityCellAt(
+  element: EntityElement,
+  point: Point,
+  measure: MeasureText = measureColumnName,
+): { row: number; cell: 'name' | 'type' } | 'header' | null {
+  const { fontSize, columns } = element.properties;
+  const hit = entityRowAt(element, fontSize, columns.length, point);
+  if (hit === null || hit === 'header') return hit;
+  const local = point.x - element.x;
+  return { row: hit, cell: local < entityTypeColumnX(element, measure) ? 'name' : 'type' };
+}
+
+/** The entity with its height derived from the font size and the column count. */
+export function withEntityHeight(element: EntityElement): EntityElement {
+  const height = entityHeight(element.properties.fontSize, element.properties.columns.length);
+  return height === element.height ? element : { ...element, height };
+}

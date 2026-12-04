@@ -20,6 +20,7 @@ import {
 } from '../../model/element-model';
 import { startTextEditing } from '../../model/editor-commands';
 import { useCanvasStore, useToolStore, useViewportStore } from '../../stores';
+import { EntityBody } from './entity-body';
 import { FRAME_TITLE_OFFSET, RenderZoomContext } from './render-zoom';
 
 function useRenderZoom(): number {
@@ -128,16 +129,7 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
     case 'LINK':
       return <LinkBody element={element} />;
     case 'ENTITY':
-      // Placeholder: Task 3 replaces this plain Rect with the real entity body.
-      return (
-        <Rect
-          width={width}
-          height={height}
-          fill={element.properties.fillColor}
-          stroke={element.properties.strokeColor}
-          perfectDrawEnabled={false}
-        />
-      );
+      return <EntityBody element={element} hideText={hideText} />;
     case 'FREEHAND':
       return <FreehandBody element={element} />;
     case 'CONNECTOR':

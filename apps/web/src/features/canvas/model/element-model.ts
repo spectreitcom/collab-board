@@ -7,6 +7,7 @@ import {
   ELEMENT_MAX_SIZE,
   ELEMENT_MIN_SIZE,
   type EditableElementType,
+  type EntityProperties,
   type FontFamily,
   type FontStyle,
   type FontWeight,
@@ -23,6 +24,7 @@ import {
 } from '@board/contracts';
 import {
   type Box,
+  entityHeight,
   type HitShape,
   normalizeRotation,
   type Point,
@@ -42,10 +44,10 @@ export interface ElementContext {
   id?: string;
 }
 
-/** Element types placed as a box with default properties (sticky notes, text and shapes). */
-export type BoxElementType = 'STICKY_NOTE' | 'TEXT' | ShapeElementType;
 /** Element types with editable text. */
-export type TextElementType = BoxElementType;
+export type TextElementType = 'STICKY_NOTE' | 'TEXT' | ShapeElementType;
+/** Element types placed as a box with default properties (sticky notes, text, shapes and entities). */
+export type BoxElementType = TextElementType | 'ENTITY';
 
 export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: number }> = {
   STICKY_NOTE: { width: 200, height: 200 },
@@ -58,6 +60,8 @@ export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: numbe
   PARALLELOGRAM: { width: 160, height: 120 },
   SUBPROCESS: { width: 160, height: 120 },
   PREPARATION: { width: 160, height: 120 },
+  // Entity height is derived from the font size and the column count (one column when created).
+  ENTITY: { width: 240, height: entityHeight(14, 1) },
 };
 
 /** Link cards: compact without a picture, taller with a 16:9 thumbnail. */
@@ -92,6 +96,8 @@ export const FRAME_COLORS = [
   '#dbeafe',
   '#fce7f3',
 ] as const;
+/** Entity header fills: the shape palette without `transparent`. */
+export const ENTITY_HEADER_COLORS = SHAPE_FILLS.filter((color) => color !== 'transparent');
 export const HIGHLIGHTER_COLORS = ['#facc15', '#4ade80', '#f472b6', '#60a5fa', '#fb923c'] as const;
 
 export const PEN_STYLE: Record<FreehandTool, { color: string; width: number; opacity: number }> = {
@@ -272,18 +278,43 @@ const SHAPE_DEFAULTS: ShapeProperties = {
   textAlign: 'center',
 };
 
+const ENTITY_DEFAULTS: Omit<EntityProperties, 'columns'> = {
+  name: 'table',
+  headerColor: '#bfdbfe',
+  fillColor: '#ffffff',
+  strokeColor: '#1e293b',
+  textColor: '#111827',
+  fontSize: 14,
+};
+
+/** A new, non-empty column id (contract: 1–32 characters, unique within the entity). */
+export function newEntityColumnId(): string {
+  return crypto.randomUUID().replaceAll('-', '').slice(0, 16);
+}
+
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
-/** Keeps geometry inside the contract's limits: finite, clamped coordinates, type minimum sizes, [0, 360) rotation. */
-export function normalizeBox(type: EditableElementType, box: Box): Box {
+/** What an entity's height is derived from. */
+export interface EntityShape {
+  fontSize: number;
+  rowCount: number;
+}
+
+/**
+ * Keeps geometry inside the contract's limits: finite, clamped coordinates, type minimum sizes, [0, 360) rotation.
+ * Entities are never rotated, and with `entity` their height is derived from the font size and column count.
+ */
+export function normalizeBox(type: EditableElementType, box: Box, entity?: EntityShape): Box {
   const min = ELEMENT_MIN_SIZE[type];
   const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
+  const height =
+    type === 'ENTITY' && entity ? entityHeight(entity.fontSize, entity.rowCount) : box.height;
   return {
     x: clamp(finite(box.x, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
     y: clamp(finite(box.y, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
     width: clamp(finite(box.width, min.width), min.width, ELEMENT_MAX_SIZE),
-    height: clamp(finite(box.height, min.height), min.height, ELEMENT_MAX_SIZE),
-    rotation: normalizeRotation(finite(box.rotation, 0)),
+    height: clamp(finite(height, min.height), min.height, ELEMENT_MAX_SIZE),
+    rotation: type === 'ENTITY' ? 0 : normalizeRotation(finite(box.rotation, 0)),
   };
 }
 
@@ -307,7 +338,10 @@ function baseFields(type: EditableElementType, rect: Rect, context: ElementConte
   };
 }
 
-/** A new sticky note, text box or shape occupying `rect` (world coordinates), with the type's defaults. */
+/**
+ * A new sticky note, text box, shape or entity occupying `rect` (world coordinates), with the type's defaults. An
+ * entity keeps the rect's width; its height is derived (one `id` column).
+ */
 export function createElement(
   type: BoxElementType,
   rect: Rect,
@@ -330,6 +364,14 @@ export function createElement(
     case 'SUBPROCESS':
     case 'PREPARATION':
       return { ...base, type, properties: { ...SHAPE_DEFAULTS } };
+    case 'ENTITY': {
+      const columns = [{ id: newEntityColumnId(), name: 'id', type: 'uuid', pk: true, fk: false }];
+      const box = normalizeBox(type, base, {
+        fontSize: ENTITY_DEFAULTS.fontSize,
+        rowCount: columns.length,
+      });
+      return { ...base, ...box, type, properties: { ...ENTITY_DEFAULTS, columns } };
+    }
   }
 }
 
@@ -592,9 +634,10 @@ export function textOf(element: CanvasElement): string | null {
     case 'SUBPROCESS':
     case 'PREPARATION':
       return element.properties.text;
+    case 'ENTITY':
+      return element.properties.name;
     case 'IMAGE':
     case 'LINK':
-    case 'ENTITY':
     case 'FREEHAND':
     case 'CONNECTOR':
     case 'FRAME':
@@ -646,7 +689,8 @@ export function describeElement(element: CanvasElement): string {
   }
 }
 
-export type ColorProperty = 'backgroundColor' | 'fillColor' | 'color' | 'strokeColor';
+export type ColorProperty =
+  'backgroundColor' | 'fillColor' | 'color' | 'strokeColor' | 'headerColor';
 
 /** The property a colour swatch changes for this element, or null when it has no colour. */
 export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
@@ -668,9 +712,10 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
     case 'FREEHAND':
     case 'CONNECTOR':
       return 'strokeColor';
+    case 'ENTITY':
+      return 'headerColor';
     case 'IMAGE':
     case 'LINK':
-    case 'ENTITY':
     case 'GROUP':
       return null;
   }
@@ -695,9 +740,10 @@ export function currentColor(element: CanvasElement): string | null {
     case 'FREEHAND':
     case 'CONNECTOR':
       return element.properties.strokeColor;
+    case 'ENTITY':
+      return element.properties.headerColor;
     case 'IMAGE':
     case 'LINK':
-    case 'ENTITY':
     case 'GROUP':
       return null;
   }
@@ -725,9 +771,10 @@ export function paletteFor(element: CanvasElement): readonly string[] {
       return SHAPE_FILLS;
     case 'FRAME':
       return FRAME_COLORS;
+    case 'ENTITY':
+      return ENTITY_HEADER_COLORS;
     case 'IMAGE':
     case 'LINK':
-    case 'ENTITY':
     case 'GROUP':
       return [];
   }

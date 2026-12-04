@@ -98,4 +98,24 @@ describe('canvas store', () => {
     useCanvasStore.getState().applyAuthoritative([old({ ...connector!, version: 2 })], []);
     expect(labelsOf(connector!.id)).toEqual(empty);
   });
+
+  it('keeps an entity unrotated with its height derived from its columns', () => {
+    const entity = createElement('ENTITY', { x: 0, y: 0, width: 240, height: 1 }, context('a0'));
+    if (entity.type !== 'ENTITY') throw new Error('expected an entity');
+    useCanvasStore.getState().start(session, [entity]);
+
+    useCanvasStore.getState().update({ [entity.id]: { width: 300, height: 400, rotation: 30 } });
+    let stored = useCanvasStore.getState().elements[entity.id]!;
+    expect(stored).toMatchObject({ width: 300, rotation: 0 });
+    expect(stored.height).toBeCloseTo(58.8);
+
+    const columns = [
+      ...entity.properties.columns,
+      { id: 'c2', name: 'name', type: 'text', pk: false, fk: false },
+      { id: 'c3', name: 'email', type: 'text', pk: false, fk: false },
+    ];
+    useCanvasStore.getState().update({ [entity.id]: { properties: { columns } } });
+    stored = useCanvasStore.getState().elements[entity.id]!;
+    expect(stored.height).toBeCloseTo(114.8);
+  });
 });

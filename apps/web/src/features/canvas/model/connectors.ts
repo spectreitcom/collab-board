@@ -4,10 +4,13 @@ import {
   type ConnectorEnd,
   type ConnectorRoute,
   connectorRoute,
+  entityLayout,
+  isSelfLoop,
   type Point,
   type Rect,
   resolveConnector,
   routeBounds,
+  selfLoopRoute,
 } from '@board/canvas-engine';
 
 import { toBox } from './element-model';
@@ -35,7 +38,20 @@ function endOf(
   }
   const position = overrides?.get(element.id);
   const box: Box = position ? { ...toBox(element), ...position } : toBox(element);
-  return { box, anchor: endpoint.anchor, point: { x: endpoint.x, y: endpoint.y } };
+  const end: ConnectorEnd = {
+    box,
+    anchor: endpoint.anchor,
+    point: { x: endpoint.x, y: endpoint.y },
+  };
+  // A column end leaves its row; an unknown (deleted) column falls back to the box sides.
+  if (element.type === 'ENTITY' && endpoint.columnId !== undefined) {
+    const index = element.properties.columns.findIndex((c) => c.id === endpoint.columnId);
+    if (index >= 0) {
+      const layout = entityLayout(element.properties.fontSize);
+      end.row = { top: layout.headerHeight + index * layout.rowHeight, height: layout.rowHeight };
+    }
+  }
+  return end;
 }
 
 /** Connector between its (attached or free) ends, following attached elements (spec 10.6). */
@@ -44,11 +60,18 @@ export function connectorGeometry(
   elements: Readonly<Record<string, CanvasElement>>,
   overrides?: PositionOverrides,
 ): ConnectorGeometry {
-  const resolved = resolveConnector(
-    endOf(connector.properties.source, elements, overrides),
-    endOf(connector.properties.target, elements, overrides),
-  );
-  const route = connectorRoute(resolved, connector.properties.routing);
+  const { source, target } = connector.properties;
+  const sourceEnd = endOf(source, elements, overrides);
+  const targetEnd = endOf(target, elements, overrides);
+  const resolved = resolveConnector(sourceEnd, targetEnd);
+  // Two different rows of one entity: a loop on the right side, whatever the routing setting.
+  const loop =
+    source.elementId === target.elementId &&
+    source.columnId !== target.columnId &&
+    isSelfLoop(sourceEnd, targetEnd);
+  const route = loop
+    ? selfLoopRoute(resolved)
+    : connectorRoute(resolved, connector.properties.routing);
   return { start: resolved.start, end: resolved.end, route, bounds: routeBounds(route.points) };
 }
 

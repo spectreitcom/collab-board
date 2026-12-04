@@ -19,6 +19,7 @@ import {
   updateElements,
 } from '../../model/editor-commands';
 import { PEN_STYLE, toBox } from '../../model/element-model';
+import { withEntityHeight } from '../../model/entity-layout';
 import { isEffectivelyLocked } from '../../model/hierarchy';
 import {
   type ElementPatch,
@@ -34,6 +35,17 @@ import { NextStepHandles } from './next-step-handles';
 
 const ACCENT = '#2563eb';
 const ROTATION_SNAPS = [0, 45, 90, 135, 180, 225, 270, 315];
+const ALL_ANCHORS = [
+  'top-left',
+  'top-center',
+  'top-right',
+  'middle-right',
+  'middle-left',
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+];
+const ENTITY_ANCHORS = ['middle-left', 'middle-right'];
 
 /** Transformer for the editable part of the selection, plus the marquee and drawing previews. */
 export const SelectionLayer = memo(function SelectionLayer() {
@@ -76,6 +88,13 @@ function SelectionTransformer() {
   const hasFrame = useCanvasStore((s) =>
     selectedIds.some((id) => s.elements[id]?.type === 'FRAME'),
   );
+  // Entities never rotate; alone they resize only in width (their height is derived).
+  const hasEntity = useCanvasStore((s) =>
+    selectedIds.some((id) => s.elements[id]?.type === 'ENTITY'),
+  );
+  const onlyEntities = useCanvasStore(
+    (s) => selectedIds.length > 0 && selectedIds.every((id) => s.elements[id]?.type === 'ENTITY'),
+  );
 
   useEffect(() => {
     const transformer = ref.current;
@@ -110,7 +129,8 @@ function SelectionTransformer() {
       name="transformer"
       keepRatio={onlyImages}
       resizeEnabled={!hasGroup}
-      rotateEnabled={!hasGroup && !hasFrame}
+      rotateEnabled={!hasGroup && !hasFrame && !hasEntity}
+      enabledAnchors={onlyEntities ? ENTITY_ANCHORS : ALL_ANCHORS}
       shiftBehavior={onlyImages ? 'inverted' : 'default'}
       flipEnabled={false}
       ignoreStroke
@@ -159,7 +179,11 @@ function SelectionTransformer() {
             ELEMENT_MIN_SIZE[element.type],
           );
           node.scale({ x: 1, y: 1 });
-          patches[element.id] = box;
+          // A mixed selection may scale an entity vertically: its height is re-derived instead.
+          patches[element.id] =
+            element.type === 'ENTITY'
+              ? { ...box, height: withEntityHeight(element).height, rotation: 0 }
+              : box;
         }
         updateElements(patches);
         // A resized frame takes in the elements now inside it and lets go of the others.
