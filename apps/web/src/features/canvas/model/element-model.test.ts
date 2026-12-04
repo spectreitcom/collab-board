@@ -231,6 +231,8 @@ describe('flowchart symbols', () => {
     expect(textInsets('RECTANGLE', 160, 120)).toEqual({ x: 8, y: 8 });
     expect(textInsets('PARALLELOGRAM', 160, 120)).toEqual({ x: 40, y: 8 });
     expect(textInsets('TERMINATOR', 160, 120)).toEqual({ x: 38, y: 8 });
+    // The rounded ends have radius min(w, h) / 2, so a tall terminator insets by its width, not its height.
+    expect(textInsets('TERMINATOR', 60, 160)).toEqual({ x: 23, y: 8 });
     expect(textInsets('SUBPROCESS', 160, 120)).toEqual({ x: 24, y: 8 });
     expect(textInsets('PREPARATION', 160, 120)).toEqual({ x: 40, y: 8 });
     expect(textInsets('STICKY_NOTE', 200, 200)).toEqual({ x: 12, y: 12 });

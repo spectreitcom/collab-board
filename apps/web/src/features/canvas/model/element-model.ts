@@ -148,7 +148,7 @@ export function textInsets(
   const base = TEXT_PADDING[type];
   switch (type) {
     case 'TERMINATOR':
-      return { x: base + height / 4, y: base };
+      return { x: base + Math.min(width, height) / 4, y: base };
     case 'PARALLELOGRAM':
       return { x: base + parallelogramSlant(width, height), y: base };
     case 'SUBPROCESS':
