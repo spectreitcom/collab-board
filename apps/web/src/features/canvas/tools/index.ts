@@ -28,4 +28,5 @@ export const TOOLS: Record<ToolId, CanvasTool> = {
   parallelogram: createTool('parallelogram', 'PARALLELOGRAM'),
   subprocess: createTool('subprocess', 'SUBPROCESS'),
   preparation: createTool('preparation', 'PREPARATION'),
+  entity: createTool('entity', 'ENTITY'),
 };

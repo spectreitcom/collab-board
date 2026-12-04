@@ -19,7 +19,7 @@ function drawnRect(origin: Point, current: Point, square: boolean) {
 
 /**
  * Click places an element with its default size centred on the pointer; dragging draws it. Afterwards the select
- * tool is active again and text-first elements open the text editor.
+ * tool is active again and text-first elements open the text editor and entities the name editor.
  */
 export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool {
   return {
@@ -40,7 +40,8 @@ export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool 
       const { interaction } = tools;
       if (interaction.mode !== 'DRAWING') return;
       const zoom = useViewportStore.getState().viewport.zoom;
-      let rect = drawnRect(interaction.origin, ctx.world, ctx.shiftKey);
+      // An entity's height is always derived, so a drag only chooses its width (and top-left corner).
+      let rect = drawnRect(interaction.origin, ctx.world, ctx.shiftKey && elementType !== 'ENTITY');
       if (Math.max(rect.width, rect.height) * zoom < CLICK_TOLERANCE) {
         const size = DEFAULT_SIZE[elementType];
         rect = {
@@ -53,6 +54,8 @@ export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool 
       tools.setTool('select');
       if (element && (elementType === 'STICKY_NOTE' || elementType === 'TEXT')) {
         tools.setInteraction({ mode: 'EDITING_TEXT', elementId: element.id });
+      } else if (element && elementType === 'ENTITY') {
+        tools.setInteraction({ mode: 'EDITING_ENTITY', elementId: element.id, target: 'name' });
       } else {
         tools.setInteraction(IDLE);
       }

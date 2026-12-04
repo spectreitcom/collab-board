@@ -23,6 +23,7 @@ export type ToolId =
   | 'eraser'
   | 'connector'
   | 'frame'
+  | 'entity'
   | FlowchartToolId;
 
 /**

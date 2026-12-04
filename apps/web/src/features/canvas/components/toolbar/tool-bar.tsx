@@ -16,6 +16,7 @@ import {
   Spline,
   Square,
   StickyNote,
+  Table,
   Triangle,
   Type,
   Undo2,
@@ -104,7 +105,26 @@ export function ToolBar() {
               <Icon className="size-4" aria-hidden />
             </button>
           ))}
-          {index === 1 ? <FlowchartMenu /> : null}
+          {index === 1 ? (
+            <>
+              <FlowchartMenu />
+              <button
+                type="button"
+                aria-label="Entity"
+                aria-pressed={activeTool === 'entity'}
+                title="Entity"
+                onPointerDown={keepFocus}
+                onClick={() => setTool('entity')}
+                className={cn(
+                  buttonClass,
+                  activeTool === 'entity' &&
+                    'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
+                )}
+              >
+                <Table className="size-4" aria-hidden />
+              </button>
+            </>
+          ) : null}
         </Fragment>
       ))}
       {canEdit ? (
