@@ -12,12 +12,16 @@ import {
   connectorLabel,
 } from '@board/contracts';
 import {
+  type AnchorSide,
+  anchorPoint,
   boundingRect,
   distanceToPolyline,
   hitTestBox,
   type HitTarget,
   keyAbove,
   keysAbove,
+  nextStepRect,
+  oppositeSide,
   type Point,
   type Rect,
   reorder,
@@ -48,6 +52,7 @@ import {
   createLinkElement,
   type ElementContext,
   hitShapeOf,
+  isNextStepSource,
   isTextElementType,
   linkCardHeight,
   PEN_STYLE,
@@ -303,6 +308,64 @@ export function addConnector(
   if (!context) return null;
   if (source.elementId !== null && source.elementId === target.elementId) return null;
   return insert(createConnectorElement(source, target, context, routing));
+}
+
+const NEXT_STEP_IGNORED_OBSTACLES: ReadonlySet<CanvasElement['type']> = new Set([
+  'FRAME',
+  'GROUP',
+  'CONNECTOR',
+  'FREEHAND',
+]);
+
+/**
+ * Adds a copy of the source (same size and style, empty text) beside it, joined by a connector, then starts editing
+ * the new step's text. One undo step. Returns null when the source cannot grow a step (read-only, locked, hidden,
+ * rotated, or not a next-step type).
+ */
+export function addNextStep(sourceId: string, side: AnchorSide): CanvasElement | null {
+  const context = newElementContext();
+  if (!context) return null;
+  const { elements } = canvas();
+  const source = elements[sourceId];
+  if (!source || !source.visible || source.rotation !== 0) return null;
+  if (!isNextStepSource(source.type) || isEffectivelyLocked(elements, sourceId)) return null;
+
+  const obstacles = orderedElements()
+    .filter((e) => e.visible && e.id !== sourceId && !NEXT_STEP_IGNORED_OBSTACLES.has(e.type))
+    .map((e) => boundingRect(toBox(e)));
+  const rect = nextStepRect(
+    { x: source.x, y: source.y, width: source.width, height: source.height },
+    side,
+    obstacles,
+  );
+
+  const [stepKey, connectorKey] = keysAbove(orderedElements(), 2) as [string, string];
+  const created = createElement(source.type as BoxElementType, rect, {
+    ...context,
+    orderKey: stepKey,
+  });
+  if (!isTextElementType(created.type) || !isTextElementType(source.type)) return null;
+  const step = {
+    ...created,
+    properties: { ...source.properties, text: '' },
+    parentId: source.parentId,
+  } as CanvasElement;
+
+  const targetSide = oppositeSide(side);
+  const from = anchorPoint(toBox(source), side);
+  const to = anchorPoint(toBox(step), targetSide);
+  const connector = createConnectorElement(
+    { elementId: source.id, anchor: side, ...from },
+    { elementId: step.id, anchor: targetSide, ...to },
+    { ...context, orderKey: connectorKey },
+  );
+
+  canvas().add([step, connector]);
+  selection().select([step.id]);
+  const tools = useToolStore.getState();
+  tools.setTool('select');
+  tools.setInteraction({ mode: 'EDITING_TEXT', elementId: step.id });
+  return step;
 }
 
 /** Moves one end of a connector: attaches it to the element under `point`, or leaves it free there. */

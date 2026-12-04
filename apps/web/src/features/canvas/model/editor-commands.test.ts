@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { connectHistory, undo } from '../history/history-store';
+import { connectHistory, redo, undo } from '../history/history-store';
 import {
   resetEditorStores,
   subscribeCanvasChanges,
@@ -14,6 +14,8 @@ import { TOOLS, type ToolContext } from '../tools';
 import {
   addConnector,
   addElement,
+  addFrame,
+  addNextStep,
   addFreehand,
   addTextAt,
   attachableElementAt,
@@ -37,6 +39,7 @@ import {
   updateSelection,
   updateTextAppearance,
 } from './editor-commands';
+import { groupSelection } from './arrange-commands';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
 const USER = '9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d';
@@ -612,5 +615,123 @@ describe('context menu selection', () => {
     useSelectionStore.getState().select([a.id]);
     selectForContextMenu(null);
     expect(selected()).toEqual([]);
+  });
+});
+
+describe('addNextStep', () => {
+  beforeEach(() => start());
+
+  const RECT = { x: 0, y: 0, width: 160, height: 120 };
+  const all = () => Object.values(useCanvasStore.getState().elements);
+  const byType = (type: string) => all().filter((e) => e.type === type);
+
+  const propsOf = (id: string) =>
+    (useCanvasStore.getState().elements[id] as unknown as { properties: Record<string, unknown> })
+      .properties;
+
+  function styledSource() {
+    const source = addElement('RECTANGLE', RECT)!;
+    updateSelection((e) => ({
+      properties: {
+        ...(e as unknown as { properties: object }).properties,
+        fillColor: '#bfdbfe',
+        strokeWidth: 4,
+        text: 'A',
+      },
+    }));
+    return source;
+  }
+
+  it('adds a styled copy beside the source, connects it and starts text editing', () => {
+    const source = styledSource();
+    setTool('rectangle');
+    const step = addNextStep(source.id, 'right')!;
+    expect(step).toMatchObject({ type: 'RECTANGLE', x: 240, y: 0, width: 160, height: 120 });
+    const sourceProps = propsOf(source.id);
+    expect(sourceProps).toMatchObject({ fillColor: '#bfdbfe', strokeWidth: 4, text: 'A' });
+    expect(propsOf(step.id)).toMatchObject({
+      fillColor: '#bfdbfe',
+      strokeWidth: 4,
+      textColor: sourceProps.textColor,
+      fontSize: sourceProps.fontSize,
+      text: '',
+    });
+    const [connector] = byType('CONNECTOR');
+    expect(connector!.properties).toMatchObject({
+      source: { elementId: source.id, anchor: 'right', x: 160, y: 60 },
+      target: { elementId: step.id, anchor: 'left' },
+    });
+    expect(selected()).toEqual([step.id]);
+    expect(useToolStore.getState().interaction).toEqual({
+      mode: 'EDITING_TEXT',
+      elementId: step.id,
+    });
+    expect(useToolStore.getState().activeTool).toBe('select');
+  });
+
+  it('is one undo step', () => {
+    const stop = connectHistory();
+    const source = addElement('RECTANGLE', RECT)!;
+    const step = addNextStep(source.id, 'bottom')!;
+    expect(all()).toHaveLength(3);
+    undo();
+    expect(all().map((e) => e.id)).toEqual([source.id]);
+    redo();
+    expect(all()).toHaveLength(3);
+    expect(useCanvasStore.getState().elements[step.id]).toBeDefined();
+    stop();
+  });
+
+  it('keeps the source frame as parent and ignores the frame as an obstacle', () => {
+    const frame = addFrame({ x: -50, y: -50, width: 600, height: 400 })!;
+    const source = addElement('RECTANGLE', RECT)!;
+    expect(useCanvasStore.getState().elements[source.id]!.parentId).toBe(frame.id);
+    const step = addNextStep(source.id, 'right')!;
+    expect(step).toMatchObject({ x: 240, y: 0, parentId: frame.id });
+  });
+
+  it('keeps the source group as parent', () => {
+    const a = addElement('RECTANGLE', RECT)!;
+    const b = addElement('RECTANGLE', { x: 0, y: 400, width: 160, height: 120 })!;
+    useSelectionStore.getState().select([a.id, b.id]);
+    const group = groupSelection()!;
+    // A group source is not locked, so the step goes in the same group.
+    const step = addNextStep(a.id, 'right')!;
+    expect(step.parentId).toBe(group.id);
+  });
+
+  it('skips connectors but not other elements when looking for a free spot', () => {
+    const source = addElement('RECTANGLE', RECT)!;
+    const other = addElement('RECTANGLE', { x: 600, y: 600, width: 50, height: 50 })!;
+    addConnector(
+      { elementId: source.id, anchor: 'right', x: 160, y: 60 },
+      { elementId: other.id, anchor: 'left', x: 600, y: 625 },
+    );
+    expect(addNextStep(source.id, 'right')).toMatchObject({ x: 240 });
+    start();
+    const s = addElement('RECTANGLE', RECT)!;
+    addElement('STICKY_NOTE', { x: 260, y: 20, width: 40, height: 40 });
+    expect(addNextStep(s.id, 'right')).toMatchObject({ x: 480 });
+  });
+
+  it('returns null and adds nothing for locked, rotated, wrong-type and read-only sources', () => {
+    const locked = addElement('RECTANGLE', RECT)!;
+    setSelectionLocked(true);
+    const rotated = addElement('RECTANGLE', { x: 0, y: 300, width: 160, height: 120 })!;
+    updateSelection({ rotation: 15 });
+    const text = addTextAt('hi', { x: 600, y: 600 })!;
+    const before = all().length;
+    expect(addNextStep(locked.id, 'right')).toBeNull();
+    expect(addNextStep(rotated.id, 'right')).toBeNull();
+    expect(addNextStep(text.id, 'right')).toBeNull();
+    expect(addNextStep('missing', 'right')).toBeNull();
+    expect(all()).toHaveLength(before);
+
+    start();
+    const source = addElement('RECTANGLE', RECT)!;
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: false });
+    useCanvasStore.getState().add([source]);
+    expect(addNextStep(source.id, 'right')).toBeNull();
+    expect(all()).toHaveLength(1);
   });
 });

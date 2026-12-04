@@ -559,6 +559,23 @@ export function isTextElementType(type: EditableElementType): type is TextElemen
   );
 }
 
+/** Element types that offer the "next step" quick-add. */
+export const NEXT_STEP_SOURCE_TYPES: readonly EditableElementType[] = [
+  'STICKY_NOTE',
+  'RECTANGLE',
+  'ELLIPSE',
+  'DIAMOND',
+  'TRIANGLE',
+  'TERMINATOR',
+  'PARALLELOGRAM',
+  'SUBPROCESS',
+  'PREPARATION',
+];
+
+export function isNextStepSource(type: EditableElementType): boolean {
+  return NEXT_STEP_SOURCE_TYPES.includes(type);
+}
+
 /** Editable text of the element, or null for types without text. */
 export function textOf(element: CanvasElement): string | null {
   switch (element.type) {
