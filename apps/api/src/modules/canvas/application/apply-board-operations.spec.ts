@@ -14,6 +14,7 @@ import {
   CanvasElement,
   type CanvasElementRepository,
   type ElementId,
+  InvalidElementException,
   type JournalEntry,
   type OperationJournal,
   OperationIdReusedException,
@@ -202,6 +203,44 @@ function connector(from: string, to: string | null): CanvasElementDraft {
   };
 }
 
+function entity(id = crypto.randomUUID()): CanvasElementDraft {
+  return {
+    ...note(id),
+    type: 'ENTITY',
+    width: 240,
+    height: 90,
+    properties: {
+      name: 'employees',
+      columns: [
+        { id: 'a', name: 'id', type: 'uuid', pk: true, fk: false },
+        { id: 'b', name: 'manager_id', type: 'uuid', pk: false, fk: true },
+      ],
+      headerColor: '#bfdbfe',
+      fillColor: '#ffffff',
+      strokeColor: '#1e293b',
+      textColor: '#111827',
+      fontSize: 14,
+    },
+  };
+}
+
+/** A connector with both ends on `id`, joining two columns. */
+function selfRelation(id: string): CanvasElementDraft {
+  const base = connector(id, id);
+  const { source, target } = base.properties as {
+    source: Record<string, unknown>;
+    target: Record<string, unknown>;
+  };
+  return {
+    ...base,
+    properties: {
+      ...base.properties,
+      source: { ...source, columnId: 'b' },
+      target: { ...target, columnId: 'a' },
+    },
+  } as CanvasElementDraft;
+}
+
 function container(type: 'GROUP' | 'FRAME', id = crypto.randomUUID()): CanvasElementDraft {
   const base = {
     id,
@@ -359,6 +398,24 @@ describe('ApplyBoardOperationsHandler', () => {
     expect(error.conflicts[0]?.elementId).toBe(a.id);
     expect(typeof error.conflicts[0]?.element?.deletedAt).toBe('string');
     expect([...elements.rows.values()].filter((e) => e.type === 'CONNECTOR')).toHaveLength(0);
+  });
+
+  it('allows a connector between two columns of one entity', async () => {
+    const { apply, elements } = setup();
+    const e = entity();
+    const c = selfRelation(e.id);
+    await apply(alice, [create(e), create(c)]);
+    expect(elements.get(c.id)).toBeDefined();
+  });
+
+  it('rejects a connector with both ends on one element that is not an entity', async () => {
+    const { apply, elements } = setup();
+    const a = note();
+    await apply(alice, [create(a)]);
+    const c = selfRelation(a.id);
+    const error = await apply(alice, [create(c)]).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(InvalidElementException);
+    expect(elements.get(c.id)).toBeUndefined();
   });
 
   it('never reuses an element id from another board', async () => {

@@ -120,7 +120,9 @@ describe('connector tool on entity columns', () => {
     const rect = addElement('RECTANGLE', { x: 0, y: 0, width: 200, height: 100 })!;
     drag([10, 10], [190, 90]);
     const created = connectors();
-    expect(created.every((c) => c.properties.target.elementId !== rect.id)).toBe(true);
+    expect(created).toHaveLength(1);
+    expect(created[0]?.properties.source.elementId).toBe(rect.id);
+    expect(created[0]?.properties.target.elementId).toBeNull();
   });
 
   it('gives column-to-column relations default ER heads', () => {

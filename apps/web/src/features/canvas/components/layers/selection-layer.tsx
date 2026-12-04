@@ -64,7 +64,9 @@ function SelectionTransformer() {
   const ref = useRef<Konva.Transformer>(null);
   const canEdit = useCanvasStore((s) => s.session?.canEdit ?? false);
   const selectedIds = useSelectionStore((s) => s.selectedIds);
-  const editing = useToolStore((s) => s.interaction.mode === 'EDITING_TEXT');
+  const editing = useToolStore(
+    (s) => s.interaction.mode === 'EDITING_TEXT' || s.interaction.mode === 'EDITING_ENTITY',
+  );
   // Changes whenever the selected elements' geometry or lock state changes, so the handles follow.
   const signature = useCanvasStore((s) =>
     selectedIds

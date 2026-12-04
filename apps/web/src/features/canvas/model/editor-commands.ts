@@ -289,7 +289,6 @@ export function addFreehand(points: readonly Point[], tool: FreehandTool): Canva
   );
 }
 
-/** Top-most element a connector end may attach to at `point` (never a connector). */
 /**
  * Topmost element a connector end at `point` may attach to, skipping `excludeId` (the other end's element) unless it
  * is an entity: two of its columns may be joined by a self-relation. With `strict` the excluded element is always

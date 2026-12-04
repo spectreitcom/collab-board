@@ -22,7 +22,9 @@ export const ElementNode = memo(function ElementNode({ id }: { id: string }) {
   const canEdit = useCanvasStore((s) => s.session?.canEdit ?? false);
   const selectToolActive = useToolStore((s) => s.activeTool === 'select' && !s.spacePressed);
   const editing = useToolStore(
-    (s) => s.interaction.mode === 'EDITING_TEXT' && s.interaction.elementId === id,
+    (s) =>
+      (s.interaction.mode === 'EDITING_TEXT' || s.interaction.mode === 'EDITING_ENTITY') &&
+      s.interaction.elementId === id,
   );
   if (!element) return null;
 

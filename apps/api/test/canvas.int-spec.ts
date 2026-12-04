@@ -316,6 +316,61 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     });
   });
 
+  it('rejects a connector between two columns of a non-entity element', async () => {
+    const { owner, board } = await setup();
+    const rect: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'RECTANGLE',
+      x: 0,
+      y: 0,
+      width: 100,
+      height: 60,
+      rotation: 0,
+      orderKey: 'a0',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        fillColor: 'transparent',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        borderRadius: 0,
+        borderStyle: 'solid',
+        text: '',
+        textColor: '#111827',
+        fontSize: 16,
+        textAlign: 'center',
+      },
+    };
+    const connector: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'CONNECTOR',
+      x: 0,
+      y: 0,
+      width: 24,
+      height: 30,
+      rotation: 0,
+      orderKey: 'a1',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        source: { elementId: rect.id, columnId: 'b', anchor: 'auto', x: 0, y: 0 },
+        target: { elementId: rect.id, columnId: 'a', anchor: 'auto', x: 0, y: 0 },
+        routing: 'straight',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        strokeStyle: 'solid',
+        startArrowhead: 'none',
+        endArrowhead: 'arrow',
+        points: [],
+      },
+    };
+    await submit(owner, batch(board.id, [create(rect), create(connector)])).expect(422);
+  });
+
   it('soft-deletes elements with their connectors and lists changes after a revision', async () => {
     const { owner, board } = await setup();
     const a = note();

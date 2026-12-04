@@ -33,6 +33,7 @@ import {
   ElementVersionConflictException,
   type HierarchyNode,
   hierarchyViolation,
+  InvalidElementException,
   InvalidParentException,
   MAX_NESTING_DEPTH,
   OPERATION_JOURNAL,
@@ -388,6 +389,17 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
       return !target || target.isDeleted;
     });
     if (invalid.length > 0) throw new ConflictSignal(invalid);
+    // A self-relation (both ends on one element) is only valid between two columns of an ENTITY; the contract
+    // guarantees the columns differ.
+    for (const connector of connectors) {
+      const [source, target] = connector.referencedElementIds;
+      if (source !== undefined && source === target && working.get(source)?.type !== 'ENTITY') {
+        throw new InvalidElementException(
+          'A connector can connect an element to itself only between two entity columns',
+          connector.id,
+        );
+      }
+    }
   }
 
   /** Authoritative states for every element whose expected version no longer matches (or that is missing). */

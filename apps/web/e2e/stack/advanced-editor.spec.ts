@@ -307,21 +307,20 @@ test('entities: column relation survives reload and reorder', async ({ page }) =
   // Rows are 28 high below a 30.8 header: the connector runs from orders.user_id (row 2) to users.id (row 1).
   const users = await geometry(page, 0);
   const orders = await geometry(page, 1);
+  const from = at(orders.x + 60, orders.y + 30.8 + 28 + 14);
+  const to = at(users.x + 60, users.y + 30.8 + 14);
   await page.keyboard.press('l');
-  await drag(
-    page,
-    at(orders.x + 60, orders.y + 30.8 + 28 + 14),
-    at(users.x + 60, users.y + 30.8 + 14),
-  );
+  await drag(page, from, to);
   await expect(items(page)).toHaveCount(3);
   await expect(items(page).last()).toHaveAttribute('data-type', 'CONNECTOR');
   await saved(page);
 
-  type Endpoint = { elementId: string | null; columnId?: string | null };
+  type Endpoint = { elementId: string | null; columnId?: string | null; y?: number };
   type Api = {
     id: string;
     type: string;
     properties: {
+      name?: string;
       source?: Endpoint;
       target?: Endpoint;
       columns?: { id: string; name: string }[];
@@ -335,27 +334,39 @@ test('entities: column relation survives reload and reorder', async ({ page }) =
     const connector = elements.find((e) => e.type === 'CONNECTOR')!;
     const columnOf = (name: string) =>
       entities.flatMap((e) => e.properties.columns ?? []).find((c) => c.name === name)!;
-    return { connector, columnOf };
+    const entityNamed = (name: string) => entities.find((e) => e.properties.name === name)!;
+    return { connector, columnOf, entityNamed };
   };
 
   await open(page, url);
   await expect(items(page)).toHaveCount(3);
   const before = await load();
   const userId = before.columnOf('user_id').id;
-  const usersId = before.columnOf('id').id;
-  expect(before.connector.properties.source?.columnId).toBe(userId);
-  expect(usersId).toBeTruthy();
-  expect(before.connector.properties.target?.columnId).toBeTruthy();
+  // Both entities have a column named `id`: take the one of `users`.
+  const usersEntity = before.entityNamed('users');
+  const ordersEntity = before.entityNamed('orders');
+  const usersIdColumn = usersEntity.properties.columns!.find((c) => c.name === 'id')!;
+  expect(before.connector.properties.source).toMatchObject({
+    elementId: ordersEntity.id,
+    columnId: userId,
+  });
+  expect(before.connector.properties.target).toMatchObject({
+    elementId: usersEntity.id,
+    columnId: usersIdColumn.id,
+  });
+  const sourceYBefore = before.connector.properties.source!.y!;
 
   // Reordering a column in the panel keeps the relation attached to the same column.
-  await page.mouse.click(at(orders.x + 120, orders.y + 15).x, at(orders.x + 120, orders.y + 15).y);
+  const header = at(orders.x + 120, orders.y + 15);
+  await page.mouse.click(header.x, header.y);
   await page.getByRole('button', { name: 'Move up user_id' }).click();
   await saved(page);
   const after = await load();
+  expect(after.entityNamed('orders').properties.columns![0]!.name).toBe('user_id');
   expect(after.connector.properties.source?.columnId).toBe(userId);
-  expect(after.connector.properties.target?.columnId).toBe(
-    before.connector.properties.target?.columnId,
-  );
+  expect(after.connector.properties.target?.columnId).toBe(usersIdColumn.id);
+  // The source end followed its row one row height (28) up.
+  expect(after.connector.properties.source!.y!).toBeCloseTo(sourceYBefore - 28, 1);
 
   await open(page, url);
   const reloaded = await load();

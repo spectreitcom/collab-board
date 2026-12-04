@@ -71,3 +71,30 @@ describe('text section', () => {
     expect(screen.getByRole('button', { name: 'Italic' })).toHaveProperty('ariaPressed', 'true');
   });
 });
+
+describe('geometry section', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+  afterEach(cleanup);
+
+  it('hides rotation, height and aspect ratio for an entity (its height is derived)', () => {
+    const entity = addElement('ENTITY', { x: 0, y: 0, width: 240, height: 100 })!;
+    act(() => useSelectionStore.getState().select([entity.id]));
+    render(<PropertiesPanel />);
+    expect(screen.getByLabelText('Width')).toBeTruthy();
+    expect(screen.queryByLabelText('Rotation')).toBeNull();
+    expect(screen.queryByLabelText('Height')).toBeNull();
+    expect(screen.queryByLabelText('Keep aspect ratio')).toBeNull();
+  });
+
+  it('keeps rotation, height and aspect ratio for a rectangle', () => {
+    const rect = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    act(() => useSelectionStore.getState().select([rect.id]));
+    render(<PropertiesPanel />);
+    expect(screen.getByLabelText('Rotation')).toBeTruthy();
+    expect(screen.getByLabelText('Height')).toBeTruthy();
+    expect(screen.getByLabelText('Keep aspect ratio')).toBeTruthy();
+  });
+});

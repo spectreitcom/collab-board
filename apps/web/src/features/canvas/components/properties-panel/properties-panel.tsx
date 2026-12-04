@@ -595,6 +595,8 @@ function GeometrySection({ element }: { element: CanvasElement }) {
   const [keepRatio, setKeepRatio] = useState(false);
   const min = ELEMENT_MIN_SIZE[element.type];
   const frame = element.type === 'FRAME';
+  // An entity's height is derived from its rows, so only its width is editable.
+  const entity = element.type === 'ENTITY';
   const resize = (change: { width?: number; height?: number }) => {
     const size = keepRatio
       ? resizeKeepingRatio(element, change, min)
@@ -612,12 +614,14 @@ function GeometrySection({ element }: { element: CanvasElement }) {
         <NumberField label="X" value={element.x} onCommit={(x) => move(x, element.y)} />
         <NumberField label="Y" value={element.y} onCommit={(y) => move(element.x, y)} />
         <NumberField label="Width" value={element.width} onCommit={(width) => resize({ width })} />
-        <NumberField
-          label="Height"
-          value={element.height}
-          onCommit={(height) => resize({ height })}
-        />
-        {frame ? null : (
+        {entity ? null : (
+          <NumberField
+            label="Height"
+            value={element.height}
+            onCommit={(height) => resize({ height })}
+          />
+        )}
+        {frame || entity ? null : (
           <NumberField
             label="Rotation"
             value={element.rotation}
@@ -627,15 +631,17 @@ function GeometrySection({ element }: { element: CanvasElement }) {
           />
         )}
       </div>
-      <label className="flex items-center gap-2 text-xs">
-        <input
-          type="checkbox"
-          checked={keepRatio}
-          onChange={(event) => setKeepRatio(event.target.checked)}
-          className="accent-primary"
-        />
-        Keep aspect ratio
-      </label>
+      {entity ? null : (
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={keepRatio}
+            onChange={(event) => setKeepRatio(event.target.checked)}
+            className="accent-primary"
+          />
+          Keep aspect ratio
+        </label>
+      )}
     </Section>
   );
 }
