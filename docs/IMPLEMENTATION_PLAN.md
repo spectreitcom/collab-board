@@ -318,7 +318,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), Faza 8b.1
 (etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku, gałąź
-`feat/flowchart-symbols`) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Przed scaleniem
-`feat/flowchart-symbols` do `main`: ręczne sprawdzenie w przeglądarce (lista w `PROGRESS.md`, 8b.2), poprawka układu
-paska narzędzi (nie mieści się w oknie o wysokości 720 px) i końcowe review gałęzi. Dalej: 8.2 (powiadomienia),
+`feat/flowchart-symbols`) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Faza 8b.2 ukończona na gałęzi `feat/flowchart-symbols`, czeka na decyzję o scaleniu do `main`. Dalej: 8.2 (powiadomienia),
 8.3 (komentarze i wzmianki), 8b.3 (diagramy ER).

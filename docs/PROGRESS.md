@@ -957,17 +957,42 @@ Zrobione:
 
 Weryfikacja:
 
-| Sprawdzenie                                                | Wynik                                                                                                    |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| format, lint, typecheck, `pnpm test`, build                | OK — contracts 90, mindmap-engine 442, utils 6, canvas-engine 109, ui 7, API 304, api-client 15, web 718 |
-| `pnpm test:integration`                                    | OK — 109/109 (12 zestawów)                                                                               |
-| Playwright full-stack `advanced-editor`                    | OK — 4/4 (nowy: symbol, następny krok, przeładowanie)                                                    |
-| Playwright full-stack, pełny przebieg (stack przebudowany) | 62 z 63 OK; **1 nie przechodzi**: `canvas.spec.ts` „pans with Space…” (patrz niżej)                      |
-| Ręczne sprawdzenie                                         | Ręczne sprawdzenie: uzupełnia kontroler                                                                  |
+| Sprawdzenie                                 | Wynik                                                                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| format, lint, typecheck, `pnpm test`, build | OK — contracts 90, mindmap-engine 442, utils 6, canvas-engine 109, ui 7, API 304, api-client 15, web 724 |
+| `pnpm test:integration`                     | OK — 109/109 (12 zestawów)                                                                               |
+| Playwright full-stack (`test:e2e:stack`)    | OK — 63/63 (w tym „pans with Space…”, który wcześniej nie przechodził)                                   |
 
-Znany problem (do poprawy przed scaleniem): pasek narzędzi ma teraz 755 px wysokości (przycisk „Flowchart” doszedł
-do listy), a okno testowe ma 720 px — pasek wychodzi nad nagłówek i pierwszy przycisk („Select”) jest zasłonięty
-linkiem nagłówka, więc kliknięcie w teście przekracza limit czasu. Dotyczy też realnych ekranów o niskiej wysokości.
+Lint: 0 błędów, 7 ostrzeżeń `react-refresh/only-export-components` (patrz „Do poprawy później”).
+
+Ręczne sprawdzenie (stos dev, panel przeglądarki 800 × 600):
+
+- Menu „Flowchart” działa; wszystkie 4 symbole się rysują.
+- „+” po prawej: nowy krok 80 w prawo, z konektorem i natychmiastowym pisaniem; jedno cofnięcie usuwa krok
+  i konektor, ponowienie je przywraca.
+- Klik w pustym narożniku równoległoboku nie zaznacza go.
+- „+” na dole przy przeszkodzie: krok przesunięty dalej w dół.
+- Znalezione i naprawione: pływający pasek narzędzi pod kształtem zasłaniał dolne „+” (897015e).
+- Niesprawdzone ręcznie: eksport PNG, przypadek ramki (pokryte testami jednostkowymi).
+
+Naprawiony wcześniej znany problem z paskiem narzędzi (nie mieścił się w oknie 720 px): pasek jest ograniczony do
+obszaru canvasu i przewijany, pozycja menu rozwijanego naprawiona, menu zamyka się przy przewijaniu i zmianie
+rozmiaru (cc71b8a, 2dd76f5). Poprawki po końcowym review gałęzi: nowy krok jest przesuwany w widok, jeśli wypadł
+poza ekran (I-2); wstawienie tekstu bez przewijania kontenera i jawne `padding` w edytorze tekstu (I-2, M-2); odstęp
+tekstu terminatora liczony od krótszego boku (I-3); po wyborze symbolu myszą fokus nie wraca na przycisk menu, więc
+Spacja nadal przesuwa canvas (M-1); nieprawidłowa zapisana wartość narzędzia schematu nie resetuje stylów pióra,
+zakreślacza i tekstu (M-4).
+
+Do poprawy później:
+
+- Ostrzeżenia react-refresh: pomocnicze funkcje eksportowane z `next-step-handles.tsx`.
+- Menu „Flowchart” nie zamyka się, gdy fokus klawiatury je opuści.
+- `aria-label` pozycji menu przesłania tekst roli.
+- `isNextStepSource` nie jest predykatem typu.
+- Krok przesunięty poza ramkę źródła zostaje jej dzieckiem (specyfikacja: ten sam rodzic co źródło).
+- Brakujące testy: tolerancja na nowych kształtach trafień, test płytkiej kopii, zablokowane miejsce na bokach innych
+  niż prawy.
+- Punkty zaczepienia w środkach prostokąta otaczającego (linie kończą się przed obrysem równoległoboku i sześciokąta).
 
 Odstępstwa / decyzje:
 
