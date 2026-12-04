@@ -101,8 +101,8 @@ export function BoardEditor({
         <TextEditorOverlay />
         <ElementList />
         <EmptyHint />
-        <div className="pointer-events-none absolute inset-y-0 left-3 flex items-center">
-          <div className="pointer-events-auto">
+        <div className="pointer-events-none absolute inset-y-2 left-3 flex items-center">
+          <div className="pointer-events-auto flex max-h-full flex-col">
             <ToolBar />
           </div>
         </div>

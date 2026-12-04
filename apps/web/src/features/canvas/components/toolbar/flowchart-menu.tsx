@@ -16,6 +16,9 @@ const keepFocus = (event: PointerEvent) => event.preventDefault();
 const buttonClass =
   'grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
+/** Approximate fly-out height, used to keep it inside the viewport. */
+const MENU_HEIGHT = 220;
+
 const SYMBOL_PATH: Record<FlowchartToolId, string> = {
   terminator: 'M7 6h10a5 5 0 0 1 0 10H7A5 5 0 0 1 7 6z',
   parallelogram: 'M8 6h12l-4 10H4z',
@@ -47,6 +50,7 @@ export function FlowchartMenu() {
   const activeTool = useToolStore((s) => s.activeTool);
   const lastTool = useToolStyleStore((s) => s.flowchartTool);
   const [open, setOpen] = useState(false);
+  const [position, setPosition] = useState({ left: 0, top: 0 });
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items = useRef<Array<HTMLButtonElement | null>>([]);
@@ -64,6 +68,16 @@ export function FlowchartMenu() {
   if (!canEdit) return null;
 
   const pressed = FLOWCHART_TOOLS.some((tool) => tool.id === activeTool);
+
+  const toggle = () => {
+    if (!open && trigger.current) {
+      // The toolbar scrolls and clips on short screens, so the fly-out is fixed and clamped to the viewport.
+      const rect = trigger.current.getBoundingClientRect();
+      const top = Math.max(8, Math.min(rect.top, window.innerHeight - MENU_HEIGHT - 8));
+      setPosition({ left: rect.right + 8, top });
+    }
+    setOpen((value) => !value);
+  };
 
   const close = () => {
     setOpen(false);
@@ -102,7 +116,7 @@ export function FlowchartMenu() {
         aria-pressed={pressed}
         title="Flowchart symbols"
         onPointerDown={keepFocus}
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
         className={cn(
           buttonClass,
           pressed && 'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
@@ -114,7 +128,8 @@ export function FlowchartMenu() {
         <div
           role="menu"
           aria-label="Flowchart symbols"
-          className="absolute top-0 left-full z-20 ml-2 flex w-56 flex-col gap-0.5 rounded-xl border bg-background p-1.5 shadow-md"
+          style={position}
+          className="fixed z-20 flex w-56 flex-col gap-0.5 rounded-xl border bg-background p-1.5 shadow-md"
         >
           {FLOWCHART_TOOLS.map((tool, index) => (
             <button

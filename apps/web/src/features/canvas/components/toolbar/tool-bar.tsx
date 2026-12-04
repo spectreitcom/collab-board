@@ -80,7 +80,7 @@ export function ToolBar() {
       role="toolbar"
       aria-label="Tools"
       aria-orientation="vertical"
-      className="flex flex-col gap-1 rounded-xl border bg-background p-1.5 shadow-sm"
+      className="flex max-h-full flex-col gap-1 overflow-y-auto rounded-xl border bg-background p-1.5 shadow-sm [scrollbar-width:none] [&>*]:shrink-0"
     >
       {groups.map((group, index) => (
         <Fragment key={group[0]!.id}>
