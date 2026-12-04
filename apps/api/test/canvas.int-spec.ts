@@ -249,6 +249,73 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     });
   });
 
+  it('round-trips an entity and a self-relation connector with column ids', async () => {
+    const { owner, board } = await setup();
+    const entity: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'ENTITY',
+      x: 0,
+      y: 0,
+      width: 240,
+      height: 90,
+      rotation: 0,
+      orderKey: 'a0',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        name: 'employees',
+        columns: [
+          { id: 'a', name: 'id', type: 'uuid', pk: true, fk: false },
+          { id: 'b', name: 'manager_id', type: 'uuid', pk: false, fk: true },
+        ],
+        headerColor: '#bfdbfe',
+        fillColor: '#ffffff',
+        strokeColor: '#1e293b',
+        textColor: '#111827',
+        fontSize: 14,
+      },
+    };
+    const connector: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'CONNECTOR',
+      x: 240,
+      y: 40,
+      width: 24,
+      height: 30,
+      rotation: 0,
+      orderKey: 'a1',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        source: { elementId: entity.id, columnId: 'b', anchor: 'auto', x: 240, y: 70 },
+        target: { elementId: entity.id, columnId: 'a', anchor: 'auto', x: 240, y: 40 },
+        routing: 'orthogonal',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        strokeStyle: 'solid',
+        startArrowhead: 'er-many',
+        endArrowhead: 'er-only-one',
+        points: [],
+      },
+    };
+    await submit(owner, batch(board.id, [create(entity), create(connector)])).expect(200);
+    const snapshot = bodyOf<CanvasSnapshot>(
+      await owner.get(`/boards/${board.id}/canvas`).expect(200),
+    );
+    const byId = new Map(snapshot.elements.map((e) => [e.id, e]));
+    expect(byId.get(entity.id)).toMatchObject({
+      type: 'ENTITY',
+      properties: { name: 'employees', columns: [{ id: 'a' }, { id: 'b', fk: true }] },
+    });
+    expect(byId.get(connector.id)).toMatchObject({
+      properties: { source: { columnId: 'b' }, target: { columnId: 'a' } },
+    });
+  });
+
   it('soft-deletes elements with their connectors and lists changes after a revision', async () => {
     const { owner, board } = await setup();
     const a = note();

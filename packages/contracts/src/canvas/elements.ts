@@ -19,6 +19,9 @@ export const FREEHAND_MAX_POINTS = 5_000;
 export const CONNECTOR_MAX_WAYPOINTS = 100;
 export const FRAME_TITLE_MAX_LENGTH = 200;
 export const CONNECTOR_LABEL_MAX_LENGTH = 200;
+export const ENTITY_MAX_COLUMNS = 100;
+export const ENTITY_TEXT_MAX_LENGTH = 128;
+export const ENTITY_COLUMN_ID_MAX_LENGTH = 32;
 /** Parent chains (frame → groups → element) deeper than this are rejected. */
 export const MAX_NESTING_DEPTH = 16;
 
@@ -41,6 +44,7 @@ export const EditableElementTypeSchema = z.enum([
   ...ShapeElementTypeSchema.options,
   'IMAGE',
   'LINK',
+  'ENTITY',
   'FREEHAND',
   'CONNECTOR',
   'FRAME',
@@ -64,6 +68,7 @@ export const ELEMENT_MIN_SIZE: Readonly<
   PREPARATION: { width: 4, height: 4 },
   IMAGE: { width: 16, height: 16 },
   LINK: { width: 160, height: 60 },
+  ENTITY: { width: 120, height: 4 },
   // Strokes and connectors take the size of their points; a straight horizontal line is 1 unit high.
   FREEHAND: { width: 1, height: 1 },
   CONNECTOR: { width: 1, height: 1 },
@@ -173,6 +178,33 @@ export const LinkPropertiesSchema = z.object({
 });
 export type LinkProperties = z.infer<typeof LinkPropertiesSchema>;
 
+export const EntityColumnSchema = z.object({
+  /** Stable id (nanoid-like); connector ends reference columns by it. Unique within the entity. */
+  id: z.string().min(1).max(ENTITY_COLUMN_ID_MAX_LENGTH),
+  name: z.string().max(ENTITY_TEXT_MAX_LENGTH),
+  type: z.string().max(ENTITY_TEXT_MAX_LENGTH),
+  pk: z.boolean(),
+  fk: z.boolean(),
+});
+export type EntityColumn = z.infer<typeof EntityColumnSchema>;
+
+/** An ER entity: a table with a header (name) and one row per column. */
+export const EntityPropertiesSchema = z.object({
+  name: z.string().max(ENTITY_TEXT_MAX_LENGTH),
+  columns: z
+    .array(EntityColumnSchema)
+    .max(ENTITY_MAX_COLUMNS)
+    .refine((columns) => new Set(columns.map((c) => c.id)).size === columns.length, {
+      message: 'Column ids must be unique',
+    }),
+  headerColor: ColorSchema.default('#bfdbfe'),
+  fillColor: ColorSchema.default('#ffffff'),
+  strokeColor: ColorSchema.default('#1e293b'),
+  textColor: ColorSchema.default('#111827'),
+  fontSize: FontSizeSchema.default(14),
+});
+export type EntityProperties = z.infer<typeof EntityPropertiesSchema>;
+
 export const FreehandToolSchema = z.enum(['pen', 'highlighter']);
 export type FreehandTool = z.infer<typeof FreehandToolSchema>;
 
@@ -197,6 +229,8 @@ export type ConnectorAnchor = z.infer<typeof ConnectorAnchorSchema>;
 /** An attached end follows its element; `x`/`y` (world) are the free position or the last attached position. */
 export const ConnectorEndpointSchema = z.object({
   elementId: IdSchema.nullable(),
+  /** Row of an `ENTITY` the end is attached to (always with `anchor: 'auto'`); the server never checks it exists. */
+  columnId: z.string().max(ENTITY_COLUMN_ID_MAX_LENGTH).optional(),
   anchor: ConnectorAnchorSchema,
   x: CoordinateSchema,
   y: CoordinateSchema,
@@ -249,10 +283,20 @@ export const ConnectorPropertiesSchema = z
       .array(z.object({ x: CoordinateSchema, y: CoordinateSchema }))
       .max(CONNECTOR_MAX_WAYPOINTS),
   })
-  .refine((c) => c.source.elementId === null || c.source.elementId !== c.target.elementId, {
-    message: 'A connector cannot connect an element to itself',
-    path: ['target'],
-  });
+  .refine(
+    (c) =>
+      c.source.elementId === null ||
+      c.source.elementId !== c.target.elementId ||
+      (c.source.columnId !== undefined &&
+        c.target.columnId !== undefined &&
+        c.source.columnId !== c.target.columnId),
+    {
+      // Whether the element is an ENTITY is enforced by the editor; the contract cannot see it.
+      message:
+        'A connector can connect an element to itself only between two different entity columns',
+      path: ['target'],
+    },
+  );
 export type ConnectorProperties = z.infer<typeof ConnectorPropertiesSchema>;
 
 export const CONNECTOR_LABEL_SLOTS = ['start', 'middle', 'end'] as const;
@@ -324,6 +368,10 @@ export const LinkElementSchema = ElementBaseSchema.extend({
   type: z.literal('LINK'),
   properties: LinkPropertiesSchema,
 });
+export const EntityElementSchema = ElementBaseSchema.extend({
+  type: z.literal('ENTITY'),
+  properties: EntityPropertiesSchema,
+});
 export const FreehandElementSchema = ElementBaseSchema.extend({
   type: z.literal('FREEHAND'),
   properties: FreehandPropertiesSchema,
@@ -350,6 +398,7 @@ export const CanvasElementSchema = z
     ShapeElementSchema,
     ImageElementSchema,
     LinkElementSchema,
+    EntityElementSchema,
     FreehandElementSchema,
     ConnectorElementSchema,
     FrameElementSchema,
@@ -371,6 +420,7 @@ export type TextElement = z.infer<typeof TextElementSchema>;
 export type ShapeElement = z.infer<typeof ShapeElementSchema>;
 export type ImageElement = z.infer<typeof ImageElementSchema>;
 export type LinkElement = z.infer<typeof LinkElementSchema>;
+export type EntityElement = z.infer<typeof EntityElementSchema>;
 export type FreehandElement = z.infer<typeof FreehandElementSchema>;
 export type ConnectorElement = z.infer<typeof ConnectorElementSchema>;
 export type FrameElement = z.infer<typeof FrameElementSchema>;
@@ -394,6 +444,7 @@ export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.
   PREPARATION: ShapePropertiesSchema,
   IMAGE: ImagePropertiesSchema,
   LINK: LinkPropertiesSchema,
+  ENTITY: EntityPropertiesSchema,
   FREEHAND: FreehandPropertiesSchema,
   CONNECTOR: ConnectorPropertiesSchema,
   FRAME: FramePropertiesSchema,

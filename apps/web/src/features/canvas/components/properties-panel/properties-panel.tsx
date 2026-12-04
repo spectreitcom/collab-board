@@ -488,6 +488,7 @@ function TypeSection({ element }: { element: CanvasElement }) {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'ENTITY': // Entity properties arrive with the entity UI (8b.3 Task 3+).
       return null;
   }
 }

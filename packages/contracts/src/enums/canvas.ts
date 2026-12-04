@@ -20,6 +20,7 @@ export const CanvasElementTypeSchema = z.enum([
   'FRAME',
   'GROUP',
   'LINK',
+  'ENTITY',
 ]);
 export type CanvasElementType = z.infer<typeof CanvasElementTypeSchema>;
 export const CanvasElementType = CanvasElementTypeSchema.enum;

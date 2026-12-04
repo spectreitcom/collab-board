@@ -127,6 +127,17 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
       return <ImageBody element={element} />;
     case 'LINK':
       return <LinkBody element={element} />;
+    case 'ENTITY':
+      // Placeholder: Task 3 replaces this plain Rect with the real entity body.
+      return (
+        <Rect
+          width={width}
+          height={height}
+          fill={element.properties.fillColor}
+          stroke={element.properties.strokeColor}
+          perfectDrawEnabled={false}
+        />
+      );
     case 'FREEHAND':
       return <FreehandBody element={element} />;
     case 'CONNECTOR':

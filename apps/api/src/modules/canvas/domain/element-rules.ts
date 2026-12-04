@@ -17,6 +17,7 @@ export const ELEMENT_TYPES = [
   'PREPARATION',
   'IMAGE',
   'LINK',
+  'ENTITY',
   'FREEHAND',
   'CONNECTOR',
   'FRAME',

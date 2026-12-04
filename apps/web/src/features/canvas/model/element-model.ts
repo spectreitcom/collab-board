@@ -178,6 +178,7 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   PREPARATION: 'Loop',
   IMAGE: 'Image',
   LINK: 'Link',
+  ENTITY: 'Entity',
   FREEHAND: 'Drawing',
   CONNECTOR: 'Connector',
   FRAME: 'Frame',
@@ -536,6 +537,7 @@ export function hitShapeOf(type: EditableElementType): HitShape {
     case 'RECTANGLE':
     case 'IMAGE':
     case 'LINK':
+    case 'ENTITY':
     case 'FREEHAND':
     case 'CONNECTOR':
     case 'FRAME':
@@ -592,6 +594,7 @@ export function textOf(element: CanvasElement): string | null {
       return element.properties.text;
     case 'IMAGE':
     case 'LINK':
+    case 'ENTITY':
     case 'FREEHAND':
     case 'CONNECTOR':
     case 'FRAME':
@@ -611,6 +614,10 @@ export function describeElement(element: CanvasElement): string {
       const p = element.properties;
       const label = p.embed ? `${VIDEO_PROVIDER_NAME[p.embed.provider]} video` : 'Link';
       return `${label}: ${p.title.trim() || p.url}`;
+    }
+    case 'ENTITY': {
+      const name = element.properties.name.trim();
+      return name ? `Entity: ${name}` : 'Entity';
     }
     case 'FREEHAND':
       return element.properties.tool === 'highlighter' ? 'Highlight' : 'Drawing';
@@ -663,6 +670,7 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
       return 'strokeColor';
     case 'IMAGE':
     case 'LINK':
+    case 'ENTITY':
     case 'GROUP':
       return null;
   }
@@ -689,6 +697,7 @@ export function currentColor(element: CanvasElement): string | null {
       return element.properties.strokeColor;
     case 'IMAGE':
     case 'LINK':
+    case 'ENTITY':
     case 'GROUP':
       return null;
   }
@@ -718,6 +727,7 @@ export function paletteFor(element: CanvasElement): readonly string[] {
       return FRAME_COLORS;
     case 'IMAGE':
     case 'LINK':
+    case 'ENTITY':
     case 'GROUP':
       return [];
   }

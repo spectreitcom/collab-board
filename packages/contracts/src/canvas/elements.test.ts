@@ -356,3 +356,94 @@ describe('flowchart symbol elements', () => {
     },
   );
 });
+
+describe('ENTITY element', () => {
+  const column = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    name: 'id',
+    type: 'uuid',
+    pk: true,
+    fk: false,
+    ...extra,
+  });
+  const entity = (extra: Record<string, unknown> = {}, columns = [column('c1'), column('c2')]) => ({
+    ...note,
+    type: 'ENTITY',
+    width: 240,
+    height: 100,
+    properties: {
+      name: 'users',
+      columns,
+      headerColor: '#bfdbfe',
+      fillColor: '#ffffff',
+      strokeColor: '#1e293b',
+      textColor: '#111827',
+      fontSize: 14,
+      ...extra,
+    },
+  });
+
+  it('accepts an entity with two columns and a 120x4 minimum', () => {
+    expect(ok(entity())).toBe(true);
+    expect(ok({ ...entity(), width: 120, height: 4 })).toBe(true);
+    expect(ok({ ...entity(), width: 119 })).toBe(false);
+    expect(ELEMENT_MIN_SIZE.ENTITY).toEqual({ width: 120, height: 4 });
+  });
+
+  it('limits the number of columns to 100', () => {
+    const many = (n: number) => Array.from({ length: n }, (_, i) => column(`c${i}`));
+    expect(ok(entity({}, many(100)))).toBe(true);
+    expect(ok(entity({}, many(101)))).toBe(false);
+  });
+
+  it('rejects duplicate column ids', () => {
+    expect(ok(entity({}, [column('c1'), column('c1')]))).toBe(false);
+  });
+
+  it('limits text lengths', () => {
+    expect(ok(entity({ name: 'x'.repeat(128) }))).toBe(true);
+    expect(ok(entity({ name: 'x'.repeat(129) }))).toBe(false);
+    expect(ok(entity({}, [column('c1', { name: 'x'.repeat(129) })]))).toBe(false);
+    expect(ok(entity({}, [column('c1', { type: 'x'.repeat(129) })]))).toBe(false);
+    expect(ok(entity({}, [column('x'.repeat(33))]))).toBe(false);
+  });
+});
+
+describe('connector column endpoints', () => {
+  const E1 = '11111111-1111-4111-8111-111111111111';
+  const E2 = '22222222-2222-4222-8222-222222222222';
+  const { properties: _p, type: _t, ...base } = note;
+  const end = { elementId: null, anchor: 'auto', x: 0, y: 0 } as const;
+  const connector = (source: Record<string, unknown>, target: Record<string, unknown>) => ({
+    ...base,
+    type: 'CONNECTOR',
+    properties: {
+      source: { ...end, ...source },
+      target: { ...end, x: 100, ...target },
+      routing: 'straight',
+      strokeColor: '#111827',
+      strokeWidth: 2,
+      strokeStyle: 'solid',
+      startArrowhead: 'none',
+      endArrowhead: 'arrow',
+      points: [],
+    },
+  });
+
+  it('accepts endpoints with and without columnId', () => {
+    expect(ok(connector({ elementId: E1, columnId: 'c1' }, { elementId: E2 }))).toBe(true);
+    expect(ok(connector({ elementId: E1 }, { elementId: E2 }))).toBe(true);
+    expect(ok(connector({ elementId: E1, columnId: 'x'.repeat(33) }, { elementId: E2 }))).toBe(
+      false,
+    );
+  });
+
+  it('allows a self-relation only between two different columns', () => {
+    const e = { elementId: E1 };
+    expect(ok(connector({ ...e, columnId: 'a' }, { ...e, columnId: 'b' }))).toBe(true);
+    expect(ok(connector(e, e))).toBe(false);
+    expect(ok(connector({ ...e, columnId: 'a' }, { ...e, columnId: 'a' }))).toBe(false);
+    expect(ok(connector({ ...e, columnId: 'a' }, e))).toBe(false);
+    expect(ok(connector(e, { ...e, columnId: 'b' }))).toBe(false);
+  });
+});
