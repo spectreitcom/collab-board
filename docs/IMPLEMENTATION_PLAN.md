@@ -240,7 +240,8 @@ diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Ka�
       edycja w panelu i podwójnym kliknięciem — `2026-12-02-diagram-connectors-design.md`.
 - [x] **8b.2** Algorytmy: symbole schematu blokowego (start/stop, wejście/wyjście, podproces, pętla), szybkie
       dokładanie kolejnego kroku — `2026-12-04-flowchart-symbols-design.md`, plan `2026-12-04-flowchart-symbols.md`.
-- [ ] **8b.3** Bazy danych (ER): encja jako tabela z kolumnami (nazwa, typ, PK/FK), relacje.
+- [x] **8b.3** Bazy danych (ER): encja jako tabela z kolumnami (nazwa, typ, PK/FK), relacje do wierszy —
+      `2026-12-04-er-entities-design.md`, plan `2026-12-04-er-entities.md`.
 - [ ] **8b.4** UML: klasa z sekcjami atrybutów i metod; dalej diagramy sekwencji i stanów.
 - [ ] **8b.5** Procesy biznesowe: tory (swimlanes), zdarzenia, bramki.
 
@@ -317,6 +318,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 ## 4. Następny krok
 
 MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), Faza 8b.1
-(etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku, gałąź
-`feat/flowchart-symbols`) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Faza 8b.2 ukończona na gałęzi `feat/flowchart-symbols`, czeka na decyzję o scaleniu do `main`. Dalej: 8.2 (powiadomienia),
-8.3 (komentarze i wzmianki), 8b.3 (diagramy ER).
+(etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku), Faza 8b.3 (encje ER) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Faza 8b.2 jest scalona do lokalnego `main`; Faza 8b.3 (encje ER, gałąź `feat/er-entities`) ukończona, czeka na ręczną kontrolę i decyzję o scaleniu do `main`. Dalej: 8.2 (powiadomienia),
+8.3 (komentarze i wzmianki), 8b.4 (UML).

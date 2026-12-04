@@ -276,3 +276,88 @@ test('flowchart: symbol, next step, reload', async ({ page }) => {
     symbols.map((s) => s.id),
   );
 });
+
+test('entities: column relation survives reload and reorder', async ({ page }) => {
+  const { url, at } = await newBoard(page, 'ER');
+  const boardId = url.split('/boards/')[1]!;
+  const nameEditor = page.getByLabel('Entity name');
+  const columnEditor = page.getByLabel('Column name');
+
+  // A click creates an entity (240 wide) and opens its name editor; Enter moves on, and Enter on the last row adds a column.
+  await page.getByRole('button', { name: 'Entity', exact: true }).click();
+  await page.mouse.click(at(250, 200).x, at(250, 200).y);
+  await expect(nameEditor).toBeFocused();
+  await page.keyboard.type('users');
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button', { name: 'Entity', exact: true }).click();
+  await page.mouse.click(at(650, 200).x, at(650, 200).y);
+  await expect(nameEditor).toBeFocused();
+  await page.keyboard.type('orders');
+  await page.keyboard.press('Enter');
+  await expect(columnEditor).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(columnEditor).toBeFocused();
+  await page.keyboard.type('user_id');
+  await page.keyboard.press('Escape');
+  await expect(items(page)).toHaveCount(2);
+  await expect(items(page).nth(0)).toHaveAttribute('data-type', 'ENTITY');
+  await expect(items(page).nth(1)).toHaveAttribute('data-type', 'ENTITY');
+
+  // Rows are 28 high below a 30.8 header: the connector runs from orders.user_id (row 2) to users.id (row 1).
+  const users = await geometry(page, 0);
+  const orders = await geometry(page, 1);
+  await page.keyboard.press('l');
+  await drag(
+    page,
+    at(orders.x + 60, orders.y + 30.8 + 28 + 14),
+    at(users.x + 60, users.y + 30.8 + 14),
+  );
+  await expect(items(page)).toHaveCount(3);
+  await expect(items(page).last()).toHaveAttribute('data-type', 'CONNECTOR');
+  await saved(page);
+
+  type Endpoint = { elementId: string | null; columnId?: string | null };
+  type Api = {
+    id: string;
+    type: string;
+    properties: {
+      source?: Endpoint;
+      target?: Endpoint;
+      columns?: { id: string; name: string }[];
+    };
+  };
+  const load = async () => {
+    const response = await page.request.get(`/api/v1/boards/${boardId}/canvas`);
+    expect(response.ok()).toBe(true);
+    const { elements } = (await response.json()) as { elements: Api[] };
+    const entities = elements.filter((e) => e.type === 'ENTITY');
+    const connector = elements.find((e) => e.type === 'CONNECTOR')!;
+    const columnOf = (name: string) =>
+      entities.flatMap((e) => e.properties.columns ?? []).find((c) => c.name === name)!;
+    return { connector, columnOf };
+  };
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(3);
+  const before = await load();
+  const userId = before.columnOf('user_id').id;
+  const usersId = before.columnOf('id').id;
+  expect(before.connector.properties.source?.columnId).toBe(userId);
+  expect(usersId).toBeTruthy();
+  expect(before.connector.properties.target?.columnId).toBeTruthy();
+
+  // Reordering a column in the panel keeps the relation attached to the same column.
+  await page.mouse.click(at(orders.x + 120, orders.y + 15).x, at(orders.x + 120, orders.y + 15).y);
+  await page.getByRole('button', { name: 'Move up user_id' }).click();
+  await saved(page);
+  const after = await load();
+  expect(after.connector.properties.source?.columnId).toBe(userId);
+  expect(after.connector.properties.target?.columnId).toBe(
+    before.connector.properties.target?.columnId,
+  );
+
+  await open(page, url);
+  const reloaded = await load();
+  expect(reloaded.connector.properties.source?.columnId).toBe(userId);
+});

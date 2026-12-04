@@ -67,7 +67,7 @@ boolean }`, ids unique per entity; `headerColor` default `#bfdbfe`; `fillColor` 
   `ConnectorEndpoint.columnId?: string`; constants `ENTITY_MAX_COLUMNS = 100`, `ENTITY_TEXT_MAX_LENGTH = 128`,
   `ENTITY_COLUMN_ID_MAX_LENGTH = 32`; `ELEMENT_MIN_SIZE.ENTITY = { width: 120, height: 4 }`.
 
-- [ ] **Step 1: Failing tests** (contracts):
+- [x] **Step 1: Failing tests** (contracts):
   - a full `ENTITY` element with two columns parses; 101 columns rejected; duplicate column ids rejected; name of
     129 chars rejected.
   - endpoint with `columnId: 'c1'` parses; without it parses (old data); `columnId` of 33 chars rejected.
@@ -76,12 +76,12 @@ boolean }`, ids unique per entity; `headerColor` default `#bfdbfe`; `fillColor` 
     rejected.
   - Integration: create an `ENTITY` and a self-relation connector (`columnId` `a` → `b`) via the operations
     endpoint, read the board — both round-trip with `columnId`s.
-- [ ] **Step 2: Run** `pnpm --filter @board/contracts test` — FAIL.
-- [ ] **Step 3: Implement.** The refine becomes: free source, or different elements, or same element with both
+- [x] **Step 2: Run** `pnpm --filter @board/contracts test` — FAIL.
+- [x] **Step 3: Implement.** The refine becomes: free source, or different elements, or same element with both
       `columnId`s set and different (the "same element must be an ENTITY" part is enforced by the editor; the
       contract cannot see the other element).
-- [ ] **Step 4: Run** contracts, API unit, `pnpm typecheck`, `pnpm test:integration` — PASS.
-- [ ] **Step 5: Commit** `feat(contracts,api): entity element and column endpoints`
+- [x] **Step 4: Run** contracts, API unit, `pnpm typecheck`, `pnpm test:integration` — PASS.
+- [x] **Step 5: Commit** `feat(contracts,api): entity element and column endpoints`
 
 ### Task 2: Engine — entity layout, row anchors, self-loop route
 
@@ -105,7 +105,7 @@ boolean }`, ids unique per entity; `headerColor` default `#bfdbfe`; `fillColor` 
   - `selfLoopRoute(resolved: ResolvedConnector): ConnectorRoute` — `[s, s+24x, e+24x, e]` on the right side.
   - `resolveConnector` forces both ends to the right side when `isSelfLoop`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `entityLayout(14)` → `{ headerHeight: 30.8, rowHeight: 28, padding: 10, markerWidth: 22.4 }` (`toBeCloseTo`).
   - `entityHeight(14, 3)` ≈ 114.8; `entityHeight(14, 0)` ≈ 58.8.
   - box `{x:100,y:50,width:240,height:114.8}`, fontSize 14: `entityRowRect(box,14,1)` ≈ `{x:100,y:108.8,width:240,
@@ -116,11 +116,11 @@ height:28}`; `entityRowAt(...,{x:150,y:60})` → `'header'`; `{x:150,y:110}` →
   - same box, rows `{top:30.8}` and `{top:86.8}` → `isSelfLoop` true; both ends on the right edge;
     `selfLoopRoute` points `[340,94.8, 364,94.8, 364,150.8, 340,150.8]` for box x 100, width 240, y 50.
   - ends without `row` resolve exactly as before (existing tests untouched).
-- [ ] **Step 2: Run** `pnpm --filter @board/canvas-engine test` — FAIL.
-- [ ] **Step 3: Implement** in `entity.ts` / `connector.ts` (rotation is 0 for entities; `row` candidates may ignore
+- [x] **Step 2: Run** `pnpm --filter @board/canvas-engine test` — FAIL.
+- [x] **Step 3: Implement** in `entity.ts` / `connector.ts` (rotation is 0 for entities; `row` candidates may ignore
       rotation — document it in a comment).
-- [ ] **Step 4: Run** — PASS.
-- [ ] **Step 5: Commit** `feat(canvas-engine): entity rows, column anchors, self-loop route`
+- [x] **Step 4: Run** — PASS.
+- [x] **Step 5: Commit** `feat(canvas-engine): entity rows, column anchors, self-loop route`
 
 ### Task 3: Web model, rendering, connector resolution, transformer
 
@@ -144,7 +144,7 @@ height:28}`; `entityRowAt(...,{x:150,y:60})` → `'header'`; `{x:150,y:110}` →
 number` (x offset of the type column, local); `entityCellAt(element, point): { row: number; cell: 'name' | 'type' }
 | 'header' | null`; `withEntityHeight(element: EntityElement): EntityElement`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - `createElement('ENTITY', …)` → name `table`, one column `{ name:'id', type:'uuid', pk:true, fk:false }` with a
     non-empty id, height ≈ 58.8, width 240.
   - `withEntityHeight` with 3 columns at fontSize 14 → height ≈ 114.8.
@@ -155,12 +155,12 @@ number` (x offset of the type column, local); `entityCellAt(element, point): { r
     2-point straight route.
   - `entityCellAt`: point in the header → `'header'`; left of the split in row 0 → `{row:0, cell:'name'}`; right of
     it → `{row:0, cell:'type'}`.
-- [ ] **Step 2: Run** `pnpm --filter @board/web test` — FAIL.
-- [ ] **Step 3: Implement** model, `EntityBody` (header rect with `headerColor` + bold name; rows on `fillColor`
+- [x] **Step 2: Run** `pnpm --filter @board/web test` — FAIL.
+- [x] **Step 3: Implement** model, `EntityBody` (header rect with `headerColor` + bold name; rows on `fillColor`
       with separators; "PK"/"FK" markers in the marker column; name; type at `entityTypeColumnX`; PK rows bold;
       ellipsis on overflow), `endOf`, geometry, transformer rules.
-- [ ] **Step 4: Run** web tests + `pnpm typecheck` — PASS.
-- [ ] **Step 5: Commit** `feat(web): render entities and resolve column endpoints`
+- [x] **Step 4: Run** web tests + `pnpm typecheck` — PASS.
+- [x] **Step 5: Commit** `feat(web): render entities and resolve column endpoints`
 
 ### Task 4: Entity commands
 
@@ -179,12 +179,12 @@ number` (x offset of the type column, local); `entityCellAt(element, point): { r
   column `{ name:'', type:'', pk:false, fk:false }`), `deleteEntityColumn(id, columnId)`, `moveEntityColumn(id,
 columnId, direction: -1 | 1)`, `setEntityFontSize(id, size)`.
 
-- [ ] **Step 1: Failing tests:** each command changes exactly what it says, writes the derived height, and one
+- [x] **Step 1: Failing tests:** each command changes exactly what it says, writes the derived height, and one
       `undo()` reverts it; `addEntityColumn(id, null)` appends; at 100 columns `addEntityColumn` is a no-op returning
       `''`; `moveEntityColumn` at the edge is a no-op; read-only session → no change; pasting a connector without its
       entity → pasted endpoint has no `columnId`.
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** — PASS.
-- [ ] **Step 5: Commit** `feat(web): entity column commands`
+- [x] **Step 2: Run** — FAIL. **Step 3: Implement.** **Step 4: Run** — PASS.
+- [x] **Step 5: Commit** `feat(web): entity column commands`
 
 ### Task 5: In-place cell editor and keyboard flow
 
@@ -205,14 +205,14 @@ string; target: 'name' | { columnId: string; cell: 'name' | 'type' } }`)
 { target; addAfter?: string } | null` (pure; `addAfter` = column id after which a new column must be added) and
   `shouldDeleteOnBackspace(column: EntityColumn): boolean`.
 
-- [ ] **Step 1: Failing tests** (`entity-keyboard.test.ts`): Tab name→type→next row name; Tab from the last type →
+- [x] **Step 1: Failing tests** (`entity-keyboard.test.ts`): Tab name→type→next row name; Tab from the last type →
       null (commit, close); Shift+Tab reverses (header from first name); Enter on last row → `addAfter` = last column
       id; Enter elsewhere → next row name; Backspace deletes only when name and type are empty.
-- [ ] **Step 2: Run** — FAIL. **Step 3: Implement** the pure keyboard logic, then the overlay: an `<input>`
+- [x] **Step 2: Run** — FAIL. **Step 3: Implement** the pure keyboard logic, then the overlay: an `<input>`
       positioned over the cell (zoom-aware, same pattern as `text-editor-overlay.tsx`, `focus({ preventScroll:
 true })`), commit on Tab/Enter/blur/Escape through Task 4 commands (one step per committed cell), Enter on the
       last row → `addEntityColumn` then focus the new name.
-- [ ] **Step 4: Run** web tests — PASS. **Step 5: Commit** `feat(web): edit entity cells in place`
+- [x] **Step 4: Run** web tests — PASS. **Step 5: Commit** `feat(web): edit entity cells in place`
 
 ### Task 6: Properties panel
 
@@ -222,10 +222,10 @@ true })`), commit on Tab/Enter/blur/Escape through Task 4 commands (one step per
 - Modify: `components/properties-panel/properties-panel.tsx` (entity section: header colour from `SHAPE_FILLS`, font
   size from `FONT_SIZES`, columns list)
 
-- [ ] **Step 1: Failing tests:** rows show name/type with PK and FK checkboxes (accessible names "Primary key" /
+- [x] **Step 1: Failing tests:** rows show name/type with PK and FK checkboxes (accessible names "Primary key" /
       "Foreign key" + column name); toggling calls `updateEntityColumn`; "Move up"/"Move down" disabled at the edges;
       "Add column" appends; "Delete column" removes; read-only → controls disabled.
-- [ ] **Step 2–4:** run FAIL → implement → PASS. **Step 5: Commit** `feat(web): entity panel`
+- [x] **Step 2–4:** run FAIL → implement → PASS. **Step 5: Commit** `feat(web): entity panel`
 
 ### Task 7: Connector tool — column attachment, self-relations, default heads
 
@@ -243,7 +243,7 @@ true })`), commit on Tab/Enter/blur/Escape through Task 4 commands (one step per
   `defaultErHeads(source: ConnectorEndpoint, target: ConnectorEndpoint, elements): { startArrowhead; endArrowhead }
 | null`.
 
-- [ ] **Step 1: Failing tests:**
+- [x] **Step 1: Failing tests:**
   - pointer down on row 1 of entity A, up on row 0 of entity B → connector `source = { elementId:A, columnId:A.c1 }`,
     `target = { elementId:B, columnId:B.c0 }`, both `anchor:'auto'`.
   - up on B's header → target has no `columnId`.
@@ -251,7 +251,7 @@ true })`), commit on Tab/Enter/blur/Escape through Task 4 commands (one step per
     a rectangle and up on the same rectangle → nothing (unchanged).
   - heads: source column fk → start `er-many`, end `er-only-one`; target column fk only → start `er-only-one`, end
     `er-many`; neither fk → start `er-many`; one end not on a column → default heads unchanged.
-- [ ] **Step 2–4:** FAIL → implement → PASS. **Step 5: Commit** `feat(web): connect entity columns`
+- [x] **Step 2–4:** FAIL → implement → PASS. **Step 5: Commit** `feat(web): connect entity columns`
 
 ### Task 8: Entity tool and toolbar button
 
@@ -262,10 +262,10 @@ true })`), commit on Tab/Enter/blur/Escape through Task 4 commands (one step per
   `components/toolbar/tool-bar.tsx` (button "Entity" after the Flowchart menu, lucide `Table` icon)
 - Test: `tools/create-tool.test.ts` (create if missing), `components/toolbar/` test next to existing ones
 
-- [ ] **Step 1: Failing tests:** click places a 240-wide entity centred on the pointer with derived height and opens
+- [x] **Step 1: Failing tests:** click places a 240-wide entity centred on the pointer with derived height and opens
       the name editor; a drag 300 px wide → width 300, height derived; the "Entity" button sets the tool and has
       `aria-pressed` while active; read-only → no button.
-- [ ] **Step 2–4:** FAIL → implement → PASS. **Step 5: Commit** `feat(web): entity tool`
+- [x] **Step 2–4:** FAIL → implement → PASS. **Step 5: Commit** `feat(web): entity tool`
 
 ### Task 9: End-to-end, full checks, docs
 
@@ -275,14 +275,14 @@ true })`), commit on Tab/Enter/blur/Escape through Task 4 commands (one step per
   plan names; "Następny krok"), `docs/PROGRESS.md` (new "Faza 8b.3" section in Polish, same shape as 8b.2; record
   the accepted conflict behaviour of concurrent column edits)
 
-- [ ] **Step 1: Playwright** "entities: column relation survives reload and reorder": create entities `users` and
+- [x] **Step 1: Playwright** "entities: column relation survives reload and reorder": create entities `users` and
       `orders` (Entity button, type names), add column `user_id` to `orders` (Enter on last row), draw a connector
       from `orders.user_id` to `users.id` with the connector tool, reload (wait for `html[data-hydrated="true"]`),
       assert via `GET /api/v1/boards/:id/canvas` both endpoints keep their `columnId`; move `user_id` up in the panel
       and assert the connector's endpoint still references the same `columnId`.
-- [ ] **Step 2: Run** `pnpm --filter @board/web test:e2e:stack` (stack running; shared packages changed → rebuild with
+- [x] **Step 2: Run** `pnpm --filter @board/web test:e2e:stack` (stack running; shared packages changed → rebuild with
       `up -d --build --renew-anon-volumes`, never `down -v`) — PASS, record counts.
-- [ ] **Step 3: Full CI set** + `pnpm test:integration` — PASS, record counts.
+- [x] **Step 3: Full CI set** + `pnpm test:integration` — PASS, record counts.
 - [ ] **Step 4: Manual check** (controller, browser): entity look at 100 %, editing flow, relation to a row,
       self-loop, reorder/delete column, PNG export.
-- [ ] **Step 5: Docs** and commit `docs: 8b.3 ER entities done`
+- [x] **Step 5: Docs** and commit `docs: 8b.3 ER entities done`

@@ -1003,6 +1003,62 @@ Odstępstwa / decyzje:
 - `.superpowers` dodane do `.prettierignore` (lokalny katalog roboczy SDD).
 - Narzędzia schematu blokowego nie mają skrótów jednoklawiszowych (wybór z menu „Flowchart”).
 
+## Faza 8b.3 – Encje ER (tabele z kolumnami i relacje do wierszy) — ukończona (2026-12-04)
+
+Projekt: `docs/superpowers/specs/2026-12-04-er-entities-design.md`, plan: `docs/superpowers/plans/2026-12-04-er-entities.md`.
+Gałąź `feat/er-entities` (nie scalona do `main`).
+
+Zrobione:
+
+- Kontrakty i API: nowy element `ENTITY` (nazwa, kolumny z `id`, nazwą, typem, PK/FK, kolor nagłówka, rozmiar
+  czcionki) oraz opcjonalne `columnId` w końcach konektora; walidacja po stronie API.
+- Silnik: geometria wierszy encji (nagłówek = rozmiar czcionki × 2,2, wiersz 28 przy czcionce 14), punkty zaczepienia
+  konektora w wierszach, trasa relacji do samej siebie (self-loop).
+- Web: rysowanie i eksport PNG encji, komendy kolumn (dodaj, usuń, przenieś, zmień) jako osobne kroki cofania,
+  edycja komórek w miejscu (Tab / Shift+Tab / Enter; Enter w ostatnim wierszu dodaje kolumnę), panel właściwości
+  encji („Add column”, „Move up / Move down”, „Delete column”, PK, FK), narzędzie konektora przypina końce do
+  wierszy (także relacje do tej samej encji), przycisk „Entity” w pasku narzędzi.
+- Test E2E „entities: column relation survives reload and reorder” (`advanced-editor.spec.ts`): dwie encje, kolumna
+  `user_id` (Enter w ostatnim wierszu), konektor z `orders.user_id` do `users.id`, przeładowanie, sprawdzenie przez
+  API snapshotu, że oba końce zachowują `columnId`; przeniesienie kolumny w górę w panelu nie zmienia `columnId`
+  końca konektora.
+
+Weryfikacja:
+
+| Sprawdzenie                                 | Wynik                                                                                                    |
+| ------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| format, lint, typecheck, `pnpm test`, build | OK — contracts 96, mindmap-engine 442, utils 6, canvas-engine 116, ui 7, API 304, api-client 15, web 818 |
+| `pnpm test:integration`                     | OK — 110/110 (12 zestawów)                                                                               |
+| Playwright full-stack (`test:e2e:stack`)    | OK — 64/64 (z nowym testem encji)                                                                        |
+
+Lint: 0 błędów, 7 ostrzeżeń `react-refresh/only-export-components` (jak w 8b.2).
+
+Ręczna kontrola: do wykonania przez kontrolera
+
+Uwaga środowiskowa: przy obciążonym hoście (Docker VM) i po awaryjnych przebiegach Playwright (katalog
+`apps/web/test-results` w montowanym wolumenie) pełny zestaw E2E masowo padał na niepowiązanych testach, a test
+wydajności `use-layout` (2 000 tematów, < 16 ms) raz przekroczył próg (23 ms). Po usunięciu `test-results`, restarcie
+`web` / `nginx` i uruchomieniu na spokojnym hoście wszystko przechodzi (64/64, web 818/818).
+
+Do poprawy później:
+
+- Podgląd rysowania encji pokazuje surową wysokość przeciągnięcia (wysokość encji jest wyprowadzana).
+- Przeciąganie encji i transformer nie są wyłączone, gdy edytowana jest komórka.
+- Safari: `keyCode` 229 przy Enter w IME.
+- Podgląd relacji do samej siebie podczas rysowania jest linią prostą.
+- Puszczenie przycisku w odległości do 2 px poza krawędzią encji nic nie tworzy.
+- Słabe lub brakujące testy: zmiana koloru nagłówka; test „jeden prostokąt” jest pusty (vacuous).
+
+Odstępstwa / decyzje:
+
+- Podwójny klik jest kierowany przez `activateElement` (jedno miejsce decyduje, co otwiera edycję elementu).
+- Scalanie kroków cofania jest przerywane dla komend encji (`breakUndoMerge`), żeby żadna zmiana kolumny nie wchodziła
+  w sąsiedni krok.
+- Przeciągnięcie w obrębie tego samego prostokąta zachowuje stare zachowanie (konektor do wolnego punktu).
+- Flaga `strict` w `moveConnectorEnd`.
+- Równoczesna edycja różnych kolumn jednej encji przez dwóch użytkowników: jedna wygrywa (zaakceptowane — encja jest
+  jednym elementem w modelu współpracy).
+
 ## Poprawki edytora: zoom, menu kontekstowe, style narzędzi, wklejanie tekstu — ukończone (2026-12-02)
 
 Decyzje: ADR-019.
