@@ -200,6 +200,55 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     await submit(owner, batch(board.id, [move(b.id, 1, 900)])).expect(200);
   });
 
+  it('stores flowchart symbol elements and round-trips their type and text', async () => {
+    const { owner, board } = await setup();
+    const symbol: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'PARALLELOGRAM',
+      x: 0,
+      y: 0,
+      width: 160,
+      height: 120,
+      rotation: 0,
+      orderKey: 'a0',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        fillColor: 'transparent',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        borderRadius: 0,
+        borderStyle: 'solid',
+        text: 'Input',
+        textColor: '#111827',
+        fontSize: 16,
+        textAlign: 'center',
+      },
+    };
+    await submit(owner, batch(board.id, [create(symbol)])).expect(200);
+    await submit(
+      owner,
+      batch(board.id, [
+        {
+          type: 'UPDATE_ELEMENT',
+          elementId: symbol.id,
+          expectedVersion: 1,
+          payload: { changes: { properties: { text: 'Read order' } } },
+        },
+      ]),
+    ).expect(200);
+    const snapshot = bodyOf<CanvasSnapshot>(
+      await owner.get(`/boards/${board.id}/canvas`).expect(200),
+    );
+    expect(snapshot.elements).toHaveLength(1);
+    expect(snapshot.elements[0]).toMatchObject({
+      type: 'PARALLELOGRAM',
+      properties: { text: 'Read order' },
+    });
+  });
+
   it('soft-deletes elements with their connectors and lists changes after a revision', async () => {
     const { owner, board } = await setup();
     const a = note();

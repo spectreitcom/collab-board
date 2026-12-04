@@ -22,7 +22,16 @@ export const CONNECTOR_LABEL_MAX_LENGTH = 200;
 /** Parent chains (frame → groups → element) deeper than this are rejected. */
 export const MAX_NESTING_DEPTH = 16;
 
-export const ShapeElementTypeSchema = z.enum(['RECTANGLE', 'ELLIPSE', 'DIAMOND', 'TRIANGLE']);
+export const ShapeElementTypeSchema = z.enum([
+  'RECTANGLE',
+  'ELLIPSE',
+  'DIAMOND',
+  'TRIANGLE',
+  'TERMINATOR',
+  'PARALLELOGRAM',
+  'SUBPROCESS',
+  'PREPARATION',
+]);
 export type ShapeElementType = z.infer<typeof ShapeElementTypeSchema>;
 
 /** Element types the editor can create today. */
@@ -49,6 +58,10 @@ export const ELEMENT_MIN_SIZE: Readonly<
   ELLIPSE: { width: 4, height: 4 },
   DIAMOND: { width: 4, height: 4 },
   TRIANGLE: { width: 4, height: 4 },
+  TERMINATOR: { width: 4, height: 4 },
+  PARALLELOGRAM: { width: 4, height: 4 },
+  SUBPROCESS: { width: 4, height: 4 },
+  PREPARATION: { width: 4, height: 4 },
   IMAGE: { width: 16, height: 16 },
   LINK: { width: 160, height: 60 },
   // Strokes and connectors take the size of their points; a straight horizontal line is 1 unit high.
@@ -375,6 +388,10 @@ export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.
   ELLIPSE: ShapePropertiesSchema,
   DIAMOND: ShapePropertiesSchema,
   TRIANGLE: ShapePropertiesSchema,
+  TERMINATOR: ShapePropertiesSchema,
+  PARALLELOGRAM: ShapePropertiesSchema,
+  SUBPROCESS: ShapePropertiesSchema,
+  PREPARATION: ShapePropertiesSchema,
   IMAGE: ImagePropertiesSchema,
   LINK: LinkPropertiesSchema,
   FREEHAND: FreehandPropertiesSchema,

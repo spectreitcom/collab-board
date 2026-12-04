@@ -189,7 +189,11 @@ function textStyle(element: TextElement): {
     case 'RECTANGLE':
     case 'ELLIPSE':
     case 'DIAMOND':
-    case 'TRIANGLE': {
+    case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION': {
       const p = element.properties;
       return {
         color: p.textColor,

@@ -51,6 +51,10 @@ export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: numbe
   ELLIPSE: { width: 160, height: 120 },
   DIAMOND: { width: 160, height: 120 },
   TRIANGLE: { width: 160, height: 140 },
+  TERMINATOR: { width: 160, height: 120 },
+  PARALLELOGRAM: { width: 160, height: 120 },
+  SUBPROCESS: { width: 160, height: 120 },
+  PREPARATION: { width: 160, height: 120 },
 };
 
 /** Link cards: compact without a picture, taller with a 16:9 thumbnail. */
@@ -123,6 +127,10 @@ export const TEXT_PADDING: Record<TextElementType, number> = {
   ELLIPSE: 8,
   DIAMOND: 8,
   TRIANGLE: 8,
+  TERMINATOR: 8,
+  PARALLELOGRAM: 8,
+  SUBPROCESS: 8,
+  PREPARATION: 8,
 };
 
 export const ELEMENT_LABEL: Record<EditableElementType, string> = {
@@ -132,6 +140,10 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   ELLIPSE: 'Ellipse',
   DIAMOND: 'Diamond',
   TRIANGLE: 'Triangle',
+  TERMINATOR: 'Start / end',
+  PARALLELOGRAM: 'Input / output',
+  SUBPROCESS: 'Subprocess',
+  PREPARATION: 'Loop',
   IMAGE: 'Image',
   LINK: 'Link',
   FREEHAND: 'Drawing',
@@ -280,6 +292,10 @@ export function createElement(
     case 'ELLIPSE':
     case 'DIAMOND':
     case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
       return { ...base, type, properties: { ...SHAPE_DEFAULTS } };
   }
 }
@@ -476,6 +492,10 @@ export function hitShapeOf(type: EditableElementType): HitShape {
       return 'diamond';
     case 'TRIANGLE':
       return 'triangle';
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
     case 'STICKY_NOTE':
     case 'TEXT':
     case 'RECTANGLE':
@@ -496,7 +516,11 @@ export function isTextElementType(type: EditableElementType): type is TextElemen
     type === 'RECTANGLE' ||
     type === 'ELLIPSE' ||
     type === 'DIAMOND' ||
-    type === 'TRIANGLE'
+    type === 'TRIANGLE' ||
+    type === 'TERMINATOR' ||
+    type === 'PARALLELOGRAM' ||
+    type === 'SUBPROCESS' ||
+    type === 'PREPARATION'
   );
 }
 
@@ -509,6 +533,10 @@ export function textOf(element: CanvasElement): string | null {
     case 'ELLIPSE':
     case 'DIAMOND':
     case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
       return element.properties.text;
     case 'IMAGE':
     case 'LINK':
@@ -547,7 +575,11 @@ export function describeElement(element: CanvasElement): string {
     case 'RECTANGLE':
     case 'ELLIPSE':
     case 'DIAMOND':
-    case 'TRIANGLE': {
+    case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION': {
       const text = element.properties.text.trim();
       const label = ELEMENT_LABEL[element.type];
       return text ? `${label}: ${text}` : label;
@@ -569,6 +601,10 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
     case 'ELLIPSE':
     case 'DIAMOND':
     case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
       return 'fillColor';
     case 'FREEHAND':
     case 'CONNECTOR':
@@ -591,6 +627,10 @@ export function currentColor(element: CanvasElement): string | null {
     case 'ELLIPSE':
     case 'DIAMOND':
     case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
       return element.properties.fillColor;
     case 'FREEHAND':
     case 'CONNECTOR':
@@ -617,6 +657,10 @@ export function paletteFor(element: CanvasElement): readonly string[] {
     case 'ELLIPSE':
     case 'DIAMOND':
     case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
       return SHAPE_FILLS;
     case 'FRAME':
       return FRAME_COLORS;

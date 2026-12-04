@@ -9,7 +9,7 @@ import {
   InvalidElementException,
   UnsupportedElementTypeException,
 } from './canvas.exceptions';
-import type { ElementTypeRules } from './element-rules';
+import { type ElementTypeRules, isElementType } from './element-rules';
 
 /** Accepts any object with a string `text` (or connector endpoints); minimum size 10×10. */
 const rules: ElementTypeRules = {
@@ -67,6 +67,14 @@ describe('CanvasElement', () => {
     expect(create({ type: 'LINE' })).toThrow(UnsupportedElementTypeException);
     const id = ElementId.generate();
     expect(create({ id, parentId: id })).toThrow(InvalidParentException);
+  });
+
+  it('accepts the flowchart symbol types', () => {
+    const element = CanvasElement.create('b', input({ type: 'TERMINATOR' }), ctx);
+    expect(element.toSnapshot().type).toBe('TERMINATOR');
+    for (const type of ['TERMINATOR', 'PARALLELOGRAM', 'SUBPROCESS', 'PREPARATION']) {
+      expect(isElementType(type)).toBe(true);
+    }
   });
 
   it('applies changes, merges properties and increments the version', () => {

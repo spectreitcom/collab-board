@@ -113,6 +113,10 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
     case 'ELLIPSE':
     case 'DIAMOND':
     case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
       return <ShapeBody element={element} hideText={hideText} />;
     case 'IMAGE':
       return <ImageBody element={element} />;
@@ -401,12 +405,19 @@ function ShapeBody({ element, hideText }: { element: ShapeElement; hideText: boo
   };
   let outline;
   switch (element.type) {
+    // Placeholder: the flowchart symbols render as plain rectangles until their own outlines land (Task 3).
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
     case 'RECTANGLE':
       outline = (
         <Rect
           width={width}
           height={height}
-          cornerRadius={Math.min(p.borderRadius, width / 2, height / 2)}
+          cornerRadius={
+            element.type === 'RECTANGLE' ? Math.min(p.borderRadius, width / 2, height / 2) : 0
+          }
           {...common}
         />
       );

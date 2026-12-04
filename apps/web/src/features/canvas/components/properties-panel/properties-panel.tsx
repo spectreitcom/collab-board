@@ -484,6 +484,10 @@ function TypeSection({ element }: { element: CanvasElement }) {
     case 'ELLIPSE':
     case 'DIAMOND':
     case 'TRIANGLE':
+    case 'TERMINATOR':
+    case 'PARALLELOGRAM':
+    case 'SUBPROCESS':
+    case 'PREPARATION':
       return null;
   }
 }

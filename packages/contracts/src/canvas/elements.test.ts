@@ -5,6 +5,7 @@ import {
   CanvasElementSchema,
   type ConnectorProperties,
   connectorLabel,
+  ELEMENT_MIN_SIZE,
   type StickyNoteElement,
 } from '../index.js';
 
@@ -329,4 +330,29 @@ describe('text box styling', () => {
     expect(ok(text({ fontStyle: 'oblique' }))).toBe(false);
     expect(ok(text({ textStyle: 'heading9' }))).toBe(false);
   });
+});
+
+describe('flowchart symbol elements', () => {
+  const shape = {
+    fillColor: 'transparent',
+    strokeColor: '#111827',
+    strokeWidth: 2,
+    borderRadius: 0,
+    borderStyle: 'solid',
+    text: 'Step',
+    textColor: '#111827',
+    fontSize: 16,
+    textAlign: 'center',
+  };
+
+  it.each(['TERMINATOR', 'PARALLELOGRAM', 'SUBPROCESS', 'PREPARATION'] as const)(
+    'accepts %s with shape properties and a 4x4 minimum size',
+    (type) => {
+      const element = { ...note, type, width: 160, height: 120, properties: shape };
+      expect(CanvasElementSchema.safeParse(element).success).toBe(true);
+      expect(CanvasElementSchema.safeParse({ ...element, width: 4, height: 4 }).success).toBe(true);
+      expect(CanvasElementSchema.safeParse({ ...element, width: 3 }).success).toBe(false);
+      expect(ELEMENT_MIN_SIZE[type]).toEqual({ width: 4, height: 4 });
+    },
+  );
 });
