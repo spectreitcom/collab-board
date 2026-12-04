@@ -25,6 +25,12 @@ export {
   toLocal,
   unionRects,
 } from './geometry.js';
+export {
+  parallelogramSlant,
+  polygonPoints,
+  preparationDepth,
+  subprocessInset,
+} from './flowchart.js';
 export { hitTestBox, idsInRect, topmostHit } from './hit-test.js';
 export {
   applyScale,

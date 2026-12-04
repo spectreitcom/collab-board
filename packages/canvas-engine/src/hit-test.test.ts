@@ -25,6 +25,31 @@ describe('hitTestBox', () => {
     expect(hitTestBox({ x: 10, y: 10 }, square, 'diamond')).toBe(false);
   });
 
+  it('uses a stadium for terminators', () => {
+    const box = { x: 0, y: 0, width: 160, height: 120, rotation: 0 };
+    expect(hitTestBox({ x: 2, y: 2 }, box, 'terminator')).toBe(false);
+    expect(hitTestBox({ x: 80, y: 2 }, box, 'terminator')).toBe(true);
+    expect(hitTestBox({ x: 2, y: 60 }, box, 'terminator')).toBe(true);
+    const tall = { x: 0, y: 0, width: 60, height: 160, rotation: 0 };
+    expect(hitTestBox({ x: 2, y: 2 }, tall, 'terminator')).toBe(false);
+    expect(hitTestBox({ x: 30, y: 2 }, tall, 'terminator')).toBe(true);
+    expect(hitTestBox({ x: 2, y: 80 }, tall, 'terminator')).toBe(true);
+  });
+
+  it('uses the slanted outline for parallelograms', () => {
+    const box = { x: 0, y: 0, width: 160, height: 120, rotation: 0 };
+    expect(hitTestBox({ x: 2, y: 2 }, box, 'parallelogram')).toBe(false);
+    expect(hitTestBox({ x: 158, y: 118 }, box, 'parallelogram')).toBe(false);
+    expect(hitTestBox({ x: 80, y: 60 }, box, 'parallelogram')).toBe(true);
+  });
+
+  it('uses the hexagon outline for preparation symbols', () => {
+    const box = { x: 0, y: 0, width: 160, height: 120, rotation: 0 };
+    expect(hitTestBox({ x: 2, y: 2 }, box, 'preparation')).toBe(false);
+    expect(hitTestBox({ x: 2, y: 60 }, box, 'preparation')).toBe(true);
+    expect(hitTestBox({ x: 80, y: 60 }, box, 'preparation')).toBe(true);
+  });
+
   it('uses an isosceles triangle with its apex at the top centre', () => {
     expect(hitTestBox({ x: 50, y: 2 }, square, 'triangle')).toBe(true);
     expect(hitTestBox({ x: 10, y: 10 }, square, 'triangle')).toBe(false);

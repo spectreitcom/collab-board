@@ -38,7 +38,8 @@ export interface Box extends Rect {
 }
 
 /** Outline used for hit testing; every shape is inscribed in its box. */
-export type HitShape = 'rect' | 'ellipse' | 'diamond' | 'triangle';
+export type HitShape =
+  'rect' | 'ellipse' | 'diamond' | 'triangle' | 'terminator' | 'parallelogram' | 'preparation';
 
 export interface HitTarget {
   readonly id: string;

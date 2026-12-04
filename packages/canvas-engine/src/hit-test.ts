@@ -1,3 +1,4 @@
+import { polygonPoints } from './flowchart.js';
 import { boundingRect, rectContainsRect, rectsIntersect, toLocal } from './geometry.js';
 import type { Box, HitShape, HitTarget, Point, Rect } from './types.js';
 
@@ -31,6 +32,16 @@ export function hitTestBox(
     case 'triangle':
       // Apex at the top centre, base along the bottom edge.
       return h > 0 && Math.abs(x - hw) <= hw * (y / h);
+    case 'terminator': {
+      // Stadium: rounded ends on the short axis (left/right when wide, top/bottom when tall).
+      const r = Math.min(w, h) / 2;
+      const cx = w >= h ? Math.min(Math.max(x, r), w - r) : hw;
+      const cy = w >= h ? hh : Math.min(Math.max(y, r), h - r);
+      return (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
+    }
+    case 'parallelogram':
+    case 'preparation':
+      return pointInConvexPolygon(x, y, polygonPoints(shape, w, h));
   }
 }
 
@@ -55,4 +66,17 @@ export function idsInRect(
 ): string[] {
   const test = mode === 'contain' ? rectContainsRect : rectsIntersect;
   return targets.filter((t) => test(rect, boundingRect(t.box))).map((t) => t.id);
+}
+
+/** Point-in-convex-polygon for a clockwise outline (edges inclusive). */
+function pointInConvexPolygon(x: number, y: number, points: readonly number[]): boolean {
+  const n = points.length / 2;
+  for (let i = 0; i < n; i++) {
+    const ax = points[i * 2]!;
+    const ay = points[i * 2 + 1]!;
+    const bx = points[((i + 1) % n) * 2]!;
+    const by = points[((i + 1) % n) * 2 + 1]!;
+    if ((bx - ax) * (y - ay) - (by - ay) * (x - ax) < 0) return false;
+  }
+  return true;
 }
