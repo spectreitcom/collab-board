@@ -79,12 +79,12 @@ Considered:
 
 ### Symbols
 
-| Type            | Toolbar label  | Outline (in the element's box)                                    | Text box inset          |
-| --------------- | -------------- | ----------------------------------------------------------------- | ----------------------- |
-| `TERMINATOR`    | Start / end    | rounded rect, corner radius = height / 2                          | horizontal height / 4   |
-| `PARALLELOGRAM` | Input / output | slant = min(20 % width, height / 2) (agent's call)                | horizontal slant        |
-| `SUBPROCESS`    | Subprocess     | rectangle + inner vertical lines at 10 % width (min 8, max 24)     | horizontal line offset  |
-| `PREPARATION`   | Loop           | hexagon, point depth = min(20 % width, height / 2)                | horizontal point depth  |
+| Type            | Toolbar label  | Outline (in the element's box)                                 | Text box inset         |
+| --------------- | -------------- | -------------------------------------------------------------- | ---------------------- |
+| `TERMINATOR`    | Start / end    | rounded rect, corner radius = height / 2                       | horizontal height / 4  |
+| `PARALLELOGRAM` | Input / output | slant = min(20 % width, height / 2) (agent's call)             | horizontal slant       |
+| `SUBPROCESS`    | Subprocess     | rectangle + inner vertical lines at 10 % width (min 8, max 24) | horizontal line offset |
+| `PREPARATION`   | Loop           | hexagon, point depth = min(20 % width, height / 2)             | horizontal point depth |
 
 - Default size 160 × 120 for all four, the same as rectangle / ellipse / diamond (agent's call: a chart built from
   defaults keeps one row height); default style = the current shape defaults.
