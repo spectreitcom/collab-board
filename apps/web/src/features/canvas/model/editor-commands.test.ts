@@ -669,6 +669,31 @@ describe('addNextStep', () => {
     expect(useToolStore.getState().activeTool).toBe('select');
   });
 
+  describe('keeping the new step in view', () => {
+    beforeEach(() => useViewportStore.getState().setScreen({ width: 800, height: 600 }));
+
+    it('pans the viewport the minimal distance when the step lands beyond the screen edge', () => {
+      const source = addElement('RECTANGLE', { x: 600, y: 100, width: 160, height: 120 })!;
+      const step = addNextStep(source.id, 'right')!;
+      expect(step).toMatchObject({ x: 840, width: 160 });
+      // Right edge 1000 must end up 48px inside the 800px screen: 752 - 1000.
+      expect(useViewportStore.getState().viewport).toMatchObject({ x: -248, y: 0, zoom: 1 });
+    });
+
+    it('pans vertically when the step lands below the screen', () => {
+      const source = addElement('RECTANGLE', { x: 100, y: 400, width: 160, height: 120 })!;
+      addNextStep(source.id, 'bottom');
+      // The step spans y 600..720; its bottom must sit 48px above the 600px screen edge: 552 - 720.
+      expect(useViewportStore.getState().viewport).toMatchObject({ x: 0, y: -168, zoom: 1 });
+    });
+
+    it('does not pan when the step is already visible', () => {
+      const source = addElement('RECTANGLE', { x: 0, y: 100, width: 160, height: 120 })!;
+      addNextStep(source.id, 'right');
+      expect(useViewportStore.getState().viewport).toMatchObject({ x: 0, y: 0, zoom: 1 });
+    });
+  });
+
   it('is one undo step', () => {
     const stop = connectHistory();
     const source = addElement('RECTANGLE', RECT)!;

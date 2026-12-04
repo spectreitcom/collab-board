@@ -28,6 +28,7 @@ import {
   type ReorderAction,
   toLocal,
   unionRects,
+  worldToScreen,
 } from '@board/canvas-engine';
 
 import {
@@ -371,7 +372,32 @@ export function addNextStep(sourceId: string, side: AnchorSide): CanvasElement |
   const tools = useToolStore.getState();
   tools.setTool('select');
   tools.setInteraction({ mode: 'EDITING_TEXT', elementId: step.id });
+  revealRect(rect);
   return step;
+}
+
+/** Keep the new step this far from the screen edge when it is panned into view (screen px). */
+const REVEAL_MARGIN = 48;
+
+/** Pans the viewport the minimal distance so `rect` (world) lies inside the screen with a margin; no-op when it does. */
+function revealRect(rect: Rect): void {
+  const { viewport, screen, pan } = useViewportStore.getState();
+  if (screen.width <= 0 || screen.height <= 0) return;
+  const topLeft = worldToScreen({ x: rect.x, y: rect.y }, viewport);
+  const right = topLeft.x + rect.width * viewport.zoom;
+  const bottom = topLeft.y + rect.height * viewport.zoom;
+  const shift = (start: number, end: number, size: number): number => {
+    // A step larger than the screen keeps its start edge visible.
+    if (end - start > size - 2 * REVEAL_MARGIN) return REVEAL_MARGIN - start;
+    if (start < REVEAL_MARGIN) return REVEAL_MARGIN - start;
+    if (end > size - REVEAL_MARGIN) return size - REVEAL_MARGIN - end;
+    return 0;
+  };
+  const delta = {
+    x: shift(topLeft.x, right, screen.width),
+    y: shift(topLeft.y, bottom, screen.height),
+  };
+  if (delta.x !== 0 || delta.y !== 0) pan(delta);
 }
 
 /** Moves one end of a connector: attaches it to the element under `point`, or leaves it free there. */
