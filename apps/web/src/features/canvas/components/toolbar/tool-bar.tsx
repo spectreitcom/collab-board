@@ -27,6 +27,7 @@ import { redo, undo, useHistoryStore } from '../../history/history-store';
 import { setTool } from '../../model/editor-commands';
 import { insertImages } from '../../services/media';
 import { type ToolId, useCanvasStore, useToolStore } from '../../stores';
+import { FlowchartMenu } from './flowchart-menu';
 import { LinkDialog } from './link-dialog';
 
 interface ToolButton {
@@ -47,7 +48,7 @@ const GROUPS: ToolButton[][] = [
     { id: 'text', label: 'Text', shortcut: 'T', icon: Type },
     { id: 'rectangle', label: 'Rectangle', shortcut: 'R', icon: Square },
     { id: 'ellipse', label: 'Ellipse', shortcut: 'O', icon: Circle },
-    { id: 'diamond', label: 'Diamond', icon: Diamond },
+    { id: 'diamond', label: 'Diamond (decision)', icon: Diamond },
     { id: 'triangle', label: 'Triangle', icon: Triangle },
   ],
   [
@@ -103,6 +104,7 @@ export function ToolBar() {
               <Icon className="size-4" aria-hidden />
             </button>
           ))}
+          {index === 1 ? <FlowchartMenu /> : null}
         </Fragment>
       ))}
       {canEdit ? (

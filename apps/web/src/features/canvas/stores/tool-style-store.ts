@@ -9,6 +9,7 @@ import {
 import { z } from 'zod';
 import { create } from 'zustand';
 
+import type { FlowchartToolId } from './tool-store';
 import { DEFAULT_TEXT_APPEARANCE, PEN_STYLE, type TextAppearance } from '../model/element-model';
 
 const STORAGE_KEY = 'board.toolStyles';
@@ -20,6 +21,7 @@ export interface StrokeStyle {
 }
 
 const StrokeStyleSchema = z.object({ color: ColorSchema, width: z.number().min(1).max(64) });
+const FlowchartToolSchema = z.enum(['terminator', 'parallelogram', 'subprocess', 'preparation']);
 const StoredSchema = z.object({
   pen: StrokeStyleSchema,
   highlighter: StrokeStyleSchema,
@@ -30,6 +32,8 @@ const StoredSchema = z.object({
     fontStyle: FontStyleSchema,
     color: ColorSchema,
   }),
+  // Added later: styles stored before it existed still load.
+  flowchartTool: FlowchartToolSchema.default('terminator'),
 });
 type StoredStyles = z.infer<typeof StoredSchema>;
 
@@ -37,6 +41,7 @@ const DEFAULTS: StoredStyles = {
   pen: { color: PEN_STYLE.pen.color, width: PEN_STYLE.pen.width },
   highlighter: { color: PEN_STYLE.highlighter.color, width: PEN_STYLE.highlighter.width },
   text: DEFAULT_TEXT_APPEARANCE,
+  flowchartTool: 'terminator',
 };
 
 function load(): StoredStyles {
@@ -62,14 +67,15 @@ function save(styles: StoredStyles): void {
 interface ToolStyleState extends StoredStyles {
   setStroke: (tool: FreehandTool, patch: Partial<StrokeStyle>) => void;
   setText: (patch: Partial<TextAppearance>) => void;
+  setFlowchartTool: (tool: FlowchartToolId) => void;
   reset: () => void;
 }
 
 /** Styles the pen, highlighter and text tools apply to new elements; remembered per browser. */
 export const useToolStyleStore = create<ToolStyleState>()((set, get) => {
   const persist = () => {
-    const { pen, highlighter, text } = get();
-    save({ pen, highlighter, text });
+    const { pen, highlighter, text, flowchartTool } = get();
+    save({ pen, highlighter, text, flowchartTool });
   };
   return {
     ...load(),
@@ -79,6 +85,10 @@ export const useToolStyleStore = create<ToolStyleState>()((set, get) => {
     },
     setText: (patch) => {
       set({ text: { ...get().text, ...patch } });
+      persist();
+    },
+    setFlowchartTool: (flowchartTool) => {
+      set({ flowchartTool });
       persist();
     },
     reset: () => {

@@ -19,6 +19,7 @@ export { type SyncStatus, useSyncStore } from '~/lib/sync/sync-store';
 export {
   editingElementId,
   editingLabel,
+  type FlowchartToolId,
   IDLE,
   type InteractionState,
   type ToolId,

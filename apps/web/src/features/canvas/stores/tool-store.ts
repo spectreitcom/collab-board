@@ -7,6 +7,8 @@ import type {
 import type { Point } from '@board/canvas-engine';
 import { create } from 'zustand';
 
+export type FlowchartToolId = 'terminator' | 'parallelogram' | 'subprocess' | 'preparation';
+
 export type ToolId =
   | 'select'
   | 'hand'
@@ -20,7 +22,8 @@ export type ToolId =
   | 'highlighter'
   | 'eraser'
   | 'connector'
-  | 'frame';
+  | 'frame'
+  | FlowchartToolId;
 
 /**
  * Explicit interaction state machine (spec section 24). Every gesture starts from IDLE and returns to it;

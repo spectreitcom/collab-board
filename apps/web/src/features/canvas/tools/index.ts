@@ -24,4 +24,8 @@ export const TOOLS: Record<ToolId, CanvasTool> = {
   eraser: eraserTool,
   connector: connectorTool,
   frame: frameTool,
+  terminator: createTool('terminator', 'TERMINATOR'),
+  parallelogram: createTool('parallelogram', 'PARALLELOGRAM'),
+  subprocess: createTool('subprocess', 'SUBPROCESS'),
+  preparation: createTool('preparation', 'PREPARATION'),
 };
