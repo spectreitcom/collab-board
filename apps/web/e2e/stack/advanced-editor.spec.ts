@@ -354,7 +354,7 @@ test('entities: column relation survives reload and reorder', async ({ page }) =
     elementId: usersEntity.id,
     columnId: usersIdColumn.id,
   });
-  const sourceYBefore = before.connector.properties.source!.y!;
+  const connectorBefore = await geometry(page, 2);
 
   // Reordering a column in the panel keeps the relation attached to the same column.
   const header = at(orders.x + 120, orders.y + 15);
@@ -365,8 +365,12 @@ test('entities: column relation survives reload and reorder', async ({ page }) =
   expect(after.entityNamed('orders').properties.columns![0]!.name).toBe('user_id');
   expect(after.connector.properties.source?.columnId).toBe(userId);
   expect(after.connector.properties.target?.columnId).toBe(usersIdColumn.id);
-  // The source end followed its row one row height (28) up.
-  expect(after.connector.properties.source!.y!).toBeCloseTo(sourceYBefore - 28, 1);
+  // Stored end points are not authoritative for attached ends; the rendered box follows the row. user_id was one row
+  // (28) below users.id and is now level with it, so the connector collapses from 28 high to a flat line.
+  const connectorAfter = await geometry(page, 2);
+  expect(connectorBefore.height).toBeCloseTo(28, 0);
+  expect(connectorAfter.height).toBeLessThanOrEqual(1);
+  expect(connectorAfter.y).toBeCloseTo(connectorBefore.y, 0);
 
   await open(page, url);
   const reloaded = await load();

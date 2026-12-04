@@ -1056,7 +1056,8 @@ Poprawki po przeglądzie końcowym (zrobione): reguła domenowa API odrzuca kone
 elemencie, jeśli nie jest to ENCJA (`assertConnectorEndpoints`, test jednostkowy + integracyjny 422); panel ukrywa
 Rotation, Height i Keep aspect ratio dla encji; przeciąganie i transformer wyłączone także podczas edycji encji
 (`EDITING_ENTITY`); test „jeden prostokąt” sprawdza zachowane zachowanie; E2E sprawdza właściwą encję `users`,
-kolejność kolumn i przesunięcie punktu źródła o 28.
+kolejność kolumn i zapadnięcie się narysowanego konektora z 28 do płaskiej linii (zapisane punkty końców nie są
+źródłem prawdy dla końców przypiętych — geometrię liczy render).
 
 Odstępstwa / decyzje:
 
