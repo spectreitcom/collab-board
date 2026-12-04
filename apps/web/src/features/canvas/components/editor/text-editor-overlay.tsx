@@ -13,7 +13,12 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { connectorGeometry } from '../../model/connectors';
 import { commitConnectorLabel, commitText } from '../../model/editor-commands';
 import { FRAME_TITLE_OFFSET } from '../elements/render-zoom';
-import { FONT_STACKS, TEXT_PADDING, type TextElementType } from '../../model/element-model';
+import {
+  FONT_STACKS,
+  isTextElementType,
+  textInsets,
+  type TextElementType,
+} from '../../model/element-model';
 import {
   editingElementId,
   editingLabel,
@@ -149,7 +154,7 @@ function FrameTitleEditor({ element, viewport }: { element: FrameElement; viewpo
 type TextElement = Extract<CanvasElement, { type: TextElementType }>;
 
 function isTextElement(element: CanvasElement): element is TextElement {
-  return element.type in TEXT_PADDING;
+  return isTextElementType(element.type);
 }
 
 function textStyle(element: TextElement): {
@@ -219,7 +224,9 @@ function TextEditor({ element, viewport }: { element: TextElement; viewport: Vie
   }, []);
 
   const zoom = viewport.zoom;
-  const padding = TEXT_PADDING[element.type] * zoom;
+  const insets = textInsets(element.type, element.width, element.height);
+  const padding = insets.y * zoom;
+  const paddingX = insets.x * zoom;
   const autoHeight = element.type === 'TEXT';
   const verticalAlign = element.type === 'STICKY_NOTE' ? element.properties.verticalAlign : 'top';
 
@@ -280,6 +287,8 @@ function TextEditor({ element, viewport }: { element: TextElement; viewport: Vie
         transform: `rotate(${element.rotation}deg)`,
         transformOrigin: '0 0',
         padding,
+        paddingLeft: paddingX,
+        paddingRight: paddingX,
         fontSize: style.fontSize * zoom,
         fontFamily: style.fontFamily,
         fontWeight: style.fontWeight,

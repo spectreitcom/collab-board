@@ -1,14 +1,14 @@
 import type { TextProperties } from '@board/contracts';
 import Konva from 'konva';
 
-import { FONT_STACKS, konvaFontStyle, TEXT_PADDING } from '../model/element-model';
+import { FONT_STACKS, konvaFontStyle, textInsets } from '../model/element-model';
 
 type TextLayout = Pick<TextProperties, 'text' | 'fontFamily' | 'fontSize'> &
   Partial<Pick<TextProperties, 'fontWeight' | 'fontStyle'>>;
 
 /** Rough metrics for environments without a canvas (tests): average glyph width ≈ 0.6 em, line height 1 em. */
 function estimate(layout: TextLayout, width?: number): { width: number; height: number } {
-  const padding = TEXT_PADDING.TEXT;
+  const padding = textInsets('TEXT', 0, 0).x;
   const glyph = layout.fontSize * 0.6;
   const lines = layout.text.split('\n');
   const natural = Math.max(...lines.map((line) => line.length), 1) * glyph + padding * 2;
@@ -29,7 +29,7 @@ export function measureText(layout: TextLayout, width?: number): { width: number
       fontSize: layout.fontSize,
       fontFamily: FONT_STACKS[layout.fontFamily],
       fontStyle: konvaFontStyle(layout.fontWeight ?? 'normal', layout.fontStyle ?? 'normal'),
-      padding: TEXT_PADDING.TEXT,
+      padding: textInsets('TEXT', 0, 0).x,
       wrap: 'word',
       ...(width === undefined ? {} : { width }),
     });

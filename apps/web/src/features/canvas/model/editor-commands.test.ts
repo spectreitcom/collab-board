@@ -117,6 +117,15 @@ describe('editor commands', () => {
     expect(selected()).toEqual([copy.id]);
   });
 
+  it('keeps the type of a duplicated flowchart symbol', () => {
+    const a = addElement('SUBPROCESS', { x: 0, y: 0, width: 160, height: 120 })!;
+    useSelectionStore.getState().select([a.id]);
+    duplicateSelection();
+    const all = orderedElements();
+    expect(all).toHaveLength(2);
+    expect(all[1]).toMatchObject({ type: 'SUBPROCESS' });
+  });
+
   it('clamps invalid updates to the contract limits', () => {
     const a = addElement('STICKY_NOTE', { x: 0, y: 0, width: 100, height: 100 })!;
     updateSelection({ width: 1, opacity: 3, rotation: -45 });

@@ -8,11 +8,16 @@ import {
   createFreehandElement,
   createImageElement,
   createLinkElement,
+  DEFAULT_SIZE,
   describeElement,
+  ELEMENT_LABEL,
+  hitShapeOf,
+  isTextElementType,
   imageInsertSize,
   konvaFontStyle,
   normalizeBox,
   PEN_STYLE,
+  textInsets,
   withPropertyDefaults,
 } from './element-model';
 
@@ -30,6 +35,10 @@ const TYPES: BoxElementType[] = [
   'ELLIPSE',
   'DIAMOND',
   'TRIANGLE',
+  'TERMINATOR',
+  'PARALLELOGRAM',
+  'SUBPROCESS',
+  'PREPARATION',
 ];
 
 describe('createElement', () => {
@@ -200,5 +209,44 @@ describe('text styling', () => {
     expect(konvaFontStyle('bold', 'normal')).toBe('bold');
     expect(konvaFontStyle('normal', 'italic')).toBe('italic');
     expect(konvaFontStyle('bold', 'italic')).toBe('italic bold');
+  });
+});
+
+describe('flowchart symbols', () => {
+  const SYMBOLS = ['TERMINATOR', 'PARALLELOGRAM', 'SUBPROCESS', 'PREPARATION'] as const;
+  const rect = { x: 0, y: 0, width: 160, height: 120 };
+
+  it.each(SYMBOLS)('%s defaults to 160 x 120', (type) => {
+    expect(DEFAULT_SIZE[type]).toEqual({ width: 160, height: 120 });
+  });
+
+  it('maps symbols to hit shapes', () => {
+    expect(hitShapeOf('TERMINATOR')).toBe('terminator');
+    expect(hitShapeOf('PARALLELOGRAM')).toBe('parallelogram');
+    expect(hitShapeOf('PREPARATION')).toBe('preparation');
+    expect(hitShapeOf('SUBPROCESS')).toBe('rect');
+  });
+
+  it('computes text insets per type', () => {
+    expect(textInsets('RECTANGLE', 160, 120)).toEqual({ x: 8, y: 8 });
+    expect(textInsets('PARALLELOGRAM', 160, 120)).toEqual({ x: 40, y: 8 });
+    expect(textInsets('TERMINATOR', 160, 120)).toEqual({ x: 38, y: 8 });
+    expect(textInsets('SUBPROCESS', 160, 120)).toEqual({ x: 24, y: 8 });
+    expect(textInsets('PREPARATION', 160, 120)).toEqual({ x: 40, y: 8 });
+    expect(textInsets('STICKY_NOTE', 200, 200)).toEqual({ x: 12, y: 12 });
+    expect(textInsets('TEXT', 240, 48)).toEqual({ x: 4, y: 4 });
+  });
+
+  it.each(SYMBOLS)('creates %s with the rectangle shape defaults', (type) => {
+    const symbol = createElement(type, rect, context);
+    const rectangle = createElement('RECTANGLE', rect, context);
+    if (symbol.type === 'RECTANGLE' || rectangle.type !== 'RECTANGLE')
+      throw new Error('unexpected');
+    expect(symbol.properties).toEqual({ ...rectangle.properties, borderRadius: 0 });
+  });
+
+  it('treats symbols as text elements with labels', () => {
+    expect(isTextElementType('PREPARATION')).toBe(true);
+    expect(ELEMENT_LABEL.TERMINATOR).toBe('Start / end');
   });
 });

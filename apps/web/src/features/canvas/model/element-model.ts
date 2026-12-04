@@ -27,8 +27,11 @@ import {
   normalizeRotation,
   type Point,
   pointsBounds,
+  parallelogramSlant,
+  preparationDepth,
   pointsToFlat,
   type Rect,
+  subprocessInset,
 } from '@board/canvas-engine';
 
 export interface ElementContext {
@@ -119,8 +122,7 @@ export const FONT_STACKS: Record<FontFamily, string> = {
   MONO: 'ui-monospace, Menlo, Consolas, monospace',
 };
 
-/** Inner text padding (world units), shared by the canvas renderer and the HTML text editor. */
-export const TEXT_PADDING: Record<TextElementType, number> = {
+const TEXT_PADDING: Record<TextElementType, number> = {
   STICKY_NOTE: 12,
   TEXT: 4,
   RECTANGLE: 8,
@@ -132,6 +134,36 @@ export const TEXT_PADDING: Record<TextElementType, number> = {
   SUBPROCESS: 8,
   PREPARATION: 8,
 };
+
+/**
+ * Inner text insets (world units), shared by the canvas renderer and the HTML text editor. The base padding depends
+ * on the type; flowchart symbols add the horizontal space their outline takes (rounded ends, slanted sides, inner
+ * lines, points).
+ */
+export function textInsets(
+  type: TextElementType,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const base = TEXT_PADDING[type];
+  switch (type) {
+    case 'TERMINATOR':
+      return { x: base + height / 4, y: base };
+    case 'PARALLELOGRAM':
+      return { x: base + parallelogramSlant(width, height), y: base };
+    case 'SUBPROCESS':
+      return { x: base + subprocessInset(width), y: base };
+    case 'PREPARATION':
+      return { x: base + preparationDepth(width, height), y: base };
+    case 'STICKY_NOTE':
+    case 'TEXT':
+    case 'RECTANGLE':
+    case 'ELLIPSE':
+    case 'DIAMOND':
+    case 'TRIANGLE':
+      return { x: base, y: base };
+  }
+}
 
 export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   STICKY_NOTE: 'Sticky note',
@@ -493,9 +525,12 @@ export function hitShapeOf(type: EditableElementType): HitShape {
     case 'TRIANGLE':
       return 'triangle';
     case 'TERMINATOR':
+      return 'terminator';
     case 'PARALLELOGRAM':
-    case 'SUBPROCESS':
+      return 'parallelogram';
     case 'PREPARATION':
+      return 'preparation';
+    case 'SUBPROCESS':
     case 'STICKY_NOTE':
     case 'TEXT':
     case 'RECTANGLE':

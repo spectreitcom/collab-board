@@ -6,6 +6,7 @@ import type {
   LinkElement,
   ShapeElement,
 } from '@board/contracts';
+import { polygonPoints, subprocessInset } from '@board/canvas-engine';
 import { memo, useContext } from 'react';
 import { Circle, Ellipse, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 
@@ -15,7 +16,7 @@ import {
   FONT_STACKS,
   FRAME_TITLE_FONT_SIZE,
   konvaFontStyle,
-  TEXT_PADDING,
+  textInsets,
 } from '../../model/element-model';
 import { startTextEditing } from '../../model/editor-commands';
 import { useCanvasStore, useToolStore, useViewportStore } from '../../stores';
@@ -51,7 +52,7 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
 
   switch (element.type) {
     case 'STICKY_NOTE': {
-      const padding = TEXT_PADDING[element.type];
+      const inset = textInsets(element.type, width, height);
       const p = element.properties;
       return (
         <>
@@ -66,9 +67,11 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
           />
           {hideText ? null : (
             <Text
-              width={width}
-              height={height}
-              padding={padding}
+              x={inset.x}
+              y={inset.y}
+              width={Math.max(0, width - inset.x * 2)}
+              height={Math.max(0, height - inset.y * 2)}
+              padding={0}
               text={p.text}
               fill={p.textColor}
               fontSize={p.fontSize}
@@ -85,16 +88,18 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
       );
     }
     case 'TEXT': {
-      const padding = TEXT_PADDING[element.type];
+      const inset = textInsets(element.type, width, height);
       const p = element.properties;
       return (
         <>
           <Rect width={width} height={height} fill={HIT_FILL} perfectDrawEnabled={false} />
           {hideText ? null : (
             <Text
-              width={width}
-              height={height}
-              padding={padding}
+              x={inset.x}
+              y={inset.y}
+              width={Math.max(0, width - inset.x * 2)}
+              height={Math.max(0, height - inset.y * 2)}
+              padding={0}
               text={p.text}
               fill={p.color}
               fontSize={p.fontSize}
@@ -403,13 +408,9 @@ function ShapeBody({ element, hideText }: { element: ShapeElement; hideText: boo
     perfectDrawEnabled: false,
     shadowForStrokeEnabled: false,
   };
+  const inset = textInsets(element.type, width, height);
   let outline;
   switch (element.type) {
-    // Placeholder: the flowchart symbols render as plain rectangles until their own outlines land (Task 3).
-    case 'TERMINATOR':
-    case 'PARALLELOGRAM':
-    case 'SUBPROCESS':
-    case 'PREPARATION':
     case 'RECTANGLE':
       outline = (
         <Rect
@@ -445,15 +446,60 @@ function ShapeBody({ element, hideText }: { element: ShapeElement; hideText: boo
     case 'TRIANGLE':
       outline = <Line points={[width / 2, 0, width, height, 0, height]} closed {...common} />;
       break;
+    case 'TERMINATOR':
+      outline = (
+        <Rect
+          width={width}
+          height={height}
+          cornerRadius={Math.min(width, height) / 2}
+          {...common}
+        />
+      );
+      break;
+    case 'PARALLELOGRAM':
+    case 'PREPARATION':
+      outline = (
+        <Line
+          points={polygonPoints(
+            element.type === 'PARALLELOGRAM' ? 'parallelogram' : 'preparation',
+            width,
+            height,
+          )}
+          closed
+          {...common}
+        />
+      );
+      break;
+    case 'SUBPROCESS': {
+      const inner = subprocessInset(width);
+      const line = {
+        stroke: common.stroke,
+        strokeWidth: common.strokeWidth,
+        dash: common.dash,
+        lineCap: common.lineCap,
+        perfectDrawEnabled: false,
+        listening: false,
+      };
+      outline = (
+        <>
+          <Rect width={width} height={height} {...common} />
+          <Line points={[inner, 0, inner, height]} {...line} />
+          <Line points={[width - inner, 0, width - inner, height]} {...line} />
+        </>
+      );
+      break;
+    }
   }
   return (
     <>
       {outline}
       {hideText || !p.text ? null : (
         <Text
-          width={width}
-          height={height}
-          padding={TEXT_PADDING[element.type]}
+          x={inset.x}
+          y={inset.y}
+          width={Math.max(0, width - inset.x * 2)}
+          height={Math.max(0, height - inset.y * 2)}
+          padding={0}
           text={p.text}
           fill={p.textColor}
           fontSize={p.fontSize}
