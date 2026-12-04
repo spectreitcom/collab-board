@@ -4,8 +4,10 @@ import {
   anchorPoint,
   connectorBounds,
   connectorRoute,
+  isSelfLoop,
   resolveConnector,
   routeBounds,
+  selfLoopRoute,
   type Box,
 } from './index.js';
 
@@ -109,5 +111,48 @@ describe('connectorRoute', () => {
   it('bounds include every route point', () => {
     expect(routeBounds([0, 0, 50, -20, 100, 10])).toEqual({ x: 0, y: -20, width: 100, height: 30 });
     expect(routeBounds([5, 5, 5, 5])).toEqual({ x: 5, y: 5, width: 1, height: 1 });
+  });
+});
+
+describe('entity row anchors', () => {
+  const entity: Box = { x: 100, y: 50, width: 240, height: 114.8, rotation: 0 };
+  const row = { top: 30.8, height: 28 };
+
+  it('anchors a row end on the facing edge at the row centre', () => {
+    const toRight = resolveConnector(
+      { box: entity, anchor: 'auto', point: { x: 0, y: 0 }, row },
+      { box: { ...right, x: 600 }, anchor: 'auto', point: { x: 0, y: 0 } },
+    );
+    expect(toRight.start.x).toBeCloseTo(340);
+    expect(toRight.start.y).toBeCloseTo(94.8);
+    expect(toRight.startDirection).toEqual({ x: 1, y: 0 });
+    const toLeft = resolveConnector(
+      { box: entity, anchor: 'auto', point: { x: 0, y: 0 }, row },
+      { box: { ...right, x: -400 }, anchor: 'auto', point: { x: 0, y: 0 } },
+    );
+    expect(toLeft.start.x).toBeCloseTo(100);
+    expect(toLeft.start.y).toBeCloseTo(94.8);
+    expect(toLeft.startDirection).toEqual({ x: -1, y: 0 });
+  });
+
+  it('draws a self-loop out of the right side', () => {
+    const source = { box: entity, anchor: 'auto' as const, point: { x: 0, y: 0 }, row };
+    const target = {
+      box: { ...entity },
+      anchor: 'auto' as const,
+      point: { x: 0, y: 0 },
+      row: { top: 86.8, height: 28 },
+    };
+    expect(isSelfLoop(source, target)).toBe(true);
+    expect(isSelfLoop(source, { ...target, row: undefined })).toBe(false);
+    expect(isSelfLoop(source, { ...target, box: { ...entity, x: 101 } })).toBe(false);
+    const resolved = resolveConnector(source, target);
+    expect(resolved.start.x).toBeCloseTo(340);
+    expect(resolved.end.x).toBeCloseTo(340);
+    const points = selfLoopRoute(resolved);
+    expect(points.bezier).toBe(false);
+    const expected = [340, 94.8, 364, 94.8, 364, 150.8, 340, 150.8];
+    expected.forEach((value, i) => expect(points.points[i]).toBeCloseTo(value));
+    expect(points.points).toHaveLength(8);
   });
 });

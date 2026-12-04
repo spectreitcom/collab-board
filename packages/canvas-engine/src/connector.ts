@@ -24,6 +24,11 @@ export interface ConnectorEnd {
   anchor: Anchor;
   /** Position of a free end. */
   point: Point;
+  /**
+   * Column row of an ER entity: offset from the box top (local). Candidates are then the left/right edge points at
+   * the row's vertical centre. Entities are never rotated, so rotation is ignored for rows.
+   */
+  row?: { top: number; height: number };
 }
 
 export interface ResolvedConnector {
@@ -34,9 +39,18 @@ export interface ResolvedConnector {
   endDirection: Point | null;
 }
 
-function candidates(end: ConnectorEnd): { point: Point; direction: Point | null }[] {
+function candidates(
+  end: ConnectorEnd,
+  forceRight = false,
+): { point: Point; direction: Point | null }[] {
   if (!end.box) return [{ point: end.point, direction: null }];
   const box = end.box;
+  if (end.row) {
+    const y = box.y + end.row.top + end.row.height / 2;
+    const left = { point: { x: box.x, y }, direction: { x: -1, y: 0 } };
+    const right = { point: { x: box.x + box.width, y }, direction: { x: 1, y: 0 } };
+    return forceRight ? [right] : [left, right];
+  }
   const centre = rotatePoint(
     { x: box.x + box.width / 2, y: box.y + box.height / 2 },
     { x: box.x, y: box.y },
@@ -54,8 +68,25 @@ function unit(v: Point): Point | null {
   return length === 0 ? null : { x: v.x / length, y: v.y / length };
 }
 
-/** Connector end points: `auto` anchors pick the closest pair of side midpoints. */
+/** A relation between two different rows of the same entity (both ends carry a row, boxes equal by value). */
+export function isSelfLoop(source: ConnectorEnd, target: ConnectorEnd): boolean {
+  const a = source.box;
+  const b = target.box;
+  return (
+    !!source.row &&
+    !!target.row &&
+    !!a &&
+    !!b &&
+    a.x === b.x &&
+    a.y === b.y &&
+    a.width === b.width &&
+    a.height === b.height
+  );
+}
+
+/** Connector end points: `auto` anchors pick the closest pair of side midpoints. Self-loops use the right side. */
 export function resolveConnector(source: ConnectorEnd, target: ConnectorEnd): ResolvedConnector {
+  const loop = isSelfLoop(source, target);
   let best: ResolvedConnector = {
     start: source.point,
     end: target.point,
@@ -63,8 +94,8 @@ export function resolveConnector(source: ConnectorEnd, target: ConnectorEnd): Re
     endDirection: null,
   };
   let bestDistance = Infinity;
-  for (const start of candidates(source)) {
-    for (const end of candidates(target)) {
+  for (const start of candidates(source, loop)) {
+    for (const end of candidates(target, loop)) {
       const distance = Math.hypot(end.point.x - start.point.x, end.point.y - start.point.y);
       if (distance < bestDistance) {
         bestDistance = distance;
@@ -104,6 +135,13 @@ function axisAligned(direction: Point): Point {
 
 /** Distance (world units) an orthogonal route leaves an element before its first turn. */
 export const ORTHOGONAL_MARGIN = 24;
+
+/** Loop leaving the right side out by `ORTHOGONAL_MARGIN` with a vertical join, whatever the routing setting. */
+export function selfLoopRoute(resolved: ResolvedConnector): ConnectorRoute {
+  const { start, end } = resolved;
+  const x = Math.max(start.x, end.x) + ORTHOGONAL_MARGIN;
+  return { points: [start.x, start.y, x, start.y, x, end.y, end.x, end.y], bezier: false };
+}
 
 /**
  * Route between resolved ends (spec 10.6: straight for the MVP, orthogonal and curved in later iterations). Free ends

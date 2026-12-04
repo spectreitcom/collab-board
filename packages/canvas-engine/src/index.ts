@@ -64,12 +64,21 @@ export {
   simplifyPolyline,
 } from './polyline.js';
 export {
+  entityHeight,
+  entityLayout,
+  entityRowAt,
+  entityRowRect,
+  type EntityLayout,
+} from './entity.js';
+export {
   ORTHOGONAL_MARGIN,
   anchorPoint,
   connectorBounds,
   connectorRoute,
+  isSelfLoop,
   resolveConnector,
   routeBounds,
+  selfLoopRoute,
   type Anchor,
   type AnchorSide,
   type ConnectorEnd,
