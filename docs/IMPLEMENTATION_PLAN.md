@@ -238,8 +238,8 @@ diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Ka�
 
 - [x] **8b.1** Konektory: etykiety (początek / środek / koniec), groty notacji ogólnej, UML i ER (kurza stopka),
       edycja w panelu i podwójnym kliknięciem — `2026-12-02-diagram-connectors-design.md`.
-- [ ] **8b.2** Algorytmy: symbole schematu blokowego (start/stop, wejście/wyjście, podproces, pętla), szybkie
-      dokładanie kolejnego kroku.
+- [x] **8b.2** Algorytmy: symbole schematu blokowego (start/stop, wejście/wyjście, podproces, pętla), szybkie
+      dokładanie kolejnego kroku — `2026-12-04-flowchart-symbols-design.md`, plan `2026-12-04-flowchart-symbols.md`.
 - [ ] **8b.3** Bazy danych (ER): encja jako tabela z kolumnami (nazwa, typ, PK/FK), relacje.
 - [ ] **8b.4** UML: klasa z sekcjami atrybutów i metod; dalej diagramy sekwencji i stanów.
 - [ ] **8b.5** Procesy biznesowe: tory (swimlanes), zdarzenia, bramki.
@@ -316,7 +316,9 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 ## 4. Następny krok
 
-MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), oraz
-Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Przed scaleniem `feat/mind-maps` do `main`: ręczne sprawdzenie w
-przeglądarkach (lista „do sprawdzenia ręcznie” w `PROGRESS.md`, MM4) i końcowe review gałęzi. Dalej: 8.2
-(powiadomienia), 8.3 (komentarze i wzmianki) oraz 8b.2 (schematy blokowe).
+MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), Faza 8b.1
+(etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku, gałąź
+`feat/flowchart-symbols`) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Przed scaleniem
+`feat/flowchart-symbols` do `main`: ręczne sprawdzenie w przeglądarce (lista w `PROGRESS.md`, 8b.2), poprawka układu
+paska narzędzi (nie mieści się w oknie o wysokości 720 px) i końcowe review gałęzi. Dalej: 8.2 (powiadomienia),
+8.3 (komentarze i wzmianki), 8b.3 (diagramy ER).

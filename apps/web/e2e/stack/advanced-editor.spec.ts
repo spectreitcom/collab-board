@@ -223,3 +223,56 @@ test('labels connectors and uses notation arrowheads; both persist', async ({ pa
   await expect(panel.getByLabel('End label')).toHaveValue('1..*');
   await saved(page);
 });
+
+test('flowchart: symbol, next step, reload', async ({ page }) => {
+  const { url, at } = await newBoard(page, 'Flowchart');
+  const boardId = url.split('/boards/')[1]!;
+
+  await page.getByRole('button', { name: 'Flowchart', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Start / end' }).click();
+  // A 160 × 120 symbol centred on the click: 220–380, 240–360.
+  await page.mouse.click(at(300, 300).x, at(300, 300).y);
+  await expect(items(page)).toHaveText(['Start / end (selected)']);
+  await expect(items(page).first()).toHaveAttribute('data-type', 'TERMINATOR');
+
+  // Text is entered like for other shapes: double click opens the editor.
+  await page.mouse.dblclick(at(300, 300).x, at(300, 300).y);
+  const editor = page.getByLabel('Edit text');
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Start');
+  await page.keyboard.press('Escape');
+  await expect(items(page).first()).toHaveText('Start / end: Start (selected)');
+
+  // The "+" handle sits 26 px outside the middle of the right edge (x = 380, y = 300); it creates the next step.
+  await page.mouse.click(at(406, 300).x, at(406, 300).y);
+  await expect(editor).toBeFocused();
+  await page.keyboard.type('Read input');
+  await page.keyboard.press('Escape');
+  await expect(items(page)).toHaveCount(3);
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(3);
+  await expect(items(page).nth(0)).toHaveAttribute('data-type', 'TERMINATOR');
+  await expect(items(page).nth(1)).toHaveAttribute('data-type', 'TERMINATOR');
+  await expect(items(page).nth(2)).toHaveAttribute('data-type', 'CONNECTOR');
+  await expect(items(page).nth(0)).toContainText('Start');
+  await expect(items(page).nth(1)).toContainText('Read input');
+
+  // The persisted connector is attached to both symbols.
+  const response = await page.request.get(`/api/v1/boards/${boardId}/canvas`);
+  expect(response.ok()).toBe(true);
+  const { elements } = (await response.json()) as {
+    elements: {
+      id: string;
+      type: string;
+      properties: { source?: { elementId: string | null }; target?: { elementId: string | null } };
+    }[];
+  };
+  const symbols = elements.filter((e) => e.type === 'TERMINATOR');
+  const connector = elements.find((e) => e.type === 'CONNECTOR')!;
+  expect(symbols).toHaveLength(2);
+  expect([connector.properties.source?.elementId, connector.properties.target?.elementId]).toEqual(
+    symbols.map((s) => s.id),
+  );
+});

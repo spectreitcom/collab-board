@@ -939,6 +939,45 @@ Odstępstwa / decyzje:
 
 **Następny krok:** 8b.2 — symbole schematu blokowego (osobny projekt).
 
+## Faza 8b.2 – Symbole schematu blokowego i szybkie dokładanie kroku — ukończona (2026-12-04)
+
+Projekt: `docs/superpowers/specs/2026-12-04-flowchart-symbols-design.md`, plan:
+`docs/superpowers/plans/2026-12-04-flowchart-symbols.md`.
+
+Zrobione:
+
+- Kontrakty i silnik: nowe typy elementów `TERMINATOR`, `PARALLELOGRAM`, `SUBPROCESS`, `PREPARATION` (domyślnie
+  160 × 120), geometria symboli i trafianie w obrys w `@board/canvas-engine`, plan kolejnego kroku (odstęp 80,
+  wolne miejsce — maks. 20 prób).
+- Web: rysowanie symboli i eksport PNG, menu „Flowchart” w pasku narzędzi (Start / end, Input / output, Subprocess,
+  Loop), podpowiedź „Diamond (decision)”, uchwyty „+” przy zaznaczonym kształcie (komenda „następny krok” tworzy
+  symbol i konektor przypięty do obu i otwiera edytor tekstu).
+- Test E2E „flowchart: symbol, next step, reload” (`advanced-editor.spec.ts`): symbol, tekst, „+”, przeładowanie,
+  dwa `TERMINATOR` i konektor przypięty do obu (sprawdzone przez API snapshotu).
+
+Weryfikacja:
+
+| Sprawdzenie                                                | Wynik                                                                                                    |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| format, lint, typecheck, `pnpm test`, build                | OK — contracts 90, mindmap-engine 442, utils 6, canvas-engine 109, ui 7, API 304, api-client 15, web 718 |
+| `pnpm test:integration`                                    | OK — 109/109 (12 zestawów)                                                                               |
+| Playwright full-stack `advanced-editor`                    | OK — 4/4 (nowy: symbol, następny krok, przeładowanie)                                                    |
+| Playwright full-stack, pełny przebieg (stack przebudowany) | 62 z 63 OK; **1 nie przechodzi**: `canvas.spec.ts` „pans with Space…” (patrz niżej)                      |
+| Ręczne sprawdzenie                                         | Ręczne sprawdzenie: uzupełnia kontroler                                                                  |
+
+Znany problem (do poprawy przed scaleniem): pasek narzędzi ma teraz 755 px wysokości (przycisk „Flowchart” doszedł
+do listy), a okno testowe ma 720 px — pasek wychodzi nad nagłówek i pierwszy przycisk („Select”) jest zasłonięty
+linkiem nagłówka, więc kliknięcie w teście przekracza limit czasu. Dotyczy też realnych ekranów o niskiej wysokości.
+
+Odstępstwa / decyzje:
+
+- Punkty zaczepienia konektorów pozostają w środkach prostokąta otaczającego, więc linia kończy się nieco obok
+  obrysu równoległoboku i sześciokąta.
+- Źródło w zablokowanej ramce nie jest odrzucane (w tym edytorze ramki nie przenoszą blokady na zawartość).
+- Konektor następnego kroku dołącza do ramek jak konektor narysowany ręcznie.
+- `.superpowers` dodane do `.prettierignore` (lokalny katalog roboczy SDD).
+- Narzędzia schematu blokowego nie mają skrótów jednoklawiszowych (wybór z menu „Flowchart”).
+
 ## Poprawki edytora: zoom, menu kontekstowe, style narzędzi, wklejanie tekstu — ukończone (2026-12-02)
 
 Decyzje: ADR-019.
