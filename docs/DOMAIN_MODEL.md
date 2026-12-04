@@ -171,7 +171,14 @@ Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations
   and `GROUP` (no properties; box = bounds of its members). See ADR-017.
 - Groups and frames: members reference their container through `parentId` and keep board-space coordinates; frames are
   top-level, groups may be nested (depth ≤ 16) and sit inside a frame; deleting a container deletes its members.
-- Connector rules: never attached to itself or to another connector; the box is the bounding box of its ends, kept in
+- `ENTITY` (ER diagrams, since Phase 8b.3): name, colours, font size and an ordered list of `columns`, each with a stable
+  `id` (≤ 32 chars), name, type text, and `pk` / `fk` flags. The height is derived from the number of rows and is
+  recomputed by the editor; the entity is one element, so its columns are properties, not elements.
+- Connector endpoints may carry an optional `columnId` that names a row of the attached `ENTITY`; the editor resolves
+  the attachment point from the row and falls back to the entity side when the column no longer exists.
+- Connector rules: never attached to another connector, and never attached to itself — except an `ENTITY`, whose
+  two ends may attach to two different columns (`columnId`s must differ; the contract enforces this and the API domain
+  rule rejects a same-element connector whose element is not an `ENTITY`); the box is the bounding box of its ends, kept in
   sync with the connected elements; deleting an element deletes its connectors (cascade policy, spec 10.13);
   duplicating elements remaps connectors between duplicated elements to the copies.
 - Rules from spec 10.13 enforced by the schema: finite coordinates within ±1,000,000, positive sizes with type-specific

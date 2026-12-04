@@ -1033,7 +1033,7 @@ Weryfikacja:
 
 Lint: 0 błędów, 7 ostrzeżeń `react-refresh/only-export-components` (jak w 8b.2).
 
-Ręczna kontrola: do wykonania przez kontrolera
+Ręczna kontrola (przeglądarka, localhost): tworzenie encji i edytor nazwy, Tab/Enter dodaje kolumnę, Backspace w pustej usuwa, dwuklik w komórce typu, przełącznik FK w panelu, pętla relacji po prawej z er-many przy FK i er-only-one przy id, zmiana kolejności zachowuje końce, usunięcie kolumny → powrót na bok, cofnięcie przywraca. Nie sprawdzono ręcznie: eksportu PNG i podświetlenia wiersza podczas przeciągania.
 
 Uwaga środowiskowa: przy obciążonym hoście (Docker VM) i po awaryjnych przebiegach Playwright (katalog
 `apps/web/test-results` w montowanym wolumenie) pełny zestaw E2E masowo padał na niepowiązanych testach, a test
@@ -1043,11 +1043,20 @@ wydajności `use-layout` (2 000 tematów, < 16 ms) raz przekroczył próg (23 ms
 Do poprawy później:
 
 - Podgląd rysowania encji pokazuje surową wysokość przeciągnięcia (wysokość encji jest wyprowadzana).
-- Przeciąganie encji i transformer nie są wyłączone, gdy edytowana jest komórka.
 - Safari: `keyCode` 229 przy Enter w IME.
 - Podgląd relacji do samej siebie podczas rysowania jest linią prostą.
 - Puszczenie przycisku w odległości do 2 px poza krawędzią encji nic nie tworzy.
-- Słabe lub brakujące testy: zmiana koloru nagłówka; test „jeden prostokąt” jest pusty (vacuous).
+- Słabe lub brakujące testy: zmiana koloru nagłówka.
+- Przeciągnięcie końca relacji kolumnowej narzędziem zaznaczania gubi wiersz (koniec wraca na bok encji albo staje się wolny w pętli).
+- Po usunięciu kolumny(n) z pętli konektor degeneruje się do krótkiej/zerowej linii na boku encji.
+- Zapisane wysokości encji nie są przeliczane przy wczytaniu (snapshot spoza edytora).
+- Refine kontraktu akceptuje `columnId` na wolnym końcu lub końcu nie-encji.
+
+Poprawki po przeglądzie końcowym (zrobione): reguła domenowa API odrzuca konektor z obydwoma końcami na tym samym
+elemencie, jeśli nie jest to ENCJA (`assertConnectorEndpoints`, test jednostkowy + integracyjny 422); panel ukrywa
+Rotation, Height i Keep aspect ratio dla encji; przeciąganie i transformer wyłączone także podczas edycji encji
+(`EDITING_ENTITY`); test „jeden prostokąt” sprawdza zachowane zachowanie; E2E sprawdza właściwą encję `users`,
+kolejność kolumn i przesunięcie punktu źródła o 28.
 
 Odstępstwa / decyzje:
 

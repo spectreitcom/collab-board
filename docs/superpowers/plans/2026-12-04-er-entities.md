@@ -283,6 +283,6 @@ true })`), commit on Tab/Enter/blur/Escape through Task 4 commands (one step per
 - [x] **Step 2: Run** `pnpm --filter @board/web test:e2e:stack` (stack running; shared packages changed → rebuild with
       `up -d --build --renew-anon-volumes`, never `down -v`) — PASS, record counts.
 - [x] **Step 3: Full CI set** + `pnpm test:integration` — PASS, record counts.
-- [ ] **Step 4: Manual check** (controller, browser): entity look at 100 %, editing flow, relation to a row,
+- [x] **Step 4: Manual check** (controller, browser): entity look at 100 %, editing flow, relation to a row,
       self-loop, reorder/delete column, PNG export.
 - [x] **Step 5: Docs** and commit `docs: 8b.3 ER entities done`

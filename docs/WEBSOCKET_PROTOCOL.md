@@ -67,6 +67,9 @@ implemented: drags are committed when they end.
 6. If replay fails or leaves a gap, reload the snapshot and continue from its revision.
 7. After reconnecting: `board:join` again (step 2 recovers missed revisions) and flush pending batches.
 
+Property patches merge shallowly per property, so concurrent edits of different columns of the same `ENTITY` conflict as one
+property (`columns`): one edit wins and the other is reported as a version conflict.
+
 ## Authorization during a session
 
 Permission changes reach open connections through the outbox: board visibility changes, explicit board permissions granted/changed/revoked, archive/restore/delete and
