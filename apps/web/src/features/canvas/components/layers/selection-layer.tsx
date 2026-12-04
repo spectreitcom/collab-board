@@ -30,6 +30,7 @@ import {
   useToolStore,
   useViewportStore,
 } from '../../stores';
+import { NextStepHandles } from './next-step-handles';
 
 const ACCENT = '#2563eb';
 const ROTATION_SNAPS = [0, 45, 90, 135, 180, 225, 270, 315];
@@ -40,6 +41,7 @@ export const SelectionLayer = memo(function SelectionLayer() {
     <Layer>
       <SelectionTransformer />
       <ConnectorSelection />
+      <NextStepHandles />
       <InteractionOverlay />
       <SnapGuides />
     </Layer>

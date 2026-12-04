@@ -56,6 +56,8 @@ export function BoardStage() {
     }
     // Transformer handles drive their own gesture.
     if (event.target.findAncestor('.transformer', true)) return;
+    // The next-step "+" buttons act on click.
+    if (event.target.findAncestor('.next-step-handle', true)) return;
     // Clicking the canvas ends text editing (the textarea commits on blur).
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
 
