@@ -3,6 +3,7 @@ import type {
   CanvasElement,
   ConnectorElement,
   ConnectorLabelSlot,
+  EntityElement,
   FrameElement,
   FreehandElement,
   GroupElement,
@@ -20,6 +21,7 @@ import {
 } from '@board/contracts';
 import { resizeKeepingRatio, rotateAroundCenter } from '@board/canvas-engine';
 import { Button } from '@board/ui/components/button';
+import { Select } from '@board/ui/components/select';
 import {
   AlignCenterHorizontal,
   AlignCenterVertical,
@@ -71,11 +73,14 @@ import {
   colorPropertyOf,
   currentColor,
   ELEMENT_LABEL,
+  FONT_SIZES,
   paletteFor,
   textAppearance,
   toBox,
 } from '../../model/element-model';
+import { setEntityFontSize } from '../../model/entity-commands';
 import { useCanvasStore, useMediaStore, useSelectionStore } from '../../stores';
+import { EntityColumns } from './entity-columns';
 import {
   ChoiceGroup,
   ColorSwatches,
@@ -464,6 +469,38 @@ function LinkSection({ element }: { element: LinkElement }) {
   );
 }
 
+function EntitySection({ element }: { element: EntityElement }) {
+  const sizeId = useId();
+  const size = element.properties.fontSize;
+  const sizes = (FONT_SIZES as readonly number[]).includes(size)
+    ? FONT_SIZES
+    : [...FONT_SIZES, size].sort((a, b) => a - b);
+  return (
+    <>
+      <Section title="Entity">
+        <label htmlFor={sizeId} className="grid gap-1 text-xs text-muted-foreground">
+          Font size
+          <Select
+            id={sizeId}
+            value={String(size)}
+            className="h-9 text-foreground"
+            onChange={(event) => setEntityFontSize(element.id, Number(event.target.value))}
+          >
+            {sizes.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </Select>
+        </label>
+      </Section>
+      <Section title="Columns">
+        <EntityColumns element={element} />
+      </Section>
+    </>
+  );
+}
+
 function TypeSection({ element }: { element: CanvasElement }) {
   switch (element.type) {
     case 'CONNECTOR':
@@ -489,8 +526,9 @@ function TypeSection({ element }: { element: CanvasElement }) {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
-    case 'ENTITY': // Entity properties arrive with the entity UI (8b.3 Task 3+).
       return null;
+    case 'ENTITY':
+      return <EntitySection element={element} />;
   }
 }
 
