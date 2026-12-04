@@ -74,7 +74,8 @@ function ConnectorLabelEditor({
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
   useEffect(() => {
-    ref.current?.focus();
+    // preventScroll: the container is overflow-hidden, and a scrolled-away canvas would show blank space.
+    ref.current?.focus({ preventScroll: true });
     ref.current?.select();
   }, []);
   const finish = () => {
@@ -286,7 +287,8 @@ function TextEditor({ element, viewport }: { element: TextElement; viewport: Vie
         height: element.height * zoom,
         transform: `rotate(${element.rotation}deg)`,
         transformOrigin: '0 0',
-        padding,
+        paddingTop: padding,
+        paddingBottom: padding,
         paddingLeft: paddingX,
         paddingRight: paddingX,
         fontSize: style.fontSize * zoom,
