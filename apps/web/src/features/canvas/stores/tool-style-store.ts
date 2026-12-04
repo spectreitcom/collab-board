@@ -32,8 +32,8 @@ const StoredSchema = z.object({
     fontStyle: FontStyleSchema,
     color: ColorSchema,
   }),
-  // Added later: styles stored before it existed still load.
-  flowchartTool: FlowchartToolSchema.default('terminator'),
+  // Added later: styles stored before it existed (or with an unknown value) still load.
+  flowchartTool: FlowchartToolSchema.catch('terminator'),
 });
 type StoredStyles = z.infer<typeof StoredSchema>;
 
