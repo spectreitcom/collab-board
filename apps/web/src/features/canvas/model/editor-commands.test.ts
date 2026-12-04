@@ -688,6 +688,7 @@ describe('addNextStep', () => {
     expect(useCanvasStore.getState().elements[source.id]!.parentId).toBe(frame.id);
     const step = addNextStep(source.id, 'right')!;
     expect(step).toMatchObject({ x: 240, y: 0, parentId: frame.id });
+    expect(byType('CONNECTOR')[0]!.parentId).toBe(frame.id);
   });
 
   it('keeps the source group as parent', () => {
@@ -712,6 +713,25 @@ describe('addNextStep', () => {
     const s = addElement('RECTANGLE', RECT)!;
     addElement('STICKY_NOTE', { x: 260, y: 20, width: 40, height: 40 });
     expect(addNextStep(s.id, 'right')).toMatchObject({ x: 480 });
+  });
+
+  it('creates an unlocked, unrotated step', () => {
+    const source = addElement('RECTANGLE', RECT)!;
+    expect(addNextStep(source.id, 'right')).toMatchObject({ locked: false, rotation: 0 });
+  });
+
+  it('returns null for an invisible source or one inside a locked group', () => {
+    const hidden = addElement('RECTANGLE', RECT)!;
+    updateSelection({ visible: false });
+    const a = addElement('RECTANGLE', { x: 0, y: 400, width: 160, height: 120 })!;
+    const b = addElement('RECTANGLE', { x: 0, y: 700, width: 160, height: 120 })!;
+    useSelectionStore.getState().select([a.id, b.id]);
+    groupSelection();
+    setSelectionLocked(true);
+    const before = all().length;
+    expect(addNextStep(hidden.id, 'right')).toBeNull();
+    expect(addNextStep(a.id, 'right')).toBeNull();
+    expect(all()).toHaveLength(before);
   });
 
   it('returns null and adds nothing for locked, rotated, wrong-type and read-only sources', () => {

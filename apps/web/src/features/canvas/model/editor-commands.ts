@@ -344,7 +344,6 @@ export function addNextStep(sourceId: string, side: AnchorSide): CanvasElement |
     ...context,
     orderKey: stepKey,
   });
-  if (!isTextElementType(created.type) || !isTextElementType(source.type)) return null;
   const step = {
     ...created,
     properties: { ...source.properties, text: '' },
@@ -354,11 +353,18 @@ export function addNextStep(sourceId: string, side: AnchorSide): CanvasElement |
   const targetSide = oppositeSide(side);
   const from = anchorPoint(toBox(source), side);
   const to = anchorPoint(toBox(step), targetSide);
-  const connector = createConnectorElement(
+  const unplaced = createConnectorElement(
     { elementId: source.id, anchor: side, ...from },
     { elementId: step.id, anchor: targetSide, ...to },
     { ...context, orderKey: connectorKey },
   );
+  // Like a hand-drawn connector, it joins the frame it lies in (never a group).
+  const connectorFrame = frameMembership(
+    { ...elements, [step.id]: step, [unplaced.id]: unplaced },
+    [...canvas().order, step.id, unplaced.id],
+    [unplaced.id],
+  ).get(unplaced.id);
+  const connector = connectorFrame ? { ...unplaced, parentId: connectorFrame } : unplaced;
 
   canvas().add([step, connector]);
   selection().select([step.id]);
