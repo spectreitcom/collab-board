@@ -550,8 +550,11 @@ export function cloneElements(
     if (copy.type === 'CONNECTOR') {
       for (const end of [copy.properties.source, copy.properties.target]) {
         if (end.elementId && newIds.has(end.elementId)) end.elementId = newIds.get(end.elementId)!;
-        else if (end.elementId && (outside === 'detach' || !elements[end.elementId]))
+        else if (end.elementId && (outside === 'detach' || !elements[end.elementId])) {
+          // A free end has no column to follow.
           end.elementId = null;
+          delete end.columnId;
+        }
         end.x += offset.x;
         end.y += offset.y;
       }
