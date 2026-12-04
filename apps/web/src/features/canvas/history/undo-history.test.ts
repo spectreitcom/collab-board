@@ -74,6 +74,25 @@ describe('UndoHistory', () => {
     expect(history.canRedo).toBe(false);
   });
 
+  it('breakMerge keeps the next quick change out of the previous step', () => {
+    const a = rect();
+    change({ [a.id]: a });
+    clock = 5_000;
+    change({ [a.id]: { ...a, x: 10 } });
+    history.breakMerge();
+    clock = 5_100;
+    change({ [a.id]: { ...a, x: 20 } });
+    // And a following quick change does not merge into a step that was closed after it.
+    history.breakMerge();
+    clock = 5_200;
+    change({ [a.id]: { ...a, x: 30 } });
+
+    history.undo();
+    expect(model[a.id]).toMatchObject({ x: 20 });
+    history.undo();
+    expect(model[a.id]).toMatchObject({ x: 10 });
+  });
+
   it('merges quick consecutive changes of the same elements into one step', () => {
     const a = rect();
     change({ [a.id]: a });

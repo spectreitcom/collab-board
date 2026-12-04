@@ -146,6 +146,19 @@ describe('entity commands', () => {
     expect(entity(e.id).height).toBe(entityHeight(e.properties.fontSize, 3));
   });
 
+  it('keeps back-to-back commands as separate undo steps', () => {
+    const e = makeEntity((s) => (stop = s));
+    updateEntityColumn(e.id, 'ca', { name: 'email' });
+    const newId = addEntityColumn(e.id, 'ca');
+    updateEntityColumn(e.id, newId, { name: 'zip' });
+    undo();
+    expect(names(e.id)).toEqual(['id', 'email', '', 'b']);
+    undo();
+    expect(names(e.id)).toEqual(['id', 'email', 'b']);
+    undo();
+    expect(names(e.id)).toEqual(['id', 'a', 'b']);
+  });
+
   it('ignores unknown ids and non-entities', () => {
     const e = makeEntity((s) => (stop = s));
     const rect = addElement('RECTANGLE', { x: 0, y: 0, width: 50, height: 50 })!;

@@ -67,3 +67,8 @@ function run(direction: 'undo' | 'redo'): HistoryResult {
 
 export const undo = (): HistoryResult => run('undo');
 export const redo = (): HistoryResult => run('redo');
+
+/** Makes the change(s) made right after (and the one right before) a separate undo step, whatever the timing. */
+export function breakUndoMerge(): void {
+  active?.breakMerge();
+}

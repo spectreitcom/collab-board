@@ -1,9 +1,17 @@
 import { ENTITY_MAX_COLUMNS, type EntityColumn, type EntityElement } from '@board/contracts';
 import { entityHeight } from '@board/canvas-engine';
 
+import { breakUndoMerge } from '../history/history-store';
 import { useCanvasStore } from '../stores';
 import { canEdit, updateElements } from './editor-commands';
 import { newEntityColumnId } from './element-model';
+
+/** One undo step of its own: never merged with the edits before or after it (spec: undo granularity). */
+function commit(patches: Parameters<typeof updateElements>[0]): void {
+  breakUndoMerge();
+  updateElements(patches);
+  breakUndoMerge();
+}
 
 type ColumnCellPatch = Partial<Pick<EntityColumn, 'name' | 'type' | 'pk' | 'fk'>>;
 
@@ -15,7 +23,7 @@ function entityOf(id: string): EntityElement | null {
 
 /** One change (= one undo step) that sets the columns and the height derived from them. */
 function writeColumns(entity: EntityElement, columns: EntityColumn[]): void {
-  updateElements({
+  commit({
     [entity.id]: {
       properties: { columns },
       height: entityHeight(entity.properties.fontSize, columns.length),
@@ -26,7 +34,7 @@ function writeColumns(entity: EntityElement, columns: EntityColumn[]): void {
 export function renameEntity(id: string, name: string): void {
   const entity = entityOf(id);
   if (!entity || entity.properties.name === name) return;
-  updateElements({ [id]: { properties: { name } } });
+  commit({ [id]: { properties: { name } } });
 }
 
 export function updateEntityColumn(id: string, columnId: string, patch: ColumnCellPatch): void {
@@ -82,7 +90,7 @@ export function moveEntityColumn(id: string, columnId: string, direction: -1 | 1
 export function setEntityFontSize(id: string, size: EntityElement['properties']['fontSize']): void {
   const entity = entityOf(id);
   if (!entity || entity.properties.fontSize === size) return;
-  updateElements({
+  commit({
     [id]: {
       properties: { fontSize: size },
       height: entityHeight(size, entity.properties.columns.length),

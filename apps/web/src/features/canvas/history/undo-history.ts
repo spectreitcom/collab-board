@@ -126,6 +126,12 @@ export class UndoHistory {
     if (this.undoStack.length > HISTORY_LIMIT) this.undoStack.shift();
   }
 
+  /** Closes the newest step: the next change starts a new step instead of merging into it. */
+  breakMerge(): void {
+    const last = this.undoStack.at(-1);
+    if (last) last.at = Number.NEGATIVE_INFINITY;
+  }
+
   undo(): HistoryResult {
     return this.step(this.undoStack, this.redoStack, 'before');
   }
