@@ -89,6 +89,25 @@ describe('flowchart menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('closes when the window is resized', () => {
+    render(<FlowchartMenu />);
+    fireEvent.click(button());
+    fireEvent(window, new Event('resize'));
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('closes when the page or the toolbar scrolls, but not when the menu itself does', () => {
+    render(<FlowchartMenu />);
+    fireEvent.click(button());
+    fireEvent.scroll(screen.getByRole('menu'));
+    expect(screen.getByRole('menu')).toBeTruthy();
+    fireEvent.scroll(button());
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(button());
+    fireEvent.scroll(document);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
   it('renders nothing on read-only boards', () => {
     act(() => useCanvasStore.getState().setCanEdit(false));
     const { container } = render(<FlowchartMenu />);

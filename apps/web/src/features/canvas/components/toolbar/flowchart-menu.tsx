@@ -61,8 +61,21 @@ export function FlowchartMenu() {
     const onPointerDown = (event: globalThis.PointerEvent) => {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     };
+    // The fly-out is fixed-positioned from the button, so it would drift when the layout moves.
+    const onScroll = (event: Event) => {
+      const menu = root.current?.querySelector('[role="menu"]');
+      if (event.target instanceof Node && menu?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const onResize = () => setOpen(false);
     document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
   }, [open]);
 
   if (!canEdit) return null;
