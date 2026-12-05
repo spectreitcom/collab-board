@@ -20,11 +20,14 @@ export {
   editingElementId,
   editingEntity,
   editingLabel,
+  editingUmlClass,
   type EntityEditTarget,
+  isEditingElement,
   type FlowchartToolId,
   IDLE,
   type InteractionState,
   type ToolId,
+  type UmlClassEditTarget,
   useToolStore,
 } from './tool-store';
 export { type StrokeStyle, useToolStyleStore } from './tool-style-store';

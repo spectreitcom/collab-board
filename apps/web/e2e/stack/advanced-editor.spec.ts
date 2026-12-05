@@ -376,3 +376,60 @@ test('entities: column relation survives reload and reorder', async ({ page }) =
   const reloaded = await load();
   expect(reloaded.connector.properties.source?.columnId).toBe(userId);
 });
+
+test('UML class: name, members typed with Enter, panel toggles; survive reload', async ({
+  page,
+}) => {
+  const { url, at } = await newBoard(page, 'UML');
+  const boardId = url.split('/boards/')[1]!;
+
+  await page.getByRole('button', { name: 'UML', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Class' }).click();
+  await page.mouse.click(at(300, 200).x, at(300, 200).y);
+  await expect(page.getByLabel('Class name')).toBeFocused();
+  await page.keyboard.type('User');
+  await page.keyboard.press('Escape');
+  await expect(items(page)).toHaveCount(1);
+  await expect(items(page).first()).toHaveAttribute('data-type', 'UML_CLASS');
+
+  // Double click on the empty attributes compartment (just below the 30.8 high name line) adds a member.
+  const box = await geometry(page, 0);
+  const attributes = at(box.x + 40, box.y + 30.8 + 4);
+  await page.mouse.dblclick(attributes.x, attributes.y);
+  const memberEditor = page.getByLabel('Class member');
+  await expect(memberEditor).toBeFocused();
+  await page.keyboard.type('- id: UUID');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('- email: String');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+  await expect(memberEditor).toHaveCount(0);
+
+  // The panel adds a method and marks it static.
+  await page.getByRole('button', { name: 'Add method' }).click();
+  await page.getByLabel('Text of method 1').fill('+ instance(): User');
+  await page.getByLabel('Text of method 1').press('Enter');
+  await page.getByLabel('Static + instance(): User').check();
+  await page.getByLabel('Stereotype').fill('entity');
+  await page.getByLabel('Stereotype').press('Enter');
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(1);
+  const response = await page.request.get(`/api/v1/boards/${boardId}/canvas`);
+  expect(response.ok()).toBe(true);
+  const { elements } = (await response.json()) as {
+    elements: { type: string; height: number; properties: Record<string, unknown> }[];
+  };
+  expect(elements[0]).toMatchObject({
+    type: 'UML_CLASS',
+    properties: {
+      name: 'User',
+      stereotype: 'entity',
+      attributes: [{ text: '- id: UUID' }, { text: '- email: String' }],
+      methods: [{ text: '+ instance(): User', static: true }],
+    },
+  });
+  // Height is derived: 16.8 stereotype + 30.8 name + (2 × 22.4 + 8.4) + (22.4 + 8.4).
+  expect(elements[0]!.height).toBeCloseTo(16.8 + 30.8 + 53.2 + 30.8, 0);
+});

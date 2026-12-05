@@ -29,4 +29,5 @@ export const TOOLS: Record<ToolId, CanvasTool> = {
   subprocess: createTool('subprocess', 'SUBPROCESS'),
   preparation: createTool('preparation', 'PREPARATION'),
   entity: createTool('entity', 'ENTITY'),
+  'uml-class': createTool('uml-class', 'UML_CLASS'),
 };

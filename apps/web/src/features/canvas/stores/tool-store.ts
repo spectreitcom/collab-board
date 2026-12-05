@@ -24,6 +24,7 @@ export type ToolId =
   | 'connector'
   | 'frame'
   | 'entity'
+  | 'uml-class'
   | FlowchartToolId;
 
 /**
@@ -50,10 +51,18 @@ export type InteractionState =
     }
   | { mode: 'EDITING_TEXT'; elementId: string }
   | { mode: 'EDITING_LABEL'; elementId: string; slot: ConnectorLabelSlot }
-  | { mode: 'EDITING_ENTITY'; elementId: string; target: EntityEditTarget };
+  | { mode: 'EDITING_ENTITY'; elementId: string; target: EntityEditTarget }
+  | { mode: 'EDITING_UML_CLASS'; elementId: string; target: UmlClassEditTarget };
 
 /** The entity name (header) or one cell of a column row. */
 export type EntityEditTarget = 'name' | { columnId: string; cell: 'name' | 'type' };
+
+/**
+ * The class name (header), one member line, or a new member to insert into a compartment (after a member, or at the
+ * end when `after` is null); the editor creates an inserted member and then edits it.
+ */
+export type UmlClassEditTarget =
+  'name' | { memberId: string } | { insertInto: 'attributes' | 'methods'; after: string | null };
 
 export const IDLE: InteractionState = { mode: 'IDLE' };
 
@@ -94,4 +103,21 @@ export function editingEntity(
   interaction: InteractionState,
 ): Extract<InteractionState, { mode: 'EDITING_ENTITY' }> | null {
   return interaction.mode === 'EDITING_ENTITY' ? interaction : null;
+}
+
+/** The class line being edited; returns the interaction itself so it is stable as a store selector. */
+export function editingUmlClass(
+  interaction: InteractionState,
+): Extract<InteractionState, { mode: 'EDITING_UML_CLASS' }> | null {
+  return interaction.mode === 'EDITING_UML_CLASS' ? interaction : null;
+}
+
+/** Whether the element `id` has an in-place editor open (text, entity cell or class line). */
+export function isEditingElement(interaction: InteractionState, id: string): boolean {
+  return (
+    (interaction.mode === 'EDITING_TEXT' ||
+      interaction.mode === 'EDITING_ENTITY' ||
+      interaction.mode === 'EDITING_UML_CLASS') &&
+    interaction.elementId === id
+  );
 }

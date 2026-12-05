@@ -34,6 +34,7 @@ import {
 import {
   type ElementPatch,
   type EntityEditTarget,
+  type UmlClassEditTarget,
   IDLE,
   type ToolId,
   useCanvasStore,
@@ -45,6 +46,7 @@ import {
 } from '../stores';
 import { canAttach, canConnect, defaultErHeads } from './connectors';
 import { entityCellAt } from './entity-layout';
+import { umlClassPartAt } from './uml-class-layout';
 import {
   type BoxElementType,
   createConnectorElement,
@@ -701,8 +703,8 @@ export function commitText(id: string, text: string, contentHeight?: number): vo
     return;
   }
   const current = textOf(element);
-  // Entity names and cells commit through the entity commands, not as `text`.
-  if (current === null || element.type === 'ENTITY') return;
+  // Entity and class names and lines commit through their own commands, not as `text`.
+  if (current === null || element.type === 'ENTITY' || element.type === 'UML_CLASS') return;
   if (element.type === 'TEXT' && text.trim() === '') {
     deleteElement(id);
     return;
@@ -765,6 +767,16 @@ export function startEntityEditing(id: string, target: EntityEditTarget): void {
   useToolStore.getState().setInteraction({ mode: 'EDITING_ENTITY', elementId: id, target });
 }
 
+/** Opens the in-place class editor on the name, a member, or a new member to insert. */
+export function startUmlClassEditing(id: string, target: UmlClassEditTarget): void {
+  const element = canvas().elements[id];
+  if (element?.type !== 'UML_CLASS' || isEffectivelyLocked(canvas().elements, id) || !canEdit()) {
+    return;
+  }
+  selection().select([id]);
+  useToolStore.getState().setInteraction({ mode: 'EDITING_UML_CLASS', elementId: id, target });
+}
+
 /**
  * Double click: selects inside a selected group; otherwise edits text (or a frame title, or the entity cell under
  * `point`, in world coordinates), plays a video card in place, or opens a link card in a new tab.
@@ -790,6 +802,14 @@ export function activateElement(id: string, point?: Point): void {
     }
     const column = cell ? element.properties.columns[cell.row] : undefined;
     if (cell && column) startEntityEditing(id, { columnId: column.id, cell: cell.cell });
+    return;
+  }
+  if (element.type === 'UML_CLASS') {
+    const part = point ? umlClassPartAt(element, point) : null;
+    if (part === 'name' || part === null) startUmlClassEditing(id, 'name');
+    else if ('memberId' in part) startUmlClassEditing(id, part);
+    // An empty spot of a compartment adds a member at its end.
+    else startUmlClassEditing(id, { insertInto: part.section, after: null });
     return;
   }
   startTextEditing(id);

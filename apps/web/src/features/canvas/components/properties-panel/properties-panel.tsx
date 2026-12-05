@@ -10,6 +10,7 @@ import type {
   ImageElement,
   LinkElement,
   TextElement,
+  UmlClassElement,
 } from '@board/contracts';
 import {
   ArrowheadSchema,
@@ -18,6 +19,7 @@ import {
   connectorLabel,
   ELEMENT_MIN_SIZE,
   FRAME_TITLE_MAX_LENGTH,
+  UML_STEREOTYPE_MAX_LENGTH,
 } from '@board/contracts';
 import { resizeKeepingRatio, rotateAroundCenter } from '@board/canvas-engine';
 import { Button } from '@board/ui/components/button';
@@ -74,13 +76,20 @@ import {
   currentColor,
   ELEMENT_LABEL,
   FONT_SIZES,
+  hasDerivedHeight,
   paletteFor,
   textAppearance,
   toBox,
 } from '../../model/element-model';
 import { setEntityFontSize } from '../../model/entity-commands';
+import {
+  setUmlClassAbstract,
+  setUmlClassFontSize,
+  setUmlClassStereotype,
+} from '../../model/uml-class-commands';
 import { useCanvasStore, useMediaStore, useSelectionStore } from '../../stores';
 import { EntityColumns } from './entity-columns';
+import { UmlClassMembers } from './uml-class-members';
 import {
   ChoiceGroup,
   ColorSwatches,
@@ -470,32 +479,98 @@ function LinkSection({ element }: { element: LinkElement }) {
 }
 
 function EntitySection({ element }: { element: EntityElement }) {
-  const sizeId = useId();
-  const size = element.properties.fontSize;
-  const sizes = (FONT_SIZES as readonly number[]).includes(size)
-    ? FONT_SIZES
-    : [...FONT_SIZES, size].sort((a, b) => a - b);
   return (
     <>
       <Section title="Entity">
-        <label htmlFor={sizeId} className="grid gap-1 text-xs text-muted-foreground">
-          Font size
-          <Select
-            id={sizeId}
-            value={String(size)}
-            className="h-9 text-foreground"
-            onChange={(event) => setEntityFontSize(element.id, Number(event.target.value))}
-          >
-            {sizes.map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </Select>
-        </label>
+        <FontSizeSelect
+          value={element.properties.fontSize}
+          onChange={(size) => setEntityFontSize(element.id, size)}
+        />
       </Section>
       <Section title="Columns">
         <EntityColumns element={element} />
+      </Section>
+    </>
+  );
+}
+
+function FontSizeSelect({ value, onChange }: { value: number; onChange: (size: number) => void }) {
+  const id = useId();
+  const sizes = (FONT_SIZES as readonly number[]).includes(value)
+    ? FONT_SIZES
+    : [...FONT_SIZES, value].sort((a, b) => a - b);
+  return (
+    <label htmlFor={id} className="grid gap-1 text-xs text-muted-foreground">
+      Font size
+      <Select
+        id={id}
+        value={String(value)}
+        className="h-9 text-foreground"
+        onChange={(event) => onChange(Number(event.target.value))}
+      >
+        {sizes.map((size) => (
+          <option key={size} value={size}>
+            {size}
+          </option>
+        ))}
+      </Select>
+    </label>
+  );
+}
+
+function StereotypeField({ element }: { element: UmlClassElement }) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    setDraft(null);
+    setUmlClassStereotype(element.id, draft);
+  };
+  return (
+    <label htmlFor={id} className="grid gap-1 text-xs text-muted-foreground">
+      Stereotype
+      <input
+        id={id}
+        value={draft ?? element.properties.stereotype}
+        placeholder="e.g. interface"
+        maxLength={UML_STEREOTYPE_MAX_LENGTH}
+        spellCheck={false}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') commit();
+          if (event.key === 'Escape') setDraft(null);
+        }}
+        className="h-8 w-full rounded-md border bg-transparent px-2 text-sm text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+      />
+    </label>
+  );
+}
+
+function UmlClassSection({ element }: { element: UmlClassElement }) {
+  return (
+    <>
+      <Section title="Class">
+        <StereotypeField key={element.id} element={element} />
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={element.properties.abstract}
+            onChange={(event) => setUmlClassAbstract(element.id, event.target.checked)}
+            className="accent-primary"
+          />
+          Abstract (name in italics)
+        </label>
+        <FontSizeSelect
+          value={element.properties.fontSize}
+          onChange={(size) => setUmlClassFontSize(element.id, size)}
+        />
+      </Section>
+      <Section title="Attributes">
+        <UmlClassMembers key={`${element.id}:a`} element={element} section="attributes" />
+      </Section>
+      <Section title="Methods">
+        <UmlClassMembers key={`${element.id}:m`} element={element} section="methods" />
       </Section>
     </>
   );
@@ -529,6 +604,8 @@ function TypeSection({ element }: { element: CanvasElement }) {
       return null;
     case 'ENTITY':
       return <EntitySection element={element} />;
+    case 'UML_CLASS':
+      return <UmlClassSection element={element} />;
   }
 }
 
@@ -595,8 +672,8 @@ function GeometrySection({ element }: { element: CanvasElement }) {
   const [keepRatio, setKeepRatio] = useState(false);
   const min = ELEMENT_MIN_SIZE[element.type];
   const frame = element.type === 'FRAME';
-  // An entity's height is derived from its rows, so only its width is editable.
-  const entity = element.type === 'ENTITY';
+  // An entity's or class's height is derived from its rows, so only its width is editable.
+  const entity = hasDerivedHeight(element.type);
   const resize = (change: { width?: number; height?: number }) => {
     const size = keepRatio
       ? resizeKeepingRatio(element, change, min)

@@ -40,3 +40,29 @@ describe('toolbar entity button', () => {
     expect(screen.queryByRole('button', { name: 'Entity' })).toBeNull();
   });
 });
+
+describe('toolbar UML menu', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+  afterEach(cleanup);
+
+  it('sits after the Entity button and picks the class tool', () => {
+    render(<ToolBar />);
+    const entity = screen.getByRole('button', { name: 'Entity' });
+    const uml = screen.getByRole('button', { name: 'UML' });
+    expect(entity.nextElementSibling).toBe(uml.parentElement);
+    fireEvent.click(uml);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Class' }));
+    expect(useToolStore.getState().activeTool).toBe('uml-class');
+    expect(uml.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('is hidden without edit permission', () => {
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: false });
+    render(<ToolBar />);
+    expect(screen.queryByRole('button', { name: 'UML' })).toBeNull();
+  });
+});

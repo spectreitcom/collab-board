@@ -7,6 +7,7 @@ import {
   ELEMENT_MAX_SIZE,
   ELEMENT_MIN_SIZE,
   type EditableElementType,
+  type ElementProperties,
   type EntityProperties,
   type FontFamily,
   type FontStyle,
@@ -20,6 +21,7 @@ import {
   type StickyNoteProperties,
   type TextProperties,
   type TextStyle,
+  type UmlClassProperties,
   VIDEO_PROVIDER_NAME,
 } from '@board/contracts';
 import {
@@ -34,6 +36,7 @@ import {
   pointsToFlat,
   type Rect,
   subprocessInset,
+  umlClassHeight,
 } from '@board/canvas-engine';
 
 export interface ElementContext {
@@ -47,7 +50,7 @@ export interface ElementContext {
 /** Element types with editable text. */
 export type TextElementType = 'STICKY_NOTE' | 'TEXT' | ShapeElementType;
 /** Element types placed as a box with default properties (sticky notes, text, shapes and entities). */
-export type BoxElementType = TextElementType | 'ENTITY';
+export type BoxElementType = TextElementType | 'ENTITY' | 'UML_CLASS';
 
 export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: number }> = {
   STICKY_NOTE: { width: 200, height: 200 },
@@ -62,6 +65,11 @@ export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: numbe
   PREPARATION: { width: 160, height: 120 },
   // Entity height is derived from the font size and the column count (one column when created).
   ENTITY: { width: 240, height: entityHeight(14, 1) },
+  // A class's height is derived too (empty compartments when created).
+  UML_CLASS: {
+    width: 240,
+    height: umlClassHeight({ fontSize: 14, stereotype: false, attributes: 0, methods: 0 }),
+  },
 };
 
 /** Link cards: compact without a picture, taller with a 16:9 thumbnail. */
@@ -98,6 +106,8 @@ export const FRAME_COLORS = [
 ] as const;
 /** Entity header fills: the shape palette without `transparent`. */
 export const ENTITY_HEADER_COLORS = SHAPE_FILLS.filter((color) => color !== 'transparent');
+/** Class header fills: the class default (light amber) first, then the entity header palette. */
+export const UML_CLASS_HEADER_COLORS = ['#fef3c7', ...ENTITY_HEADER_COLORS] as const;
 export const HIGHLIGHTER_COLORS = ['#facc15', '#4ade80', '#f472b6', '#60a5fa', '#fb923c'] as const;
 
 export const PEN_STYLE: Record<FreehandTool, { color: string; width: number; opacity: number }> = {
@@ -185,6 +195,7 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   IMAGE: 'Image',
   LINK: 'Link',
   ENTITY: 'Entity',
+  UML_CLASS: 'Class',
   FREEHAND: 'Drawing',
   CONNECTOR: 'Connector',
   FRAME: 'Frame',
@@ -287,34 +298,71 @@ const ENTITY_DEFAULTS: Omit<EntityProperties, 'columns'> = {
   fontSize: 14,
 };
 
+const UML_CLASS_DEFAULTS: UmlClassProperties = {
+  name: 'ClassName',
+  stereotype: '',
+  abstract: false,
+  attributes: [],
+  methods: [],
+  headerColor: UML_CLASS_HEADER_COLORS[0],
+  fillColor: '#ffffff',
+  strokeColor: '#1e293b',
+  textColor: '#111827',
+  fontSize: 14,
+};
+
 /** A new, non-empty column id (contract: 1–32 characters, unique within the entity). */
 export function newEntityColumnId(): string {
   return crypto.randomUUID().replaceAll('-', '').slice(0, 16);
 }
 
-const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+/** A new UML class member id (contract: 1–32 characters, unique within the class). */
+export const newUmlMemberId = newEntityColumnId;
 
-/** What an entity's height is derived from. */
-export interface EntityShape {
-  fontSize: number;
-  rowCount: number;
+/** Element types whose height is derived from their properties (rows); they are never rotated. */
+export type DerivedHeightType = 'ENTITY' | 'UML_CLASS';
+
+export function hasDerivedHeight(type: EditableElementType): type is DerivedHeightType {
+  return type === 'ENTITY' || type === 'UML_CLASS';
 }
+
+/** Height derived from (complete) properties of an entity or a class; undefined for other types. */
+export function derivedHeightOf(
+  type: EditableElementType,
+  properties: ElementProperties,
+): number | undefined {
+  if (type === 'ENTITY') {
+    const p = properties as EntityProperties;
+    return entityHeight(p.fontSize, p.columns.length);
+  }
+  if (type === 'UML_CLASS') {
+    const p = properties as UmlClassProperties;
+    return umlClassHeight({
+      fontSize: p.fontSize,
+      stereotype: p.stereotype !== '',
+      attributes: p.attributes.length,
+      methods: p.methods.length,
+    });
+  }
+  return undefined;
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
 /**
  * Keeps geometry inside the contract's limits: finite, clamped coordinates, type minimum sizes, [0, 360) rotation.
- * Entities are never rotated, and with `entity` their height is derived from the font size and column count.
+ * Entities and classes are never rotated, and `derivedHeight` (from their rows) replaces the box height.
  */
-export function normalizeBox(type: EditableElementType, box: Box, entity?: EntityShape): Box {
+export function normalizeBox(type: EditableElementType, box: Box, derivedHeight?: number): Box {
   const min = ELEMENT_MIN_SIZE[type];
   const finite = (value: number, fallback: number) => (Number.isFinite(value) ? value : fallback);
-  const height =
-    type === 'ENTITY' && entity ? entityHeight(entity.fontSize, entity.rowCount) : box.height;
+  const height = derivedHeight ?? box.height;
   return {
     x: clamp(finite(box.x, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
     y: clamp(finite(box.y, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
     width: clamp(finite(box.width, min.width), min.width, ELEMENT_MAX_SIZE),
     height: clamp(finite(height, min.height), min.height, ELEMENT_MAX_SIZE),
-    rotation: type === 'ENTITY' ? 0 : normalizeRotation(finite(box.rotation, 0)),
+    rotation: hasDerivedHeight(type) ? 0 : normalizeRotation(finite(box.rotation, 0)),
   };
 }
 
@@ -366,11 +414,14 @@ export function createElement(
       return { ...base, type, properties: { ...SHAPE_DEFAULTS } };
     case 'ENTITY': {
       const columns = [{ id: newEntityColumnId(), name: 'id', type: 'uuid', pk: true, fk: false }];
-      const box = normalizeBox(type, base, {
-        fontSize: ENTITY_DEFAULTS.fontSize,
-        rowCount: columns.length,
-      });
-      return { ...base, ...box, type, properties: { ...ENTITY_DEFAULTS, columns } };
+      const properties = { ...ENTITY_DEFAULTS, columns };
+      const box = normalizeBox(type, base, derivedHeightOf(type, properties));
+      return { ...base, ...box, type, properties };
+    }
+    case 'UML_CLASS': {
+      const properties = { ...UML_CLASS_DEFAULTS };
+      const box = normalizeBox(type, base, derivedHeightOf(type, properties));
+      return { ...base, ...box, type, properties };
     }
   }
 }
@@ -580,6 +631,7 @@ export function hitShapeOf(type: EditableElementType): HitShape {
     case 'IMAGE':
     case 'LINK':
     case 'ENTITY':
+    case 'UML_CLASS':
     case 'FREEHAND':
     case 'CONNECTOR':
     case 'FRAME':
@@ -635,6 +687,7 @@ export function textOf(element: CanvasElement): string | null {
     case 'PREPARATION':
       return element.properties.text;
     case 'ENTITY':
+    case 'UML_CLASS':
       return element.properties.name;
     case 'IMAGE':
     case 'LINK':
@@ -661,6 +714,10 @@ export function describeElement(element: CanvasElement): string {
     case 'ENTITY': {
       const name = element.properties.name.trim();
       return name ? `Entity: ${name}` : 'Entity';
+    }
+    case 'UML_CLASS': {
+      const name = element.properties.name.trim();
+      return name ? `Class: ${name}` : 'Class';
     }
     case 'FREEHAND':
       return element.properties.tool === 'highlighter' ? 'Highlight' : 'Drawing';
@@ -713,6 +770,7 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
     case 'CONNECTOR':
       return 'strokeColor';
     case 'ENTITY':
+    case 'UML_CLASS':
       return 'headerColor';
     case 'IMAGE':
     case 'LINK':
@@ -741,6 +799,7 @@ export function currentColor(element: CanvasElement): string | null {
     case 'CONNECTOR':
       return element.properties.strokeColor;
     case 'ENTITY':
+    case 'UML_CLASS':
       return element.properties.headerColor;
     case 'IMAGE':
     case 'LINK':
@@ -773,6 +832,8 @@ export function paletteFor(element: CanvasElement): readonly string[] {
       return FRAME_COLORS;
     case 'ENTITY':
       return ENTITY_HEADER_COLORS;
+    case 'UML_CLASS':
+      return UML_CLASS_HEADER_COLORS;
     case 'IMAGE':
     case 'LINK':
     case 'GROUP':

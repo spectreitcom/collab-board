@@ -1,7 +1,7 @@
 import { type Point, rectFromPoints } from '@board/canvas-engine';
 
 import { addElement } from '../model/editor-commands';
-import { type BoxElementType, DEFAULT_SIZE } from '../model/element-model';
+import { type BoxElementType, DEFAULT_SIZE, hasDerivedHeight } from '../model/element-model';
 import { IDLE, type ToolId, useToolStore, useViewportStore } from '../stores';
 import type { CanvasTool } from './types';
 
@@ -19,7 +19,7 @@ function drawnRect(origin: Point, current: Point, square: boolean) {
 
 /**
  * Click places an element with its default size centred on the pointer; dragging draws it. Afterwards the select
- * tool is active again and text-first elements open the text editor and entities the name editor.
+ * tool is active again and text-first elements open the text editor, entities and classes the name editor.
  */
 export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool {
   return {
@@ -40,8 +40,12 @@ export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool 
       const { interaction } = tools;
       if (interaction.mode !== 'DRAWING') return;
       const zoom = useViewportStore.getState().viewport.zoom;
-      // An entity's height is always derived, so a drag only chooses its width (and top-left corner).
-      let rect = drawnRect(interaction.origin, ctx.world, ctx.shiftKey && elementType !== 'ENTITY');
+      // An entity's or class's height is always derived, so a drag only chooses its width (and top-left corner).
+      let rect = drawnRect(
+        interaction.origin,
+        ctx.world,
+        ctx.shiftKey && !hasDerivedHeight(elementType),
+      );
       if (Math.max(rect.width, rect.height) * zoom < CLICK_TOLERANCE) {
         const size = DEFAULT_SIZE[elementType];
         rect = {
@@ -56,6 +60,8 @@ export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool 
         tools.setInteraction({ mode: 'EDITING_TEXT', elementId: element.id });
       } else if (element && elementType === 'ENTITY') {
         tools.setInteraction({ mode: 'EDITING_ENTITY', elementId: element.id, target: 'name' });
+      } else if (element && elementType === 'UML_CLASS') {
+        tools.setInteraction({ mode: 'EDITING_UML_CLASS', elementId: element.id, target: 'name' });
       } else {
         tools.setInteraction(IDLE);
       }

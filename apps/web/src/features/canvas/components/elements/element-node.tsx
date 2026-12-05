@@ -5,7 +5,7 @@ import { Group } from 'react-konva';
 
 import { activateElement } from '../../model/editor-commands';
 import { isEffectivelyLocked } from '../../model/hierarchy';
-import { useCanvasStore, useToolStore } from '../../stores';
+import { isEditingElement, useCanvasStore, useToolStore } from '../../stores';
 import { onElementDragEnd, onElementDragMove, onElementDragStart } from '../../utils/element-drag';
 import { ElementBody } from './element-body';
 
@@ -21,11 +21,7 @@ export const ElementNode = memo(function ElementNode({ id }: { id: string }) {
   const locked = useCanvasStore((s) => isEffectivelyLocked(s.elements, id));
   const canEdit = useCanvasStore((s) => s.session?.canEdit ?? false);
   const selectToolActive = useToolStore((s) => s.activeTool === 'select' && !s.spacePressed);
-  const editing = useToolStore(
-    (s) =>
-      (s.interaction.mode === 'EDITING_TEXT' || s.interaction.mode === 'EDITING_ENTITY') &&
-      s.interaction.elementId === id,
-  );
+  const editing = useToolStore((s) => isEditingElement(s.interaction, id));
   if (!element) return null;
 
   return (

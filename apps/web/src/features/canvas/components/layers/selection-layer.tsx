@@ -6,7 +6,7 @@ import {
   rectFromPoints,
 } from '@board/canvas-engine';
 import type Konva from 'konva';
-import type { ConnectorElement } from '@board/contracts';
+import type { CanvasElement, ConnectorElement } from '@board/contracts';
 import { pointsToFlat, resolveConnector } from '@board/canvas-engine';
 import { memo, useEffect, useRef } from 'react';
 import { Arrow, Circle, Layer, Line, Rect, Transformer } from 'react-konva';
@@ -18,8 +18,7 @@ import {
   refreshFrameMembership,
   updateElements,
 } from '../../model/editor-commands';
-import { PEN_STYLE } from '../../model/element-model';
-import { withEntityHeight } from '../../model/entity-layout';
+import { derivedHeightOf, hasDerivedHeight, PEN_STYLE } from '../../model/element-model';
 import { isEffectivelyLocked } from '../../model/hierarchy';
 import {
   type ElementPatch,
@@ -46,6 +45,11 @@ const ALL_ANCHORS = [
   'bottom-right',
 ];
 const ENTITY_ANCHORS = ['middle-left', 'middle-right'];
+
+/** Entities and classes: height derived from their rows, never rotated. */
+function derivesHeight(element: CanvasElement | undefined): boolean {
+  return element !== undefined && hasDerivedHeight(element.type);
+}
 
 /** Transformer for the editable part of the selection, plus the marquee and drawing previews. */
 export const SelectionLayer = memo(function SelectionLayer() {
@@ -90,12 +94,10 @@ function SelectionTransformer() {
   const hasFrame = useCanvasStore((s) =>
     selectedIds.some((id) => s.elements[id]?.type === 'FRAME'),
   );
-  // Entities never rotate; alone they resize only in width (their height is derived).
-  const hasEntity = useCanvasStore((s) =>
-    selectedIds.some((id) => s.elements[id]?.type === 'ENTITY'),
-  );
+  // Entities and classes never rotate; alone they resize only in width (their height is derived).
+  const hasEntity = useCanvasStore((s) => selectedIds.some((id) => derivesHeight(s.elements[id])));
   const onlyEntities = useCanvasStore(
-    (s) => selectedIds.length > 0 && selectedIds.every((id) => s.elements[id]?.type === 'ENTITY'),
+    (s) => selectedIds.length > 0 && selectedIds.every((id) => derivesHeight(s.elements[id])),
   );
 
   useEffect(() => {
@@ -181,11 +183,10 @@ function SelectionTransformer() {
             ELEMENT_MIN_SIZE[element.type],
           );
           node.scale({ x: 1, y: 1 });
-          // A mixed selection may scale an entity vertically: its height is re-derived instead.
+          // A mixed selection may scale an entity or class vertically: its height is re-derived instead.
+          const derived = derivedHeightOf(element.type, element.properties);
           patches[element.id] =
-            element.type === 'ENTITY'
-              ? { ...box, height: withEntityHeight(element).height, rotation: 0 }
-              : box;
+            derived === undefined ? box : { ...box, height: derived, rotation: 0 };
         }
         updateElements(patches);
         // A resized frame takes in the elements now inside it and lets go of the others.

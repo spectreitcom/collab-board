@@ -1,4 +1,5 @@
 import { CanvasElementSchema } from '@board/contracts';
+import { entityHeight } from '@board/canvas-engine';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -11,8 +12,10 @@ import {
   createLinkElement,
   currentColor,
   DEFAULT_SIZE,
+  derivedHeightOf,
   describeElement,
   ELEMENT_LABEL,
+  hasDerivedHeight,
   hitShapeOf,
   isTextElementType,
   imageInsertSize,
@@ -297,11 +300,45 @@ describe('entities', () => {
     const box = normalizeBox(
       'ENTITY',
       { x: 0, y: 0, width: 300, height: 999, rotation: 45 },
-      { fontSize: 14, rowCount: 3 },
+      entityHeight(14, 3),
     );
     expect(box.rotation).toBe(0);
     expect(box.width).toBe(300);
     expect(box.height).toBeCloseTo(114.8);
+  });
+
+  it('creates a class with empty compartments and a derived height, never rotated', () => {
+    const umlClass = createElement('UML_CLASS', rect, context);
+    if (umlClass.type !== 'UML_CLASS') throw new Error('expected a class');
+    expect(umlClass.properties).toMatchObject({
+      name: 'ClassName',
+      stereotype: '',
+      abstract: false,
+      attributes: [],
+      methods: [],
+    });
+    expect(umlClass.height).toBeCloseTo(DEFAULT_SIZE.UML_CLASS.height);
+    expect(hasDerivedHeight('UML_CLASS')).toBe(true);
+    expect(hasDerivedHeight('RECTANGLE')).toBe(false);
+    expect(normalizeBox('UML_CLASS', { ...umlClass, rotation: 30 }).rotation).toBe(0);
+    expect(describeElement(umlClass)).toBe('Class: ClassName');
+    expect(textOf(umlClass)).toBe('ClassName');
+    expect(colorPropertyOf(umlClass)).toBe('headerColor');
+    expect(paletteFor(umlClass)[0]).toBe(currentColor(umlClass));
+  });
+
+  it('derives the class height from the stereotype and member counts', () => {
+    const umlClass = createElement('UML_CLASS', rect, context);
+    if (umlClass.type !== 'UML_CLASS') throw new Error('expected a class');
+    const member = { id: 'a', text: 'x', static: false };
+    const plain = derivedHeightOf('UML_CLASS', umlClass.properties)!;
+    const more = derivedHeightOf('UML_CLASS', {
+      ...umlClass.properties,
+      stereotype: 'interface',
+      attributes: [member],
+    })!;
+    expect(more).toBeGreaterThan(plain);
+    expect(derivedHeightOf('RECTANGLE', umlClass.properties)).toBeUndefined();
   });
 
   it('describes entities, exposes the name as text and colours the header', () => {

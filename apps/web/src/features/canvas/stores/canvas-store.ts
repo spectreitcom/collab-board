@@ -1,10 +1,15 @@
-import type { CanvasElement, ElementProperties, EntityProperties } from '@board/contracts';
+import type { CanvasElement, ElementProperties } from '@board/contracts';
 import { scaleFlatPoints, sortByOrder } from '@board/canvas-engine';
 import { create } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 
 import { connectorGeometry, isAttachedTo } from '../model/connectors';
-import { type EntityShape, normalizeBox, withPropertyDefaults } from '../model/element-model';
+import {
+  derivedHeightOf,
+  hasDerivedHeight,
+  normalizeBox,
+  withPropertyDefaults,
+} from '../model/element-model';
 import {
   ancestorsOf,
   childrenIndex,
@@ -216,15 +221,13 @@ export const useCanvasStore = create<CanvasState>()(
           if (!element) continue;
           const { properties, ...fields } = patch;
           const previous = { width: element.width, height: element.height };
-          // An entity's height follows its (possibly patched) font size and column count.
-          let entity: EntityShape | undefined;
-          if (element.type === 'ENTITY') {
-            const next = properties as Partial<EntityProperties> | undefined;
-            entity = {
-              fontSize: next?.fontSize ?? element.properties.fontSize,
-              rowCount: (next?.columns ?? element.properties.columns).length,
-            };
-          }
+          // An entity's or class's height follows its (possibly patched) font size and rows.
+          const derivedHeight = hasDerivedHeight(element.type)
+            ? derivedHeightOf(element.type, {
+                ...element.properties,
+                ...properties,
+              } as ElementProperties)
+            : undefined;
           const box = normalizeBox(
             element.type,
             {
@@ -234,7 +237,7 @@ export const useCanvasStore = create<CanvasState>()(
               height: fields.height ?? element.height,
               rotation: fields.rotation ?? element.rotation,
             },
-            entity,
+            derivedHeight,
           );
           Object.assign(element, box);
           if (fields.opacity !== undefined)
