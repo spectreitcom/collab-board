@@ -39,6 +39,8 @@ export const ShapeElementTypeSchema = z.enum([
   'PARALLELOGRAM',
   'SUBPROCESS',
   'PREPARATION',
+  /** UML final state (bullseye). */
+  'FINAL_STATE',
 ]);
 export type ShapeElementType = z.infer<typeof ShapeElementTypeSchema>;
 
@@ -72,6 +74,7 @@ export const ELEMENT_MIN_SIZE: Readonly<
   PARALLELOGRAM: { width: 4, height: 4 },
   SUBPROCESS: { width: 4, height: 4 },
   PREPARATION: { width: 4, height: 4 },
+  FINAL_STATE: { width: 4, height: 4 },
   IMAGE: { width: 16, height: 16 },
   LINK: { width: 160, height: 60 },
   ENTITY: { width: 120, height: 4 },
@@ -492,6 +495,7 @@ export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.
   PARALLELOGRAM: ShapePropertiesSchema,
   SUBPROCESS: ShapePropertiesSchema,
   PREPARATION: ShapePropertiesSchema,
+  FINAL_STATE: ShapePropertiesSchema,
   IMAGE: ImagePropertiesSchema,
   LINK: LinkPropertiesSchema,
   ENTITY: EntityPropertiesSchema,

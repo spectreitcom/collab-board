@@ -345,7 +345,7 @@ describe('flowchart symbol elements', () => {
     textAlign: 'center',
   };
 
-  it.each(['TERMINATOR', 'PARALLELOGRAM', 'SUBPROCESS', 'PREPARATION'] as const)(
+  it.each(['TERMINATOR', 'PARALLELOGRAM', 'SUBPROCESS', 'PREPARATION', 'FINAL_STATE'] as const)(
     'accepts %s with shape properties and a 4x4 minimum size',
     (type) => {
       const element = { ...note, type, width: 160, height: 120, properties: shape };

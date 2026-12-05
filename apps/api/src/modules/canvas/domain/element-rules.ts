@@ -15,6 +15,7 @@ export const ELEMENT_TYPES = [
   'PARALLELOGRAM',
   'SUBPROCESS',
   'PREPARATION',
+  'FINAL_STATE',
   'IMAGE',
   'LINK',
   'ENTITY',

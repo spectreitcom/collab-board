@@ -12,6 +12,7 @@ export const CanvasElementTypeSchema = z.enum([
   'PARALLELOGRAM',
   'SUBPROCESS',
   'PREPARATION',
+  'FINAL_STATE',
   'LINE',
   'ARROW',
   'CONNECTOR',

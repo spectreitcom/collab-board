@@ -249,6 +249,43 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     });
   });
 
+  it('round-trips a UML final state', async () => {
+    const { owner, board } = await setup();
+    const final: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'FINAL_STATE',
+      x: 0,
+      y: 0,
+      width: 32,
+      height: 32,
+      rotation: 0,
+      orderKey: 'a0',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        fillColor: '#ffffff',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        borderRadius: 0,
+        borderStyle: 'solid',
+        text: '',
+        textColor: '#111827',
+        fontSize: 16,
+        textAlign: 'center',
+      },
+    };
+    await submit(owner, batch(board.id, [create(final)])).expect(200);
+    const snapshot = bodyOf<CanvasSnapshot>(
+      await owner.get(`/boards/${board.id}/canvas`).expect(200),
+    );
+    expect(snapshot.elements.find((e) => e.id === final.id)).toMatchObject({
+      type: 'FINAL_STATE',
+      width: 32,
+    });
+  });
+
   it('round-trips a UML class with stereotype and members', async () => {
     const { owner, board } = await setup();
     const umlClass: CanvasElementDraft = {
