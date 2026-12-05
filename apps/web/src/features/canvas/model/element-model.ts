@@ -63,6 +63,7 @@ export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: numbe
   PARALLELOGRAM: { width: 160, height: 120 },
   SUBPROCESS: { width: 160, height: 120 },
   PREPARATION: { width: 160, height: 120 },
+  FINAL_STATE: { width: 32, height: 32 },
   // Entity height is derived from the font size and the column count (one column when created).
   ENTITY: { width: 240, height: entityHeight(14, 1) },
   // A class's height is derived too (empty compartments when created).
@@ -149,6 +150,7 @@ const TEXT_PADDING: Record<TextElementType, number> = {
   PARALLELOGRAM: 8,
   SUBPROCESS: 8,
   PREPARATION: 8,
+  FINAL_STATE: 4,
 };
 
 /**
@@ -171,6 +173,7 @@ export function textInsets(
       return { x: base + subprocessInset(width), y: base };
     case 'PREPARATION':
       return { x: base + preparationDepth(width, height), y: base };
+    case 'FINAL_STATE':
     case 'STICKY_NOTE':
     case 'TEXT':
     case 'RECTANGLE':
@@ -192,6 +195,7 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   PARALLELOGRAM: 'Input / output',
   SUBPROCESS: 'Subprocess',
   PREPARATION: 'Loop',
+  FINAL_STATE: 'Final state',
   IMAGE: 'Image',
   LINK: 'Link',
   ENTITY: 'Entity',
@@ -288,6 +292,40 @@ const SHAPE_DEFAULTS: ShapeProperties = {
   fontSize: 18,
   textAlign: 'center',
 };
+
+/** Dark outline and fill of UML pseudo-states (initial and final state, fork / join bars). */
+const UML_DARK = { strokeColor: '#111827', fillColor: '#111827' } as const;
+
+/** A tool's variant of a box element: its size when placed with a click, property overrides, and whether its text
+ * editor opens right after it is created. */
+export interface ElementPreset {
+  type: BoxElementType;
+  size: { width: number; height: number };
+  properties?: Partial<ShapeProperties>;
+  editText?: boolean;
+}
+
+/** UML state diagram symbols (spec 8b.4 part 2): presets of existing shapes, plus the final-state bullseye. */
+export const UML_STATE_PRESETS = {
+  'uml-state': {
+    type: 'RECTANGLE',
+    size: { width: 160, height: 80 },
+    properties: { borderRadius: 16, fillColor: '#ffffff', strokeColor: '#111827', fontSize: 16 },
+    editText: true,
+  },
+  'uml-initial': { type: 'ELLIPSE', size: { width: 28, height: 28 }, properties: { ...UML_DARK } },
+  'uml-final': { type: 'FINAL_STATE', size: { width: 32, height: 32 } },
+  'uml-choice': {
+    type: 'DIAMOND',
+    size: { width: 40, height: 40 },
+    properties: { fillColor: '#ffffff', strokeColor: '#111827' },
+  },
+  'uml-fork': {
+    type: 'RECTANGLE',
+    size: { width: 120, height: 8 },
+    properties: { ...UML_DARK, borderRadius: 2 },
+  },
+} as const satisfies Record<string, ElementPreset>;
 
 const ENTITY_DEFAULTS: Omit<EntityProperties, 'columns'> = {
   name: 'table',
@@ -412,6 +450,12 @@ export function createElement(
     case 'SUBPROCESS':
     case 'PREPARATION':
       return { ...base, type, properties: { ...SHAPE_DEFAULTS } };
+    case 'FINAL_STATE':
+      return {
+        ...base,
+        type,
+        properties: { ...SHAPE_DEFAULTS, ...UML_DARK, fillColor: '#ffffff' },
+      };
     case 'ENTITY': {
       const columns = [{ id: newEntityColumnId(), name: 'id', type: 'uuid', pk: true, fk: false }];
       const properties = { ...ENTITY_DEFAULTS, columns };
@@ -624,6 +668,8 @@ export function hitShapeOf(type: EditableElementType): HitShape {
       return 'parallelogram';
     case 'PREPARATION':
       return 'preparation';
+    case 'FINAL_STATE':
+      return 'ellipse';
     case 'SUBPROCESS':
     case 'STICKY_NOTE':
     case 'TEXT':
@@ -651,7 +697,8 @@ export function isTextElementType(type: EditableElementType): type is TextElemen
     type === 'TERMINATOR' ||
     type === 'PARALLELOGRAM' ||
     type === 'SUBPROCESS' ||
-    type === 'PREPARATION'
+    type === 'PREPARATION' ||
+    type === 'FINAL_STATE'
   );
 }
 
@@ -685,6 +732,7 @@ export function textOf(element: CanvasElement): string | null {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'FINAL_STATE':
       return element.properties.text;
     case 'ENTITY':
     case 'UML_CLASS':
@@ -738,7 +786,8 @@ export function describeElement(element: CanvasElement): string {
     case 'TERMINATOR':
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
-    case 'PREPARATION': {
+    case 'PREPARATION':
+    case 'FINAL_STATE': {
       const text = element.properties.text.trim();
       const label = ELEMENT_LABEL[element.type];
       return text ? `${label}: ${text}` : label;
@@ -765,6 +814,7 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'FINAL_STATE':
       return 'fillColor';
     case 'FREEHAND':
     case 'CONNECTOR':
@@ -794,6 +844,7 @@ export function currentColor(element: CanvasElement): string | null {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'FINAL_STATE':
       return element.properties.fillColor;
     case 'FREEHAND':
     case 'CONNECTOR':
@@ -827,6 +878,7 @@ export function paletteFor(element: CanvasElement): readonly string[] {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'FINAL_STATE':
       return SHAPE_FILLS;
     case 'FRAME':
       return FRAME_COLORS;

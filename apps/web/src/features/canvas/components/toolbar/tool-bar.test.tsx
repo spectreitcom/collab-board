@@ -60,6 +60,21 @@ describe('toolbar UML menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
+  it('lists the class and the state diagram symbols', () => {
+    render(<ToolBar />);
+    fireEvent.click(screen.getByRole('button', { name: 'UML' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Class',
+      'State',
+      'Initial state',
+      'Final state',
+      'Choice',
+      'Fork / join',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Final state' }));
+    expect(useToolStore.getState().activeTool).toBe('uml-final');
+  });
+
   it('is hidden without edit permission', () => {
     useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: false });
     render(<ToolBar />);

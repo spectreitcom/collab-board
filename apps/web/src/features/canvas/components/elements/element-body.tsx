@@ -124,6 +124,7 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'FINAL_STATE':
       return <ShapeBody element={element} hideText={hideText} />;
     case 'IMAGE':
       return <ImageBody element={element} />;
@@ -474,6 +475,29 @@ function ShapeBody({ element, hideText }: { element: ShapeElement; hideText: boo
           closed
           {...common}
         />
+      );
+      break;
+    case 'FINAL_STATE':
+      // Bullseye: the ring takes the fill and stroke, the dot inside the stroke colour.
+      outline = (
+        <>
+          <Ellipse
+            x={width / 2}
+            y={height / 2}
+            radiusX={width / 2}
+            radiusY={height / 2}
+            {...common}
+          />
+          <Ellipse
+            x={width / 2}
+            y={height / 2}
+            radiusX={width * 0.275}
+            radiusY={height * 0.275}
+            fill={p.strokeColor === 'transparent' ? '#111827' : p.strokeColor}
+            listening={false}
+            perfectDrawEnabled={false}
+          />
+        </>
       );
       break;
     case 'SUBPROCESS': {

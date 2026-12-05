@@ -17,6 +17,7 @@ import {
   ELEMENT_LABEL,
   hasDerivedHeight,
   hitShapeOf,
+  isNextStepSource,
   isTextElementType,
   imageInsertSize,
   konvaFontStyle,
@@ -325,6 +326,18 @@ describe('entities', () => {
     expect(textOf(umlClass)).toBe('ClassName');
     expect(colorPropertyOf(umlClass)).toBe('headerColor');
     expect(paletteFor(umlClass)[0]).toBe(currentColor(umlClass));
+  });
+
+  it('creates a final state as a 32x32 bullseye shape that is not a next-step source', () => {
+    const final = createElement('FINAL_STATE', rect, context);
+    expect(final.properties).toMatchObject({ fillColor: '#ffffff', strokeColor: '#111827' });
+    expect(DEFAULT_SIZE.FINAL_STATE).toEqual({ width: 32, height: 32 });
+    expect(ELEMENT_LABEL.FINAL_STATE).toBe('Final state');
+    expect(hitShapeOf('FINAL_STATE')).toBe('ellipse');
+    expect(isTextElementType('FINAL_STATE')).toBe(true);
+    expect(isNextStepSource('FINAL_STATE')).toBe(false);
+    expect(describeElement(final)).toBe('Final state');
+    expect(CanvasElementSchema.safeParse(final).success).toBe(true);
   });
 
   it('derives the class height from the stereotype and member counts', () => {

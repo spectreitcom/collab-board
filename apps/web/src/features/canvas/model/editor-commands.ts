@@ -2,6 +2,7 @@ import {
   type CanvasElement,
   type ConnectorEndpoint,
   type ConnectorRouting,
+  type ElementProperties,
   FRAME_TITLE_MAX_LENGTH,
   type FreehandTool,
   type LinkPreview,
@@ -192,11 +193,20 @@ export function refreshFrameMembership(): void {
 }
 
 /** New text boxes take the text tool's style; other types their defaults. */
-export function addElement(type: BoxElementType, rect: Rect): CanvasElement | null {
+/** A new box element; `properties` (a tool preset's overrides) replace the type's defaults. */
+export function addElement(
+  type: BoxElementType,
+  rect: Rect,
+  properties?: Partial<ElementProperties>,
+): CanvasElement | null {
   const context = newElementContext();
-  return context
-    ? insert(createElement(type, rect, context, useToolStyleStore.getState().text))
-    : null;
+  if (!context) return null;
+  const element = createElement(type, rect, context, useToolStyleStore.getState().text);
+  return insert(
+    properties
+      ? ({ ...element, properties: { ...element.properties, ...properties } } as CanvasElement)
+      : element,
+  );
 }
 
 /** Widest a pasted text box gets before its lines wrap (world units). */

@@ -1,7 +1,12 @@
 import { type Point, rectFromPoints } from '@board/canvas-engine';
 
 import { addElement } from '../model/editor-commands';
-import { type BoxElementType, DEFAULT_SIZE, hasDerivedHeight } from '../model/element-model';
+import {
+  type BoxElementType,
+  DEFAULT_SIZE,
+  type ElementPreset,
+  hasDerivedHeight,
+} from '../model/element-model';
 import { IDLE, type ToolId, useToolStore, useViewportStore } from '../stores';
 import type { CanvasTool } from './types';
 
@@ -21,7 +26,11 @@ function drawnRect(origin: Point, current: Point, square: boolean) {
  * Click places an element with its default size centred on the pointer; dragging draws it. Afterwards the select
  * tool is active again and text-first elements open the text editor, entities and classes the name editor.
  */
-export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool {
+export function createTool(
+  id: ToolId,
+  elementType: BoxElementType,
+  preset?: Omit<ElementPreset, 'type'>,
+): CanvasTool {
   return {
     id,
     cursor: 'crosshair',
@@ -47,16 +56,19 @@ export function createTool(id: ToolId, elementType: BoxElementType): CanvasTool 
         ctx.shiftKey && !hasDerivedHeight(elementType),
       );
       if (Math.max(rect.width, rect.height) * zoom < CLICK_TOLERANCE) {
-        const size = DEFAULT_SIZE[elementType];
+        const size = preset?.size ?? DEFAULT_SIZE[elementType];
         rect = {
           x: interaction.origin.x - size.width / 2,
           y: interaction.origin.y - size.height / 2,
           ...size,
         };
       }
-      const element = addElement(elementType, rect);
+      const element = addElement(elementType, rect, preset?.properties);
       tools.setTool('select');
-      if (element && (elementType === 'STICKY_NOTE' || elementType === 'TEXT')) {
+      if (
+        element &&
+        (elementType === 'STICKY_NOTE' || elementType === 'TEXT' || preset?.editText)
+      ) {
         tools.setInteraction({ mode: 'EDITING_TEXT', elementId: element.id });
       } else if (element && elementType === 'ENTITY') {
         tools.setInteraction({ mode: 'EDITING_ENTITY', elementId: element.id, target: 'name' });

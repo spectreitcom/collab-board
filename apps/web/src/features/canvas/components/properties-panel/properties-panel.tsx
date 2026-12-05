@@ -601,6 +601,7 @@ function TypeSection({ element }: { element: CanvasElement }) {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'FINAL_STATE':
       return null;
     case 'ENTITY':
       return <EntitySection element={element} />;

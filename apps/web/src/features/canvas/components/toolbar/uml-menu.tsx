@@ -1,11 +1,21 @@
 import { ToolMenu } from './tool-menu';
 import { UML_TOOLS, type UmlToolId } from './uml-tools';
 
-const UML_PATH: Record<UmlToolId, string> = {
-  'uml-class': 'M4 3h16v16H4zM4 8h16M4 13h16',
+/** Outline paths (stroked) and filled paths of each item's icon. */
+const UML_ICON: Record<UmlToolId, { stroke?: string; fill?: string }> = {
+  'uml-class': { stroke: 'M4 3h16v16H4zM4 8h16M4 13h16' },
+  'uml-state': { stroke: 'M8 5h8a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4V9a4 4 0 0 1 4-4z' },
+  'uml-initial': { fill: 'M12 5.5a5.5 5.5 0 1 1 0 11a5.5 5.5 0 1 1 0-11z' },
+  'uml-final': {
+    stroke: 'M12 3.5a7.5 7.5 0 1 1 0 15a7.5 7.5 0 1 1 0-15z',
+    fill: 'M12 7.5a3.5 3.5 0 1 1 0 7a3.5 3.5 0 1 1 0-7z',
+  },
+  'uml-choice': { stroke: 'M12 4l7 7-7 7-7-7z' },
+  'uml-fork': { fill: 'M3 9.5h18v3H3z' },
 };
 
 export function UmlIcon({ tool }: { tool: UmlToolId }) {
+  const icon = UML_ICON[tool];
   return (
     <svg
       viewBox="0 0 24 22"
@@ -18,12 +28,13 @@ export function UmlIcon({ tool }: { tool: UmlToolId }) {
       data-uml={tool}
       aria-hidden
     >
-      <path d={UML_PATH[tool]} />
+      {icon.stroke ? <path d={icon.stroke} /> : null}
+      {icon.fill ? <path d={icon.fill} fill="currentColor" stroke="none" /> : null}
     </svg>
   );
 }
 
-/** Toolbar button for UML elements (class; state and sequence elements join it later). */
+/** Toolbar button for UML elements: the class and the state diagram symbols. */
 export function UmlMenu() {
   return (
     <ToolMenu

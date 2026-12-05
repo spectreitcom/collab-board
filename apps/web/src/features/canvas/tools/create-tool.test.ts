@@ -73,3 +73,63 @@ describe('entity tool', () => {
     stop();
   });
 });
+
+describe('UML state diagram tools', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+
+  const click = (tool: 'uml-state' | 'uml-initial' | 'uml-final' | 'uml-choice' | 'uml-fork') => {
+    setTool(tool);
+    TOOLS[tool].onPointerDown(at(500, 300));
+    TOOLS[tool].onPointerUp(at(500, 300));
+    return orderedElements().at(-1)!;
+  };
+
+  it('a state is a rounded white rectangle whose text editor opens', () => {
+    const state = click('uml-state');
+    expect(state).toMatchObject({ type: 'RECTANGLE', width: 160, height: 80, x: 420, y: 260 });
+    expect(state.properties).toMatchObject({
+      borderRadius: 16,
+      fillColor: '#ffffff',
+      strokeColor: '#111827',
+      text: '',
+    });
+    expect(useToolStore.getState().interaction).toEqual({
+      mode: 'EDITING_TEXT',
+      elementId: state.id,
+    });
+  });
+
+  it('places the initial and final states, the choice and the fork bar', () => {
+    expect(click('uml-initial')).toMatchObject({
+      type: 'ELLIPSE',
+      width: 28,
+      height: 28,
+      properties: { fillColor: '#111827' },
+    });
+    expect(useToolStore.getState().interaction.mode).toBe('IDLE');
+    expect(click('uml-final')).toMatchObject({
+      type: 'FINAL_STATE',
+      width: 32,
+      height: 32,
+      properties: { fillColor: '#ffffff', strokeColor: '#111827' },
+    });
+    expect(click('uml-choice')).toMatchObject({ type: 'DIAMOND', width: 40, height: 40 });
+    expect(click('uml-fork')).toMatchObject({
+      type: 'RECTANGLE',
+      width: 120,
+      height: 8,
+      properties: { fillColor: '#111827', borderRadius: 2 },
+    });
+  });
+
+  it('a drag sizes a preset element like any shape', () => {
+    setTool('uml-state');
+    TOOLS['uml-state'].onPointerDown(at(100, 100));
+    TOOLS['uml-state'].onPointerMove(at(300, 220));
+    TOOLS['uml-state'].onPointerUp(at(300, 220));
+    expect(orderedElements().at(-1)).toMatchObject({ width: 200, height: 120 });
+  });
+});

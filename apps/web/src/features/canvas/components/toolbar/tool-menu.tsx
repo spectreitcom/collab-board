@@ -18,8 +18,8 @@ const keepFocus = (event: PointerEvent) => event.preventDefault();
 const buttonClass =
   'grid size-9 place-items-center rounded-lg text-muted-foreground transition-colors outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
-/** Approximate fly-out height per item, used to keep it inside the viewport. */
-const ITEM_HEIGHT = 52;
+/** Approximate fly-out height per item (two-line role text included), used to keep it inside the viewport. */
+const ITEM_HEIGHT = 60;
 
 export interface ToolMenuItem<T extends ToolId> {
   id: T;
@@ -143,7 +143,7 @@ export function ToolMenu<T extends ToolId>({
           role="menu"
           aria-label={title}
           style={position}
-          className="fixed z-20 flex w-56 flex-col gap-0.5 rounded-xl border bg-background p-1.5 shadow-md"
+          className="fixed z-20 flex max-h-[calc(100vh-16px)] w-56 flex-col gap-0.5 overflow-y-auto rounded-xl border bg-background p-1.5 shadow-md"
         >
           {tools.map((tool, index) => (
             <button

@@ -199,7 +199,8 @@ function textStyle(element: TextElement): {
     case 'TERMINATOR':
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
-    case 'PREPARATION': {
+    case 'PREPARATION':
+    case 'FINAL_STATE': {
       const p = element.properties;
       return {
         color: p.textColor,

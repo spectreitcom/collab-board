@@ -433,3 +433,45 @@ test('UML class: name, members typed with Enter, panel toggles; survive reload',
   // Height is derived: 16.8 stereotype + 30.8 name + (2 × 22.4 + 8.4) + (22.4 + 8.4).
   expect(elements[0]!.height).toBeCloseTo(16.8 + 30.8 + 53.2 + 30.8, 0);
 });
+
+test('UML state diagram: state, initial and final states, a transition; survive reload', async ({
+  page,
+}) => {
+  const { url, at } = await newBoard(page, 'States');
+  const boardId = url.split('/boards/')[1]!;
+  const place = async (item: string, x: number, y: number) => {
+    await page.getByRole('button', { name: 'UML', exact: true }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+    await page.mouse.click(at(x, y).x, at(x, y).y);
+  };
+
+  await place('Initial state', 150, 200);
+  await place('State', 400, 200);
+  await page.keyboard.type('Idle');
+  await page.keyboard.press('Escape');
+  await place('Final state', 650, 200);
+  await expect(items(page)).toHaveCount(3);
+
+  // Transition from the initial state (centre 150, 200) to the state (left edge at 320).
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('l');
+  await drag(page, at(150, 200), at(400, 200));
+  await expect(items(page)).toHaveCount(4);
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(4);
+  const response = await page.request.get(`/api/v1/boards/${boardId}/canvas`);
+  const { elements } = (await response.json()) as {
+    elements: {
+      id: string;
+      type: string;
+      properties: { text?: string; source?: { elementId: string | null } };
+    }[];
+  };
+  const byType = (type: string) => elements.filter((e) => e.type === type);
+  const initial = byType('ELLIPSE')[0]!;
+  expect(byType('RECTANGLE')[0]!.properties.text).toBe('Idle');
+  expect(byType('FINAL_STATE')).toHaveLength(1);
+  expect(byType('CONNECTOR')[0]!.properties.source?.elementId).toBe(initial.id);
+});

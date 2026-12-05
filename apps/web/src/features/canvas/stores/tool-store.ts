@@ -25,6 +25,11 @@ export type ToolId =
   | 'frame'
   | 'entity'
   | 'uml-class'
+  | 'uml-state'
+  | 'uml-initial'
+  | 'uml-final'
+  | 'uml-choice'
+  | 'uml-fork'
   | FlowchartToolId;
 
 /**
