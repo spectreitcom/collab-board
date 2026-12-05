@@ -22,6 +22,11 @@ export const CONNECTOR_LABEL_MAX_LENGTH = 200;
 export const ENTITY_MAX_COLUMNS = 100;
 export const ENTITY_TEXT_MAX_LENGTH = 128;
 export const ENTITY_COLUMN_ID_MAX_LENGTH = 32;
+export const UML_CLASS_MAX_MEMBERS = 100;
+export const UML_CLASS_NAME_MAX_LENGTH = 128;
+export const UML_STEREOTYPE_MAX_LENGTH = 64;
+export const UML_MEMBER_TEXT_MAX_LENGTH = 256;
+export const UML_MEMBER_ID_MAX_LENGTH = 32;
 /** Parent chains (frame → groups → element) deeper than this are rejected. */
 export const MAX_NESTING_DEPTH = 16;
 
@@ -45,6 +50,7 @@ export const EditableElementTypeSchema = z.enum([
   'IMAGE',
   'LINK',
   'ENTITY',
+  'UML_CLASS',
   'FREEHAND',
   'CONNECTOR',
   'FRAME',
@@ -69,6 +75,7 @@ export const ELEMENT_MIN_SIZE: Readonly<
   IMAGE: { width: 16, height: 16 },
   LINK: { width: 160, height: 60 },
   ENTITY: { width: 120, height: 4 },
+  UML_CLASS: { width: 120, height: 4 },
   // Strokes and connectors take the size of their points; a straight horizontal line is 1 unit high.
   FREEHAND: { width: 1, height: 1 },
   CONNECTOR: { width: 1, height: 1 },
@@ -204,6 +211,43 @@ export const EntityPropertiesSchema = z.object({
   fontSize: FontSizeSchema.default(14),
 });
 export type EntityProperties = z.infer<typeof EntityPropertiesSchema>;
+
+export const UmlClassMemberSchema = z.object({
+  /** Stable id (nanoid-like), unique across the attributes and methods of the class. */
+  id: z.string().min(1).max(UML_MEMBER_ID_MAX_LENGTH),
+  /** Free text, e.g. `+ name: String` or `- save(): void` (drawings only: never parsed). */
+  text: z.string().max(UML_MEMBER_TEXT_MAX_LENGTH),
+  /** Static members are underlined. */
+  static: z.boolean(),
+});
+export type UmlClassMember = z.infer<typeof UmlClassMemberSchema>;
+
+export const UML_CLASS_SECTIONS = ['attributes', 'methods'] as const;
+export type UmlClassSection = (typeof UML_CLASS_SECTIONS)[number];
+
+/** A UML class: a name compartment (optional stereotype, abstract in italics), attributes and methods. */
+export const UmlClassPropertiesSchema = z
+  .object({
+    name: z.string().max(UML_CLASS_NAME_MAX_LENGTH),
+    /** Drawn as «stereotype» above the name; empty means none. */
+    stereotype: z.string().max(UML_STEREOTYPE_MAX_LENGTH).default(''),
+    abstract: z.boolean().default(false),
+    attributes: z.array(UmlClassMemberSchema).max(UML_CLASS_MAX_MEMBERS),
+    methods: z.array(UmlClassMemberSchema).max(UML_CLASS_MAX_MEMBERS),
+    headerColor: ColorSchema.default('#fef3c7'),
+    fillColor: ColorSchema.default('#ffffff'),
+    strokeColor: ColorSchema.default('#1e293b'),
+    textColor: ColorSchema.default('#111827'),
+    fontSize: FontSizeSchema.default(14),
+  })
+  .refine(
+    (p) => {
+      const ids = [...p.attributes, ...p.methods].map((m) => m.id);
+      return new Set(ids).size === ids.length;
+    },
+    { message: 'Member ids must be unique', path: ['methods'] },
+  );
+export type UmlClassProperties = z.infer<typeof UmlClassPropertiesSchema>;
 
 export const FreehandToolSchema = z.enum(['pen', 'highlighter']);
 export type FreehandTool = z.infer<typeof FreehandToolSchema>;
@@ -372,6 +416,10 @@ export const EntityElementSchema = ElementBaseSchema.extend({
   type: z.literal('ENTITY'),
   properties: EntityPropertiesSchema,
 });
+export const UmlClassElementSchema = ElementBaseSchema.extend({
+  type: z.literal('UML_CLASS'),
+  properties: UmlClassPropertiesSchema,
+});
 export const FreehandElementSchema = ElementBaseSchema.extend({
   type: z.literal('FREEHAND'),
   properties: FreehandPropertiesSchema,
@@ -399,6 +447,7 @@ export const CanvasElementSchema = z
     ImageElementSchema,
     LinkElementSchema,
     EntityElementSchema,
+    UmlClassElementSchema,
     FreehandElementSchema,
     ConnectorElementSchema,
     FrameElementSchema,
@@ -421,6 +470,7 @@ export type ShapeElement = z.infer<typeof ShapeElementSchema>;
 export type ImageElement = z.infer<typeof ImageElementSchema>;
 export type LinkElement = z.infer<typeof LinkElementSchema>;
 export type EntityElement = z.infer<typeof EntityElementSchema>;
+export type UmlClassElement = z.infer<typeof UmlClassElementSchema>;
 export type FreehandElement = z.infer<typeof FreehandElementSchema>;
 export type ConnectorElement = z.infer<typeof ConnectorElementSchema>;
 export type FrameElement = z.infer<typeof FrameElementSchema>;
@@ -445,6 +495,7 @@ export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.
   IMAGE: ImagePropertiesSchema,
   LINK: LinkPropertiesSchema,
   ENTITY: EntityPropertiesSchema,
+  UML_CLASS: UmlClassPropertiesSchema,
   FREEHAND: FreehandPropertiesSchema,
   CONNECTOR: ConnectorPropertiesSchema,
   FRAME: FramePropertiesSchema,

@@ -71,6 +71,16 @@ export {
   type EntityLayout,
 } from './entity.js';
 export {
+  umlClassHeight,
+  umlClassHitAt,
+  umlClassLayout,
+  umlClassRowRect,
+  type UmlClassHit,
+  type UmlClassLayout,
+  type UmlClassSectionId,
+  type UmlClassShape,
+} from './uml-class.js';
+export {
   ORTHOGONAL_MARGIN,
   anchorPoint,
   connectorBounds,

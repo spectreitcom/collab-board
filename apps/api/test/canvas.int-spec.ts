@@ -249,6 +249,49 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     });
   });
 
+  it('round-trips a UML class with stereotype and members', async () => {
+    const { owner, board } = await setup();
+    const umlClass: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'UML_CLASS',
+      x: 0,
+      y: 0,
+      width: 240,
+      height: 120,
+      rotation: 0,
+      orderKey: 'a0',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        name: 'Repository',
+        stereotype: 'interface',
+        abstract: true,
+        attributes: [{ id: 'a', text: '- items: List', static: false }],
+        methods: [{ id: 'm', text: '+ instance(): Repository', static: true }],
+        headerColor: '#fef3c7',
+        fillColor: '#ffffff',
+        strokeColor: '#1e293b',
+        textColor: '#111827',
+        fontSize: 14,
+      },
+    };
+    await submit(owner, batch(board.id, [create(umlClass)])).expect(200);
+    const snapshot = bodyOf<CanvasSnapshot>(
+      await owner.get(`/boards/${board.id}/canvas`).expect(200),
+    );
+    expect(snapshot.elements.find((e) => e.id === umlClass.id)).toMatchObject({
+      type: 'UML_CLASS',
+      properties: {
+        stereotype: 'interface',
+        abstract: true,
+        attributes: [{ id: 'a' }],
+        methods: [{ id: 'm', static: true }],
+      },
+    });
+  });
+
   it('round-trips an entity and a self-relation connector with column ids', async () => {
     const { owner, board } = await setup();
     const entity: CanvasElementDraft = {

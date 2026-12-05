@@ -447,3 +447,81 @@ describe('connector column endpoints', () => {
     expect(ok(connector(e, { ...e, columnId: 'b' }))).toBe(false);
   });
 });
+
+describe('UML_CLASS element', () => {
+  const member = (id: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    text: '+ name: String',
+    static: false,
+    ...extra,
+  });
+  const umlClass = (
+    extra: Record<string, unknown> = {},
+    attributes = [member('a1')],
+    methods = [member('m1', { text: '+ save(): void' })],
+  ) => ({
+    ...note,
+    type: 'UML_CLASS',
+    width: 240,
+    height: 100,
+    properties: {
+      name: 'User',
+      stereotype: '',
+      abstract: false,
+      attributes,
+      methods,
+      headerColor: '#fef3c7',
+      fillColor: '#ffffff',
+      strokeColor: '#1e293b',
+      textColor: '#111827',
+      fontSize: 14,
+      ...extra,
+    },
+  });
+
+  it('accepts a class with a 120x4 minimum and empty compartments', () => {
+    expect(ok(umlClass())).toBe(true);
+    expect(ok(umlClass({}, [], []))).toBe(true);
+    expect(ok({ ...umlClass(), width: 119 })).toBe(false);
+    expect(ELEMENT_MIN_SIZE.UML_CLASS).toEqual({ width: 120, height: 4 });
+  });
+
+  it('defaults the stereotype, abstract flag and colours', () => {
+    const parsed = CanvasElementSchema.parse(
+      umlClass({
+        stereotype: undefined,
+        abstract: undefined,
+        headerColor: undefined,
+        fontSize: undefined,
+      }),
+    );
+    expect(parsed.properties).toMatchObject({
+      stereotype: '',
+      abstract: false,
+      headerColor: '#fef3c7',
+      fontSize: 14,
+    });
+  });
+
+  it('limits members per compartment to 100', () => {
+    const many = (prefix: string, n: number) =>
+      Array.from({ length: n }, (_, i) => member(`${prefix}${i}`));
+    expect(ok(umlClass({}, many('a', 100), many('m', 100)))).toBe(true);
+    expect(ok(umlClass({}, many('a', 101), []))).toBe(false);
+    expect(ok(umlClass({}, [], many('m', 101)))).toBe(false);
+  });
+
+  it('rejects member ids repeated within or across compartments', () => {
+    expect(ok(umlClass({}, [member('x'), member('x')], []))).toBe(false);
+    expect(ok(umlClass({}, [member('x')], [member('x')]))).toBe(false);
+  });
+
+  it('limits text lengths', () => {
+    expect(ok(umlClass({ name: 'x'.repeat(128) }))).toBe(true);
+    expect(ok(umlClass({ name: 'x'.repeat(129) }))).toBe(false);
+    expect(ok(umlClass({ stereotype: 'x'.repeat(65) }))).toBe(false);
+    expect(ok(umlClass({}, [member('a', { text: 'x'.repeat(256) })]))).toBe(true);
+    expect(ok(umlClass({}, [member('a', { text: 'x'.repeat(257) })]))).toBe(false);
+    expect(ok(umlClass({}, [member('x'.repeat(33))]))).toBe(false);
+  });
+});

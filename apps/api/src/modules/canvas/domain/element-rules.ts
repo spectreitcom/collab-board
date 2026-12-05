@@ -18,6 +18,7 @@ export const ELEMENT_TYPES = [
   'IMAGE',
   'LINK',
   'ENTITY',
+  'UML_CLASS',
   'FREEHAND',
   'CONNECTOR',
   'FRAME',
