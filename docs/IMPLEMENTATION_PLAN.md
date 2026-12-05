@@ -247,7 +247,7 @@ diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Ka�
   - [x] Klasa UML — `2026-12-05-uml-class-design.md`.
   - [x] Diagram stanów — `2026-12-05-uml-state-diagram-design.md`.
   - [x] Diagram sekwencji — `2026-12-05-uml-sequence-diagram-design.md`.
-- [ ] **8b.5** Procesy biznesowe: tory (swimlanes), zdarzenia, bramki.
+- [x] **8b.5** Procesy biznesowe: tory (swimlanes), zdarzenia, bramki — `2026-12-05-bpmn-processes-design.md`.
 
 ### Poprawki edytora — dodane 2026-12-02 na prośbę użytkownika
 
@@ -322,6 +322,6 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 ## 4. Następny krok
 
 MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), Faza 8b.1
-(etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku), Faza 8b.3 (encje ER) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Fazy 8b.2 i 8b.3 są scalone do lokalnego `main`. Faza 8b.4 ukończona:
-klasa UML, diagram stanów i diagram sekwencji (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, nie scalone do `main`). Dalej: 8b.5 (procesy biznesowe), potem
+(etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku), Faza 8b.3 (encje ER) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Fazy 8b.2 i 8b.3 są scalone do lokalnego `main`. Fazy 8b.4 i 8b.5 ukończone:
+klasa UML, diagram stanów, diagram sekwencji i procesy biznesowe (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, `feat/bpmn`, nie scalone do `main`). Dalej:
 8.2 (powiadomienia) i 8.3 (komentarze i wzmianki).

@@ -180,6 +180,13 @@ Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations
   two ordered member lists, `attributes` and `methods`, each member with a stable `id` (≤ 32 chars, unique across both
   lists), free `text` (never parsed) and a `static` flag. Like an entity, the height is derived from the rows (and the
   stereotype line) and the class is never rotated; connectors attach to its sides only.
+- BPMN shapes (since Phase 8b.5): `INTERMEDIATE_EVENT` (double ring) and the gateways `GATEWAY_EXCLUSIVE` (×),
+  `GATEWAY_PARALLEL` (+) and `GATEWAY_INCLUSIVE` (○) are shapes with shape properties; tasks and start / end events
+  are presets of existing shapes.
+- A **pool** is a `FRAME` whose properties carry `lanes`: 1–50 lanes `{ id, name, size }` stacked top to bottom,
+  where `size` is a relative weight (lane heights are the frame height split by the weights). Everything else is the
+  frame's: membership (elements inside belong to the pool, not to a lane), moving, cascading delete. A frame without
+  `lanes` is a plain frame.
 - `LIFELINE` (UML sequence diagrams, since Phase 8b.4): a participant — `name`, head `kind` (`object` box or `actor`
   stick figure), header colour, stroke / text colours, font size, and `activations`: up to 100 bars
   `{ id, top, height ≥ 8 }` in local offsets on the dashed line. Resizable in width and height, never rotated.

@@ -1140,6 +1140,44 @@ Do poprawy później:
 
 - „+” następnego kroku przy stanie początkowym (koło) tworzy kolejne koło zamiast stanu.
 
+## Faza 8b.5 – Procesy biznesowe (BPMN) — ukończone (2026-12-05)
+
+Projekt: `docs/superpowers/specs/2026-12-05-bpmn-processes-design.md` (decyzje agenta — użytkownik prosił o start bez
+pytań). Gałąź `feat/bpmn` (odgałęziona od `feat/uml-sequence`, nie scalona do `main`).
+
+Zrobione:
+
+- Kontrakty / API: kształty `INTERMEDIATE_EVENT`, `GATEWAY_EXCLUSIVE`, `GATEWAY_PARALLEL`, `GATEWAY_INCLUSIVE`;
+  opcjonalne `lanes` (1–50, unikalne id, `size` > 0 jako waga) we właściwościach `FRAME` — ramka z torami to basen.
+- Silnik: `pool.ts` (`laneBands` proporcjonalnie do wag, ostatni tor do dołu; `laneAt`).
+- Web: rysowanie basenu (pasek nagłówka z nazwami torów pionowo, linie między torami), podwójny pierścień zdarzenia
+  pośredniego, romby bramek ze znacznikami ×, +, ○; menu BPMN (Task, Start / Intermediate / End event, trzy bramki,
+  Pool); narzędzie Pool (800 × 400, dwa tory, przechwytuje elementy pod spodem jak ramka); komendy torów (nazwa,
+  wysokość — basen rośnie / maleje o różnicę, dodaj ze średnią wysokością, usuń — nigdy ostatni, przesuń) jako
+  pojedyncze kroki cofania; panel „Lanes”; edytor nazwy toru w miejscu (dwuklik w pasek nagłówka, `EDITING_LANE`).
+- Poprawka znaleziona w E2E: szybkie kliknięcie tuż po poprzednim (okno dwukliku Konvy) przy tworzeniu elementu w
+  basenie otwierało edytor tytułu basenu zamiast tekstu nowego zadania. `activateElement` nic nie robi, gdy trwa inna
+  interakcja lub edycja innego elementu (edycja tego samego elementu — np. inna komórka encji — nadal działa).
+
+Weryfikacja:
+
+| Sprawdzenie                                 | Wynik                                                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| format, lint, typecheck, `pnpm test`, build | OK — contracts 110, mindmap-engine 442, utils 6, canvas-engine 129, ui 7, API 307, api-client 15, web 883 |
+| `canvas.int-spec.ts`                        | OK — 17/17 (nowy round-trip basenu z torami i bramki w nim)                                               |
+| Playwright full-stack                       | OK — 68/68 (nowy test „BPMN: …”)                                                                          |
+
+Lint: 0 błędów, 7 wcześniejszych ostrzeżeń `react-refresh/only-export-components`.
+
+Ręczna kontrola (przeglądarka, localhost): menu BPMN, basen z dwoma torami, zadanie z edytorem tekstu w basenie,
+trzy bramki ze znacznikami, zdarzenie pośrednie. Nie sprawdzono ręcznie: eksportu PNG basenu, panelu torów w
+przeglądarce (pokryty testem komponentu), edytora nazwy toru (pokryty E2E).
+
+Do poprawy później:
+
+- Przeciąganie granic torów na płótnie (teraz tylko panel).
+- Baseny pionowe, znaczniki zdarzeń (czas, wiadomość) i zadań.
+
 ## Faza 8b.4 – Diagram sekwencji UML — ukończony (2026-12-05); Faza 8b.4 ukończona
 
 Projekt: `docs/superpowers/specs/2026-12-05-uml-sequence-diagram-design.md` (wariant pełny wybrany przez
