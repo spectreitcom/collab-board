@@ -408,6 +408,40 @@ describe('ApplyBoardOperationsHandler', () => {
     expect(elements.get(c.id)).toBeDefined();
   });
 
+  it('allows a self-message on one lifeline', async () => {
+    const { apply, elements } = setup();
+    const lifeline: CanvasElementDraft = {
+      ...note(),
+      type: 'LIFELINE',
+      width: 120,
+      height: 360,
+      properties: {
+        name: ':Server',
+        kind: 'object',
+        activations: [],
+        headerColor: '#e0e7ff',
+        strokeColor: '#1e293b',
+        textColor: '#111827',
+        fontSize: 14,
+      },
+    };
+    const base = connector(lifeline.id, lifeline.id);
+    const { source, target } = base.properties as {
+      source: Record<string, unknown>;
+      target: Record<string, unknown>;
+    };
+    const c = {
+      ...base,
+      properties: {
+        ...base.properties,
+        source: { ...source, lifelineY: 80 },
+        target: { ...target, lifelineY: 120 },
+      },
+    } as CanvasElementDraft;
+    await apply(alice, [create(lifeline), create(c)]);
+    expect(elements.get(c.id)).toBeDefined();
+  });
+
   it('rejects a connector with both ends on one element that is not an entity', async () => {
     const { apply, elements } = setup();
     const a = note();

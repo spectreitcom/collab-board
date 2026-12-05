@@ -329,6 +329,88 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     });
   });
 
+  it('round-trips lifelines with activations and messages with lifeline heights', async () => {
+    const { owner, board } = await setup();
+    const lifeline = (
+      x: number,
+      orderKey: string,
+      kind: 'object' | 'actor',
+    ): CanvasElementDraft => ({
+      id: randomUUID(),
+      type: 'LIFELINE',
+      x,
+      y: 0,
+      width: 120,
+      height: 360,
+      rotation: 0,
+      orderKey,
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        name: kind === 'actor' ? 'Customer' : 'Shop',
+        kind,
+        activations: [{ id: 'act1', top: 90, height: 60 }],
+        headerColor: '#e0e7ff',
+        strokeColor: '#1e293b',
+        textColor: '#111827',
+        fontSize: 14,
+      },
+    });
+    const a = lifeline(0, 'a0', 'actor');
+    const b = lifeline(300, 'a1', 'object');
+    const message = (
+      orderKey: string,
+      targetId: string,
+      sourceY: number,
+      targetY: number,
+    ): CanvasElementDraft => ({
+      id: randomUUID(),
+      type: 'CONNECTOR',
+      x: 60,
+      y: 100,
+      width: 300,
+      height: 1,
+      rotation: 0,
+      orderKey,
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        source: { elementId: a.id, lifelineY: sourceY, anchor: 'auto', x: 60, y: sourceY },
+        target: { elementId: targetId, lifelineY: targetY, anchor: 'auto', x: 360, y: targetY },
+        routing: 'straight',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        strokeStyle: 'solid',
+        startArrowhead: 'none',
+        endArrowhead: 'arrow',
+        points: [],
+      },
+    });
+    const call = message('a2', b.id, 100, 100);
+    const self = message('a3', a.id, 200, 240);
+    await submit(owner, batch(board.id, [create(a), create(b), create(call), create(self)])).expect(
+      200,
+    );
+    const snapshot = bodyOf<CanvasSnapshot>(
+      await owner.get(`/boards/${board.id}/canvas`).expect(200),
+    );
+    const byId = new Map(snapshot.elements.map((e) => [e.id, e]));
+    expect(byId.get(a.id)).toMatchObject({
+      type: 'LIFELINE',
+      properties: { kind: 'actor', activations: [{ id: 'act1', top: 90, height: 60 }] },
+    });
+    expect(byId.get(call.id)).toMatchObject({
+      properties: { source: { lifelineY: 100 }, target: { elementId: b.id, lifelineY: 100 } },
+    });
+    expect(byId.get(self.id)).toMatchObject({
+      properties: { source: { lifelineY: 200 }, target: { elementId: a.id, lifelineY: 240 } },
+    });
+  });
+
   it('round-trips an entity and a self-relation connector with column ids', async () => {
     const { owner, board } = await setup();
     const entity: CanvasElementDraft = {

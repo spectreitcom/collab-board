@@ -389,13 +389,14 @@ export class ApplyBoardOperationsHandler implements ICommandHandler<
       return !target || target.isDeleted;
     });
     if (invalid.length > 0) throw new ConflictSignal(invalid);
-    // A self-relation (both ends on one element) is only valid between two columns of an ENTITY; the contract
-    // guarantees the columns differ.
+    // A self-relation (both ends on one element) is only valid between two columns of an ENTITY or two heights of a
+    // LIFELINE (a self-message); the contract guarantees the columns or heights differ.
     for (const connector of connectors) {
       const [source, target] = connector.referencedElementIds;
-      if (source !== undefined && source === target && working.get(source)?.type !== 'ENTITY') {
+      const type = source !== undefined ? working.get(source)?.type : undefined;
+      if (source !== undefined && source === target && type !== 'ENTITY' && type !== 'LIFELINE') {
         throw new InvalidElementException(
-          'A connector can connect an element to itself only between two entity columns',
+          'A connector can connect an element to itself only between two entity columns or lifeline heights',
           connector.id,
         );
       }

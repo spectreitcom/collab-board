@@ -27,6 +27,12 @@ export const UML_CLASS_NAME_MAX_LENGTH = 128;
 export const UML_STEREOTYPE_MAX_LENGTH = 64;
 export const UML_MEMBER_TEXT_MAX_LENGTH = 256;
 export const UML_MEMBER_ID_MAX_LENGTH = 32;
+export const LIFELINE_MAX_ACTIVATIONS = 100;
+export const LIFELINE_NAME_MAX_LENGTH = 128;
+/** Smallest activation bar (world units). */
+export const ACTIVATION_MIN_HEIGHT = 8;
+/** Two ends of a self-message on one lifeline must be at least this far apart (world units). */
+export const SELF_MESSAGE_MIN_GAP = 1;
 /** Parent chains (frame → groups → element) deeper than this are rejected. */
 export const MAX_NESTING_DEPTH = 16;
 
@@ -53,6 +59,7 @@ export const EditableElementTypeSchema = z.enum([
   'LINK',
   'ENTITY',
   'UML_CLASS',
+  'LIFELINE',
   'FREEHAND',
   'CONNECTOR',
   'FRAME',
@@ -79,6 +86,7 @@ export const ELEMENT_MIN_SIZE: Readonly<
   LINK: { width: 160, height: 60 },
   ENTITY: { width: 120, height: 4 },
   UML_CLASS: { width: 120, height: 4 },
+  LIFELINE: { width: 60, height: 80 },
   // Strokes and connectors take the size of their points; a straight horizontal line is 1 unit high.
   FREEHAND: { width: 1, height: 1 },
   CONNECTOR: { width: 1, height: 1 },
@@ -252,6 +260,34 @@ export const UmlClassPropertiesSchema = z
   );
 export type UmlClassProperties = z.infer<typeof UmlClassPropertiesSchema>;
 
+export const ActivationSchema = z.object({
+  id: z.string().min(1).max(UML_MEMBER_ID_MAX_LENGTH),
+  /** Local offset from the lifeline's top. */
+  top: z.number().finite().min(0).max(ELEMENT_MAX_SIZE),
+  height: z.number().finite().min(ACTIVATION_MIN_HEIGHT).max(ELEMENT_MAX_SIZE),
+});
+export type Activation = z.infer<typeof ActivationSchema>;
+
+export const LifelineKindSchema = z.enum(['object', 'actor']);
+export type LifelineKind = z.infer<typeof LifelineKindSchema>;
+
+/** A UML sequence diagram participant: a head (box or actor figure) and a dashed line with activation bars. */
+export const LifelinePropertiesSchema = z.object({
+  name: z.string().max(LIFELINE_NAME_MAX_LENGTH),
+  kind: LifelineKindSchema.default('object'),
+  activations: z
+    .array(ActivationSchema)
+    .max(LIFELINE_MAX_ACTIVATIONS)
+    .refine((bars) => new Set(bars.map((b) => b.id)).size === bars.length, {
+      message: 'Activation ids must be unique',
+    }),
+  headerColor: ColorSchema.default('#e0e7ff'),
+  strokeColor: ColorSchema.default('#1e293b'),
+  textColor: ColorSchema.default('#111827'),
+  fontSize: FontSizeSchema.default(14),
+});
+export type LifelineProperties = z.infer<typeof LifelinePropertiesSchema>;
+
 export const FreehandToolSchema = z.enum(['pen', 'highlighter']);
 export type FreehandTool = z.infer<typeof FreehandToolSchema>;
 
@@ -278,6 +314,8 @@ export const ConnectorEndpointSchema = z.object({
   elementId: IdSchema.nullable(),
   /** Row of an `ENTITY` the end is attached to (always with `anchor: 'auto'`); the server never checks it exists. */
   columnId: z.string().max(ENTITY_COLUMN_ID_MAX_LENGTH).optional(),
+  /** Height on a `LIFELINE` the end is attached to, from the lifeline's top (sequence diagram messages). */
+  lifelineY: z.number().finite().min(0).max(ELEMENT_MAX_SIZE).optional(),
   anchor: ConnectorAnchorSchema,
   x: CoordinateSchema,
   y: CoordinateSchema,
@@ -336,11 +374,14 @@ export const ConnectorPropertiesSchema = z
       c.source.elementId !== c.target.elementId ||
       (c.source.columnId !== undefined &&
         c.target.columnId !== undefined &&
-        c.source.columnId !== c.target.columnId),
+        c.source.columnId !== c.target.columnId) ||
+      (c.source.lifelineY !== undefined &&
+        c.target.lifelineY !== undefined &&
+        Math.abs(c.source.lifelineY - c.target.lifelineY) >= SELF_MESSAGE_MIN_GAP),
     {
-      // Whether the element is an ENTITY is enforced by the editor; the contract cannot see it.
+      // Whether the element is an ENTITY or a LIFELINE is enforced by the API; the contract cannot see it.
       message:
-        'A connector can connect an element to itself only between two different entity columns',
+        'A connector can connect an element to itself only between two different entity columns or lifeline heights',
       path: ['target'],
     },
   );
@@ -423,6 +464,10 @@ export const UmlClassElementSchema = ElementBaseSchema.extend({
   type: z.literal('UML_CLASS'),
   properties: UmlClassPropertiesSchema,
 });
+export const LifelineElementSchema = ElementBaseSchema.extend({
+  type: z.literal('LIFELINE'),
+  properties: LifelinePropertiesSchema,
+});
 export const FreehandElementSchema = ElementBaseSchema.extend({
   type: z.literal('FREEHAND'),
   properties: FreehandPropertiesSchema,
@@ -451,6 +496,7 @@ export const CanvasElementSchema = z
     LinkElementSchema,
     EntityElementSchema,
     UmlClassElementSchema,
+    LifelineElementSchema,
     FreehandElementSchema,
     ConnectorElementSchema,
     FrameElementSchema,
@@ -474,6 +520,7 @@ export type ImageElement = z.infer<typeof ImageElementSchema>;
 export type LinkElement = z.infer<typeof LinkElementSchema>;
 export type EntityElement = z.infer<typeof EntityElementSchema>;
 export type UmlClassElement = z.infer<typeof UmlClassElementSchema>;
+export type LifelineElement = z.infer<typeof LifelineElementSchema>;
 export type FreehandElement = z.infer<typeof FreehandElementSchema>;
 export type ConnectorElement = z.infer<typeof ConnectorElementSchema>;
 export type FrameElement = z.infer<typeof FrameElementSchema>;
@@ -500,6 +547,7 @@ export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.
   LINK: LinkPropertiesSchema,
   ENTITY: EntityPropertiesSchema,
   UML_CLASS: UmlClassPropertiesSchema,
+  LIFELINE: LifelinePropertiesSchema,
   FREEHAND: FreehandPropertiesSchema,
   CONNECTOR: ConnectorPropertiesSchema,
   FRAME: FramePropertiesSchema,

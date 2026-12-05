@@ -446,6 +446,55 @@ describe('connector column endpoints', () => {
     expect(ok(connector({ ...e, columnId: 'a' }, e))).toBe(false);
     expect(ok(connector(e, { ...e, columnId: 'b' }))).toBe(false);
   });
+
+  it('accepts lifeline heights and allows a self-message between two different heights', () => {
+    const e = { elementId: E1 };
+    expect(ok(connector({ ...e, lifelineY: 80 }, { elementId: E2, lifelineY: 80 }))).toBe(true);
+    expect(ok(connector({ ...e, lifelineY: -1 }, { elementId: E2 }))).toBe(false);
+    expect(ok(connector({ ...e, lifelineY: 80 }, { ...e, lifelineY: 120 }))).toBe(true);
+    expect(ok(connector({ ...e, lifelineY: 80 }, { ...e, lifelineY: 80.5 }))).toBe(false);
+    expect(ok(connector({ ...e, lifelineY: 80 }, e))).toBe(false);
+  });
+});
+
+describe('LIFELINE element', () => {
+  const lifeline = (extra: Record<string, unknown> = {}) => ({
+    ...note,
+    type: 'LIFELINE',
+    width: 120,
+    height: 360,
+    properties: {
+      name: ':Server',
+      kind: 'object',
+      activations: [{ id: 'a', top: 60, height: 80 }],
+      headerColor: '#e0e7ff',
+      strokeColor: '#1e293b',
+      textColor: '#111827',
+      fontSize: 14,
+      ...extra,
+    },
+  });
+
+  it('accepts a lifeline with a 60x80 minimum and both kinds', () => {
+    expect(ok(lifeline())).toBe(true);
+    expect(ok(lifeline({ kind: 'actor' }))).toBe(true);
+    expect(ok(lifeline({ kind: 'robot' }))).toBe(false);
+    expect(ok({ ...lifeline(), width: 59 })).toBe(false);
+    expect(ok({ ...lifeline(), height: 79 })).toBe(false);
+  });
+
+  it('validates activation bars', () => {
+    expect(ok(lifeline({ activations: [] }))).toBe(true);
+    expect(ok(lifeline({ activations: [{ id: 'a', top: 10, height: 7 }] }))).toBe(false);
+    expect(ok(lifeline({ activations: [{ id: 'a', top: -1, height: 20 }] }))).toBe(false);
+    const twice = [
+      { id: 'a', top: 10, height: 20 },
+      { id: 'a', top: 40, height: 20 },
+    ];
+    expect(ok(lifeline({ activations: twice }))).toBe(false);
+    const many = Array.from({ length: 101 }, (_, i) => ({ id: `a${i}`, top: i, height: 8 }));
+    expect(ok(lifeline({ activations: many }))).toBe(false);
+  });
 });
 
 describe('UML_CLASS element', () => {

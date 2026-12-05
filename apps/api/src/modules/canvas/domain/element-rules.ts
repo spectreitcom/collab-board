@@ -20,6 +20,7 @@ export const ELEMENT_TYPES = [
   'LINK',
   'ENTITY',
   'UML_CLASS',
+  'LIFELINE',
   'FREEHAND',
   'CONNECTOR',
   'FRAME',

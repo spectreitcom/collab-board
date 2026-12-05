@@ -25,10 +25,11 @@ export interface ConnectorEnd {
   /** Position of a free end. */
   point: Point;
   /**
-   * Column row of an ER entity: offset from the box top (local). Candidates are then the left/right edge points at
-   * the row's vertical centre. Entities are never rotated, so rotation is ignored for rows.
+   * Column row of an ER entity (or the height of a sequence message on a lifeline): offset from the box top (local).
+   * Candidates are then the points at the row's vertical centre, at `left` / `right` (local x; default: the box
+   * edges). Entities and lifelines are never rotated, so rotation is ignored for rows.
    */
-  row?: { top: number; height: number };
+  row?: { top: number; height: number; left?: number; right?: number };
 }
 
 export interface ResolvedConnector {
@@ -47,8 +48,11 @@ function candidates(
   const box = end.box;
   if (end.row) {
     const y = box.y + end.row.top + end.row.height / 2;
-    const left = { point: { x: box.x, y }, direction: { x: -1, y: 0 } };
-    const right = { point: { x: box.x + box.width, y }, direction: { x: 1, y: 0 } };
+    const left = { point: { x: box.x + (end.row.left ?? 0), y }, direction: { x: -1, y: 0 } };
+    const right = {
+      point: { x: box.x + (end.row.right ?? box.width), y },
+      direction: { x: 1, y: 0 },
+    };
     return forceRight ? [right] : [left, right];
   }
   const centre = rotatePoint(

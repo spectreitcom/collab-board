@@ -81,6 +81,14 @@ export {
   type UmlClassShape,
 } from './uml-class.js';
 export {
+  ACTIVATION_WIDTH,
+  activationAt,
+  lifelineAnchorY,
+  lifelineLayout,
+  lifelineRow,
+  type LifelineLayout,
+} from './lifeline.js';
+export {
   ORTHOGONAL_MARGIN,
   anchorPoint,
   connectorBounds,
