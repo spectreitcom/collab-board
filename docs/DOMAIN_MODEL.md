@@ -174,6 +174,8 @@ Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations
 - `ENTITY` (ER diagrams, since Phase 8b.3): name, colours, font size and an ordered list of `columns`, each with a stable
   `id` (≤ 32 chars), name, type text, and `pk` / `fk` flags. The height is derived from the number of rows and is
   recomputed by the editor; the entity is one element, so its columns are properties, not elements.
+- `FINAL_STATE` (UML state diagrams, since Phase 8b.4): a shape (shape properties) drawn as a bullseye — the ring takes
+  the fill and stroke, the inner dot the stroke colour. Other state diagram symbols are presets of existing shapes.
 - `UML_CLASS` (UML class diagrams, since Phase 8b.4): name, optional `stereotype` (drawn as «…»), `abstract` flag, and
   two ordered member lists, `attributes` and `methods`, each member with a stable `id` (≤ 32 chars, unique across both
   lists), free `text` (never parsed) and a `static` flag. Like an entity, the height is derived from the rows (and the

@@ -1110,6 +1110,36 @@ Do poprawy później:
 
 - Podgląd rysowania klasy pokazuje surową wysokość przeciągnięcia (jak przy encji).
 
+## Faza 8b.4 – Diagram stanów UML — ukończony (2026-12-05)
+
+Projekt: `docs/superpowers/specs/2026-12-05-uml-state-diagram-design.md` (mała zmiana). Gałąź `feat/uml-state`
+(odgałęziona od `feat/uml-class`, nie scalona do `main`).
+
+Zrobione:
+
+- Nowy kształt `FINAL_STATE` (kontrakty, API, model web, rysowanie jako pierścień z kropką, edytor tekstu, panel);
+  nie jest źródłem „+” następnego kroku.
+- Presety narzędzi: `createTool(id, type, preset)` (rozmiar przy kliknięciu, nadpisane właściwości, otwarcie edytora
+  tekstu) i `addElement(type, rect, properties?)`. Menu UML: State (zaokrąglony prostokąt, edytor tekstu od razu),
+  Initial state (ciemne koło 28 × 28), Final state, Choice (romb 40 × 40), Fork / join (ciemny pasek 120 × 8).
+  Przejścia to konektory z etykietami (8b.1).
+- Menu narzędzi (`ToolMenu`) mieści się w niskim oknie: szacunek 60 px na pozycję i przewijanie listy.
+
+Weryfikacja:
+
+| Sprawdzenie                                 | Wynik                                                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| format, lint, typecheck, `pnpm test`, build | OK — contracts 102, mindmap-engine 442, utils 6, canvas-engine 121, ui 7, API 306, api-client 15, web 847 |
+| `canvas.int-spec.ts`                        | OK — 15/15 (nowy round-trip `FINAL_STATE`)                                                                |
+| Playwright full-stack                       | OK — 66/66 (nowy test „UML state diagram: …”)                                                             |
+
+Ręczna kontrola (przeglądarka, localhost): wszystkie pozycje menu UML, stan z dwiema liniami tekstu
+(`Idle` / `entry / reset()`), pierścień stanu końcowego, romb wyboru, menu w niskim oknie.
+
+Do poprawy później:
+
+- „+” następnego kroku przy stanie początkowym (koło) tworzy kolejne koło zamiast stanu.
+
 ## Poprawki edytora: zoom, menu kontekstowe, style narzędzi, wklejanie tekstu — ukończone (2026-12-02)
 
 Decyzje: ADR-019.
