@@ -19,6 +19,7 @@ import {
 } from '@board/canvas-engine';
 
 import { toBox } from './element-model';
+import { messageRow } from './lifeline-layout';
 
 export interface ConnectorGeometry {
   start: Point;
@@ -57,6 +58,10 @@ export function endOf(
       end.row = { top: layout.headerHeight + index * layout.rowHeight, height: layout.rowHeight };
     }
   }
+  // A sequence message leaves the lifeline at its height: on the line, or on the edge of an activation bar.
+  if (element.type === 'LIFELINE' && endpoint.lifelineY !== undefined) {
+    end.row = messageRow(element, endpoint.lifelineY);
+  }
   return end;
 }
 
@@ -70,10 +75,10 @@ export function connectorGeometry(
   const sourceEnd = endOf(source, elements, overrides);
   const targetEnd = endOf(target, elements, overrides);
   const resolved = resolveConnector(sourceEnd, targetEnd);
-  // Two different rows of one entity: a loop on the right side, whatever the routing setting.
+  // Two different rows of one entity, or a self-message: a loop on the right side, whatever the routing setting.
   const loop =
     source.elementId === target.elementId &&
-    source.columnId !== target.columnId &&
+    (source.columnId !== target.columnId || source.lifelineY !== target.lifelineY) &&
     isSelfLoop(sourceEnd, targetEnd);
   const route = loop
     ? selfLoopRoute(resolved)
@@ -99,9 +104,12 @@ export function canAttach(element: CanvasElement | undefined): element is Canvas
   );
 }
 
+/** Self-messages closer than this (world units) are not created: the loop would be unreadable. */
+export const SELF_MESSAGE_MIN_HEIGHT = 8;
+
 /**
- * Whether two endpoints may form a connector: different elements (or a free end), or two different columns of one
- * entity (a self-relation).
+ * Whether two endpoints may form a connector: different elements (or a free end), two different columns of one
+ * entity (a self-relation), or two heights of one lifeline at least `SELF_MESSAGE_MIN_HEIGHT` apart (a self-message).
  */
 export function canConnect(
   source: ConnectorEndpoint,
@@ -109,8 +117,16 @@ export function canConnect(
   elements: Readonly<Record<string, CanvasElement>>,
 ): boolean {
   if (source.elementId === null || source.elementId !== target.elementId) return true;
+  const type = elements[source.elementId]?.type;
+  if (type === 'LIFELINE') {
+    return (
+      source.lifelineY !== undefined &&
+      target.lifelineY !== undefined &&
+      Math.abs(source.lifelineY - target.lifelineY) >= SELF_MESSAGE_MIN_HEIGHT
+    );
+  }
   return (
-    elements[source.elementId]?.type === 'ENTITY' &&
+    type === 'ENTITY' &&
     source.columnId !== undefined &&
     target.columnId !== undefined &&
     source.columnId !== target.columnId

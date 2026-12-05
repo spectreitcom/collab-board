@@ -12,6 +12,10 @@ const UML_ICON: Record<UmlToolId, { stroke?: string; fill?: string }> = {
   },
   'uml-choice': { stroke: 'M12 4l7 7-7 7-7-7z' },
   'uml-fork': { fill: 'M3 9.5h18v3H3z' },
+  'uml-lifeline': { stroke: 'M6 2h12v6H6zM12 10v2M12 14v2M12 18v2' },
+  'uml-actor': {
+    stroke: 'M12 2.5a2.5 2.5 0 1 1 0 5a2.5 2.5 0 1 1 0-5zM12 7.5v6M8 10h8M8.5 19l3.5-5.5 3.5 5.5',
+  },
 };
 
 export function UmlIcon({ tool }: { tool: UmlToolId }) {
@@ -34,7 +38,7 @@ export function UmlIcon({ tool }: { tool: UmlToolId }) {
   );
 }
 
-/** Toolbar button for UML elements: the class and the state diagram symbols. */
+/** Toolbar button for UML elements: the class, the state diagram symbols and the sequence diagram lifelines. */
 export function UmlMenu() {
   return (
     <ToolMenu

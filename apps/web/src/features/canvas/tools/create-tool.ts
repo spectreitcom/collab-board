@@ -74,6 +74,8 @@ export function createTool(
         tools.setInteraction({ mode: 'EDITING_ENTITY', elementId: element.id, target: 'name' });
       } else if (element && elementType === 'UML_CLASS') {
         tools.setInteraction({ mode: 'EDITING_UML_CLASS', elementId: element.id, target: 'name' });
+      } else if (element && elementType === 'LIFELINE') {
+        tools.setInteraction({ mode: 'EDITING_LIFELINE', elementId: element.id });
       } else {
         tools.setInteraction(IDLE);
       }

@@ -3,6 +3,7 @@ import {
   type ConnectorEndpoint,
   type ConnectorRouting,
   type ElementProperties,
+  LIFELINE_MAX_ACTIVATIONS,
   FRAME_TITLE_MAX_LENGTH,
   type FreehandTool,
   type LinkPreview,
@@ -49,6 +50,13 @@ import { canAttach, canConnect, defaultErHeads } from './connectors';
 import { entityCellAt } from './entity-layout';
 import { umlClassPartAt } from './uml-class-layout';
 import {
+  activationAround,
+  isOnLifeline,
+  lifelinePartAt,
+  lifelineYAt,
+  MESSAGE_KIND_STYLE,
+} from './lifeline-layout';
+import {
   type BoxElementType,
   createConnectorElement,
   createElement,
@@ -61,6 +69,7 @@ import {
   isNextStepSource,
   isTextElementType,
   linkCardHeight,
+  newUmlMemberId,
   PEN_STYLE,
   type TextAppearance,
   textOf,
@@ -76,6 +85,7 @@ import {
   selectionTarget,
   withDescendants,
 } from './hierarchy';
+import { breakUndoMerge } from '../history/history-store';
 import { measureText } from '../utils/text-measure';
 
 /*
@@ -312,8 +322,11 @@ export function attachableElementAt(
   strict = false,
 ): string | null {
   const { elements } = canvas();
+  // Entities (self-relations) and lifelines (self-messages) may be both ends of a connector.
+  const selfAllowed = (type: CanvasElement['type'] | undefined) =>
+    type === 'ENTITY' || type === 'LIFELINE';
   const excluded =
-    excludeId && (strict || elements[excludeId]?.type !== 'ENTITY') ? excludeId : null;
+    excludeId && (strict || !selfAllowed(elements[excludeId]?.type)) ? excludeId : null;
   const targets = hitTargets().filter((t) => t.id !== excluded && canAttach(elements[t.id]));
   for (let i = targets.length - 1; i >= 0; i--) {
     const target = targets[i]!;
@@ -333,6 +346,18 @@ export function addConnector(
   if (!canConnect(source, target, elements)) return null;
   const created = createConnectorElement(source, target, context, routing);
   const heads = defaultErHeads(source, target, elements);
+  if (isOnLifeline(source, elements) && isOnLifeline(target, elements)) {
+    // A sequence message: straight and synchronous, whatever the tool's routing.
+    return insert({
+      ...created,
+      properties: {
+        ...created.properties,
+        routing: 'straight',
+        startArrowhead: 'none',
+        ...MESSAGE_KIND_STYLE.synchronous,
+      },
+    });
+  }
   return insert(heads ? { ...created, properties: { ...created.properties, ...heads } } : created);
 }
 
@@ -430,9 +455,22 @@ export function moveConnectorEnd(id: string, end: 'source' | 'target', point: Po
   const connector = canvas().elements[id];
   if (connector?.type !== 'CONNECTOR') return;
   const other = end === 'source' ? connector.properties.target : connector.properties.source;
-  // Dragging an end only attaches to whole elements, so it never lands on the other end's element.
-  const elementId = attachableElementAt(point, other.elementId, true);
-  const endpoint: ConnectorEndpoint = { elementId, anchor: 'auto', x: point.x, y: point.y };
+  const { elements } = canvas();
+  // Dragging an end attaches to whole elements, so it never lands on the other end's element — except a message end
+  // on a lifeline, which attaches at the new height (also on its own lifeline: a self-message).
+  const onLifeline =
+    other.lifelineY !== undefined && elements[other.elementId ?? '']?.type === 'LIFELINE';
+  const elementId = attachableElementAt(point, other.elementId, !onLifeline);
+  const lifelineY = elementId ? lifelineYAt(elementId, point) : null;
+  const endpoint: ConnectorEndpoint = {
+    elementId,
+    anchor: 'auto',
+    x: point.x,
+    y: point.y,
+    ...(lifelineY !== null ? { lifelineY } : {}),
+  };
+  const [source, target] = end === 'source' ? [endpoint, other] : [other, endpoint];
+  if (!canConnect(source, target, elements)) return;
   updateElements({ [id]: { properties: { [end]: endpoint } } });
 }
 
@@ -787,6 +825,30 @@ export function startUmlClassEditing(id: string, target: UmlClassEditTarget): vo
   useToolStore.getState().setInteraction({ mode: 'EDITING_UML_CLASS', elementId: id, target });
 }
 
+/** Opens the in-place name editor of a lifeline. */
+export function startLifelineEditing(id: string): void {
+  const element = canvas().elements[id];
+  if (element?.type !== 'LIFELINE' || isEffectivelyLocked(canvas().elements, id) || !canEdit()) {
+    return;
+  }
+  selection().select([id]);
+  useToolStore.getState().setInteraction({ mode: 'EDITING_LIFELINE', elementId: id });
+}
+
+/** Adds an activation bar centred on the world point's height (one undo step); false when nothing was added. */
+export function addActivationAt(id: string, point: Point): boolean {
+  const element = canvas().elements[id];
+  if (element?.type !== 'LIFELINE' || !canEdit()) return false;
+  const { activations } = element.properties;
+  if (activations.length >= LIFELINE_MAX_ACTIVATIONS) return false;
+  const bar = activationAround(element, point.y - element.y, newUmlMemberId());
+  if (!bar) return false;
+  breakUndoMerge();
+  updateElements({ [id]: { properties: { activations: [...activations, bar] } } });
+  breakUndoMerge();
+  return true;
+}
+
 /**
  * Double click: selects inside a selected group; otherwise edits text (or a frame title, or the entity cell under
  * `point`, in world coordinates), plays a video card in place, or opens a link card in a new tab.
@@ -812,6 +874,13 @@ export function activateElement(id: string, point?: Point): void {
     }
     const column = cell ? element.properties.columns[cell.row] : undefined;
     if (cell && column) startEntityEditing(id, { columnId: column.id, cell: cell.cell });
+    return;
+  }
+  if (element.type === 'LIFELINE') {
+    // The head renames; the line adds an activation bar there.
+    const part = point ? lifelinePartAt(element, point) : 'head';
+    if (part === 'head' || part === null || !point) startLifelineEditing(id);
+    else if (!isEffectivelyLocked(elements, id)) addActivationAt(id, point);
     return;
   }
   if (element.type === 'UML_CLASS') {

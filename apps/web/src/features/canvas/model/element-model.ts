@@ -13,6 +13,7 @@ import {
   type FontStyle,
   type FontWeight,
   type FrameElement,
+  type LifelineProperties,
   type GroupElement,
   type FreehandTool,
   type LinkPreview,
@@ -50,7 +51,7 @@ export interface ElementContext {
 /** Element types with editable text. */
 export type TextElementType = 'STICKY_NOTE' | 'TEXT' | ShapeElementType;
 /** Element types placed as a box with default properties (sticky notes, text, shapes and entities). */
-export type BoxElementType = TextElementType | 'ENTITY' | 'UML_CLASS';
+export type BoxElementType = TextElementType | 'ENTITY' | 'UML_CLASS' | 'LIFELINE';
 
 export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: number }> = {
   STICKY_NOTE: { width: 200, height: 200 },
@@ -71,6 +72,7 @@ export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: numbe
     width: 240,
     height: umlClassHeight({ fontSize: 14, stereotype: false, attributes: 0, methods: 0 }),
   },
+  LIFELINE: { width: 120, height: 360 },
 };
 
 /** Link cards: compact without a picture, taller with a 16:9 thumbnail. */
@@ -109,6 +111,8 @@ export const FRAME_COLORS = [
 export const ENTITY_HEADER_COLORS = SHAPE_FILLS.filter((color) => color !== 'transparent');
 /** Class header fills: the class default (light amber) first, then the entity header palette. */
 export const UML_CLASS_HEADER_COLORS = ['#fef3c7', ...ENTITY_HEADER_COLORS] as const;
+/** Lifeline head fills: the lifeline default (light indigo) first, then the entity header palette. */
+export const LIFELINE_HEADER_COLORS = ['#e0e7ff', ...ENTITY_HEADER_COLORS] as const;
 export const HIGHLIGHTER_COLORS = ['#facc15', '#4ade80', '#f472b6', '#60a5fa', '#fb923c'] as const;
 
 export const PEN_STYLE: Record<FreehandTool, { color: string; width: number; opacity: number }> = {
@@ -200,6 +204,7 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   LINK: 'Link',
   ENTITY: 'Entity',
   UML_CLASS: 'Class',
+  LIFELINE: 'Lifeline',
   FREEHAND: 'Drawing',
   CONNECTOR: 'Connector',
   FRAME: 'Frame',
@@ -301,7 +306,7 @@ const UML_DARK = { strokeColor: '#111827', fillColor: '#111827' } as const;
 export interface ElementPreset {
   type: BoxElementType;
   size: { width: number; height: number };
-  properties?: Partial<ShapeProperties>;
+  properties?: Partial<ShapeProperties> | Partial<LifelineProperties>;
   editText?: boolean;
 }
 
@@ -326,6 +331,22 @@ export const UML_STATE_PRESETS = {
     properties: { ...UML_DARK, borderRadius: 2 },
   },
 } as const satisfies Record<string, ElementPreset>;
+
+/** UML sequence diagram participants: a lifeline with an object box or an actor figure as its head. */
+export const UML_SEQUENCE_PRESETS = {
+  'uml-lifeline': { type: 'LIFELINE', size: DEFAULT_SIZE.LIFELINE },
+  'uml-actor': { type: 'LIFELINE', size: DEFAULT_SIZE.LIFELINE, properties: { kind: 'actor' } },
+} as const satisfies Record<string, ElementPreset>;
+
+const LIFELINE_DEFAULTS: LifelineProperties = {
+  name: 'participant',
+  kind: 'object',
+  activations: [],
+  headerColor: LIFELINE_HEADER_COLORS[0],
+  strokeColor: '#1e293b',
+  textColor: '#111827',
+  fontSize: 14,
+};
 
 const ENTITY_DEFAULTS: Omit<EntityProperties, 'columns'> = {
   name: 'table',
@@ -364,6 +385,11 @@ export function hasDerivedHeight(type: EditableElementType): type is DerivedHeig
   return type === 'ENTITY' || type === 'UML_CLASS';
 }
 
+/** Element types that never rotate: entities, classes (rows) and lifelines (vertical by definition). */
+export function isNeverRotated(type: EditableElementType): boolean {
+  return hasDerivedHeight(type) || type === 'LIFELINE';
+}
+
 /** Height derived from (complete) properties of an entity or a class; undefined for other types. */
 export function derivedHeightOf(
   type: EditableElementType,
@@ -400,7 +426,7 @@ export function normalizeBox(type: EditableElementType, box: Box, derivedHeight?
     y: clamp(finite(box.y, 0), -COORDINATE_LIMIT, COORDINATE_LIMIT),
     width: clamp(finite(box.width, min.width), min.width, ELEMENT_MAX_SIZE),
     height: clamp(finite(height, min.height), min.height, ELEMENT_MAX_SIZE),
-    rotation: hasDerivedHeight(type) ? 0 : normalizeRotation(finite(box.rotation, 0)),
+    rotation: isNeverRotated(type) ? 0 : normalizeRotation(finite(box.rotation, 0)),
   };
 }
 
@@ -462,6 +488,8 @@ export function createElement(
       const box = normalizeBox(type, base, derivedHeightOf(type, properties));
       return { ...base, ...box, type, properties };
     }
+    case 'LIFELINE':
+      return { ...base, type, properties: { ...LIFELINE_DEFAULTS, activations: [] } };
     case 'UML_CLASS': {
       const properties = { ...UML_CLASS_DEFAULTS };
       const box = normalizeBox(type, base, derivedHeightOf(type, properties));
@@ -678,6 +706,7 @@ export function hitShapeOf(type: EditableElementType): HitShape {
     case 'LINK':
     case 'ENTITY':
     case 'UML_CLASS':
+    case 'LIFELINE':
     case 'FREEHAND':
     case 'CONNECTOR':
     case 'FRAME':
@@ -736,6 +765,7 @@ export function textOf(element: CanvasElement): string | null {
       return element.properties.text;
     case 'ENTITY':
     case 'UML_CLASS':
+    case 'LIFELINE':
       return element.properties.name;
     case 'IMAGE':
     case 'LINK':
@@ -766,6 +796,10 @@ export function describeElement(element: CanvasElement): string {
     case 'UML_CLASS': {
       const name = element.properties.name.trim();
       return name ? `Class: ${name}` : 'Class';
+    }
+    case 'LIFELINE': {
+      const name = element.properties.name.trim();
+      return name ? `Lifeline: ${name}` : 'Lifeline';
     }
     case 'FREEHAND':
       return element.properties.tool === 'highlighter' ? 'Highlight' : 'Drawing';
@@ -821,6 +855,7 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
       return 'strokeColor';
     case 'ENTITY':
     case 'UML_CLASS':
+    case 'LIFELINE':
       return 'headerColor';
     case 'IMAGE':
     case 'LINK':
@@ -851,6 +886,7 @@ export function currentColor(element: CanvasElement): string | null {
       return element.properties.strokeColor;
     case 'ENTITY':
     case 'UML_CLASS':
+    case 'LIFELINE':
       return element.properties.headerColor;
     case 'IMAGE':
     case 'LINK':
@@ -886,6 +922,8 @@ export function paletteFor(element: CanvasElement): readonly string[] {
       return ENTITY_HEADER_COLORS;
     case 'UML_CLASS':
       return UML_CLASS_HEADER_COLORS;
+    case 'LIFELINE':
+      return LIFELINE_HEADER_COLORS;
     case 'IMAGE':
     case 'LINK':
     case 'GROUP':

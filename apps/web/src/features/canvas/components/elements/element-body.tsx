@@ -22,6 +22,7 @@ import { startTextEditing } from '../../model/editor-commands';
 import { useCanvasStore, useToolStore, useViewportStore } from '../../stores';
 import { EntityBody } from './entity-body';
 import { UmlClassBody } from './uml-class-body';
+import { LifelineBody } from './lifeline-body';
 import { FRAME_TITLE_OFFSET, RenderZoomContext } from './render-zoom';
 
 function useRenderZoom(): number {
@@ -134,6 +135,8 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
       return <EntityBody element={element} hideText={hideText} />;
     case 'UML_CLASS':
       return <UmlClassBody element={element} hideText={hideText} />;
+    case 'LIFELINE':
+      return <LifelineBody element={element} hideText={hideText} />;
     case 'FREEHAND':
       return <FreehandBody element={element} />;
     case 'CONNECTOR':

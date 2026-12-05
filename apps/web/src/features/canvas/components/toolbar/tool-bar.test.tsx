@@ -60,7 +60,7 @@ describe('toolbar UML menu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('lists the class and the state diagram symbols', () => {
+  it('lists the class, the state diagram symbols and the lifelines', () => {
     render(<ToolBar />);
     fireEvent.click(screen.getByRole('button', { name: 'UML' }));
     expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
@@ -70,6 +70,8 @@ describe('toolbar UML menu', () => {
       'Final state',
       'Choice',
       'Fork / join',
+      'Lifeline',
+      'Actor',
     ]);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Final state' }));
     expect(useToolStore.getState().activeTool).toBe('uml-final');

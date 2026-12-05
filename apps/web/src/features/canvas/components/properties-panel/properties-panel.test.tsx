@@ -98,3 +98,57 @@ describe('geometry section', () => {
     expect(screen.getByLabelText('Keep aspect ratio')).toBeTruthy();
   });
 });
+
+describe('sequence diagram sections', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+  afterEach(cleanup);
+
+  const element = (id: string) => useCanvasStore.getState().elements[id];
+
+  it('sets the message kind of a connector on lifelines', () => {
+    const a = addElement('LIFELINE', { x: 0, y: 0, width: 120, height: 360 })!;
+    const b = addElement('LIFELINE', { x: 300, y: 0, width: 120, height: 360 })!;
+    const message = addConnector(
+      { ...end(a.id), lifelineY: 100 },
+      { ...end(b.id), lifelineY: 100 },
+    )!;
+    act(() => useSelectionStore.getState().select([message.id]));
+    render(<PropertiesPanel />);
+    expect(screen.getByRole('radio', { name: 'Synchronous' }).getAttribute('aria-checked')).toBe(
+      'true',
+    );
+    fireEvent.click(screen.getByRole('radio', { name: 'Reply' }));
+    expect(element(message.id)?.properties).toMatchObject({
+      endArrowhead: 'open-arrow',
+      strokeStyle: 'dashed',
+    });
+  });
+
+  it('shows no message kind for an ordinary connector', () => {
+    const a = addElement('RECTANGLE', { x: 0, y: 0, width: 100, height: 50 })!;
+    const b = addElement('RECTANGLE', { x: 300, y: 0, width: 100, height: 50 })!;
+    const connector = addConnector(end(a.id), end(b.id))!;
+    act(() => useSelectionStore.getState().select([connector.id]));
+    render(<PropertiesPanel />);
+    expect(screen.queryByRole('radiogroup', { name: 'Message kind' })).toBeNull();
+  });
+
+  it('edits the head kind and activations of a lifeline, without rotation', () => {
+    const l = addElement('LIFELINE', { x: 0, y: 0, width: 120, height: 360 })!;
+    act(() => useSelectionStore.getState().select([l.id]));
+    render(<PropertiesPanel />);
+    expect(screen.queryByLabelText('Rotation')).toBeNull();
+    fireEvent.click(screen.getByRole('radio', { name: 'Actor' }));
+    fireEvent.click(screen.getByRole('button', { name: /Add activation/ }));
+    const lifeline = element(l.id);
+    if (lifeline?.type !== 'LIFELINE') throw new Error('expected lifeline');
+    expect(lifeline.properties.kind).toBe('actor');
+    expect(lifeline.properties.activations).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete activation' }));
+    const after = element(l.id);
+    expect(after?.type === 'LIFELINE' && after.properties.activations).toEqual([]);
+  });
+});

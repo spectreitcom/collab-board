@@ -20,6 +20,7 @@ export {
   editingElementId,
   editingEntity,
   editingLabel,
+  editingLifeline,
   editingUmlClass,
   type EntityEditTarget,
   isEditingElement,

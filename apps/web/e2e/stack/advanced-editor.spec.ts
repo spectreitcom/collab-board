@@ -475,3 +475,65 @@ test('UML state diagram: state, initial and final states, a transition; survive 
   expect(byType('FINAL_STATE')).toHaveLength(1);
   expect(byType('CONNECTOR')[0]!.properties.source?.elementId).toBe(initial.id);
 });
+
+test('UML sequence diagram: lifelines and a message that follows a moved lifeline; survive reload', async ({
+  page,
+}) => {
+  const { url, at } = await newBoard(page, 'Sequence');
+  const boardId = url.split('/boards/')[1]!;
+  const place = async (name: string, x: number) => {
+    await page.getByRole('button', { name: 'UML', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Lifeline', exact: true }).click();
+    await page.mouse.click(at(x, 300).x, at(x, 300).y);
+    // A 120 × 360 lifeline centred on the click (top at 120) opens its name editor.
+    const input = page.getByLabel('Lifeline name');
+    await expect(input).toBeFocused();
+    await input.fill(name);
+    await input.press('Enter');
+  };
+
+  await place('Client', 200);
+  await place('Server', 500);
+  await expect(items(page)).toHaveCount(2);
+
+  // A message from the client's line at y 250 to the server: horizontal, attached 130 below the lifeline tops.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('l');
+  await drag(page, at(200, 250), at(500, 320));
+  await expect(items(page)).toHaveCount(3);
+
+  // Move the server down by 100 by its head; the message end goes with it.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('v');
+  await drag(page, at(500, 135), at(500, 235));
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(3);
+  const response = await page.request.get(`/api/v1/boards/${boardId}/canvas`);
+  const { elements } = (await response.json()) as {
+    elements: {
+      id: string;
+      type: string;
+      y: number;
+      height: number;
+      properties: {
+        name?: string;
+        source?: { elementId: string | null; lifelineY?: number };
+        target?: { elementId: string | null; lifelineY?: number };
+      };
+    }[];
+  };
+  const lifelines = elements.filter((e) => e.type === 'LIFELINE');
+  const server = lifelines.find((e) => e.properties.name === 'Server')!;
+  const client = lifelines.find((e) => e.properties.name === 'Client')!;
+  expect(client.y).toBeCloseTo(120, 0);
+  expect(server.y).toBeCloseTo(220, 0);
+  const message = elements.find((e) => e.type === 'CONNECTOR')!;
+  expect(message.properties.source).toMatchObject({ elementId: client.id });
+  expect(message.properties.target).toMatchObject({ elementId: server.id });
+  expect(message.properties.source?.lifelineY).toBeCloseTo(130, 0);
+  expect(message.properties.target?.lifelineY).toBeCloseTo(130, 0);
+  // The message now runs from y 250 to y 350.
+  expect(message.height).toBeCloseTo(100, 0);
+});

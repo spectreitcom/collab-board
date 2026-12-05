@@ -1,4 +1,5 @@
 import type {
+  Activation,
   Arrowhead,
   CanvasElement,
   ConnectorElement,
@@ -8,6 +9,7 @@ import type {
   FreehandElement,
   GroupElement,
   ImageElement,
+  LifelineElement,
   LinkElement,
   TextElement,
   UmlClassElement,
@@ -19,6 +21,7 @@ import {
   connectorLabel,
   ELEMENT_MIN_SIZE,
   FRAME_TITLE_MAX_LENGTH,
+  LIFELINE_MAX_ACTIVATIONS,
   UML_STEREOTYPE_MAX_LENGTH,
 } from '@board/contracts';
 import { resizeKeepingRatio, rotateAroundCenter } from '@board/canvas-engine';
@@ -44,6 +47,7 @@ import {
   Lock,
   LockOpen,
   Play,
+  Plus,
   Trash2,
 } from 'lucide-react';
 import { type ReactNode, useId, useState } from 'react';
@@ -77,11 +81,25 @@ import {
   ELEMENT_LABEL,
   FONT_SIZES,
   hasDerivedHeight,
+  isNeverRotated,
   paletteFor,
   textAppearance,
   toBox,
 } from '../../model/element-model';
 import { setEntityFontSize } from '../../model/entity-commands';
+import {
+  addActivation,
+  deleteActivation,
+  setLifelineFontSize,
+  setLifelineKind,
+  updateActivation,
+} from '../../model/lifeline-commands';
+import {
+  isOnLifeline,
+  MESSAGE_KIND_STYLE,
+  type MessageKind,
+  messageKindOf,
+} from '../../model/lifeline-layout';
 import {
   setUmlClassAbstract,
   setUmlClassFontSize,
@@ -235,12 +253,31 @@ function ColorSection({ elements }: { elements: CanvasElement[] }) {
   );
 }
 
+const MESSAGE_KIND_OPTIONS: ReadonlyArray<{ value: MessageKind | 'other'; label: string }> = [
+  { value: 'synchronous', label: 'Synchronous' },
+  { value: 'asynchronous', label: 'Asynchronous' },
+  { value: 'reply', label: 'Reply' },
+];
+
 function ConnectorSection({ element }: { element: ConnectorElement }) {
   const p = element.properties;
   const set = (properties: Partial<ConnectorElement['properties']>) =>
     updateElements({ [element.id]: { properties } });
+  const message = useCanvasStore(
+    (s) => isOnLifeline(p.source, s.elements) || isOnLifeline(p.target, s.elements),
+  );
   return (
     <Section title="Line">
+      {message ? (
+        <ChoiceGroup
+          label="Message kind"
+          value={messageKindOf(p) ?? 'other'}
+          options={MESSAGE_KIND_OPTIONS}
+          onChange={(kind) => {
+            if (kind !== 'other') set(MESSAGE_KIND_STYLE[kind]);
+          }}
+        />
+      ) : null}
       <ChoiceGroup
         label="Line shape"
         value={p.routing}
@@ -576,6 +613,68 @@ function UmlClassSection({ element }: { element: UmlClassElement }) {
   );
 }
 
+function ActivationRow({ element, bar }: { element: LifelineElement; bar: Activation }) {
+  return (
+    <div className="flex items-end gap-2">
+      <NumberField
+        label="Top"
+        value={bar.top}
+        onCommit={(top) => updateActivation(element.id, bar.id, { top })}
+      />
+      <NumberField
+        label="Height"
+        value={bar.height}
+        onCommit={(height) => updateActivation(element.id, bar.id, { height })}
+      />
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label="Delete activation"
+        title="Delete activation"
+        onClick={() => deleteActivation(element.id, bar.id)}
+      >
+        <Trash2 />
+      </Button>
+    </div>
+  );
+}
+
+function LifelineSection({ element }: { element: LifelineElement }) {
+  const p = element.properties;
+  return (
+    <>
+      <Section title="Lifeline">
+        <ChoiceGroup
+          label="Lifeline head"
+          value={p.kind}
+          options={[
+            { value: 'object', label: 'Object' },
+            { value: 'actor', label: 'Actor' },
+          ]}
+          onChange={(kind) => setLifelineKind(element.id, kind)}
+        />
+        <FontSizeSelect
+          value={p.fontSize}
+          onChange={(size) => setLifelineFontSize(element.id, size)}
+        />
+      </Section>
+      <Section title="Activations">
+        {p.activations.map((bar) => (
+          <ActivationRow key={bar.id} element={element} bar={bar} />
+        ))}
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={p.activations.length >= LIFELINE_MAX_ACTIVATIONS}
+          onClick={() => addActivation(element.id)}
+        >
+          <Plus /> Add activation
+        </Button>
+      </Section>
+    </>
+  );
+}
+
 function TypeSection({ element }: { element: CanvasElement }) {
   switch (element.type) {
     case 'CONNECTOR':
@@ -607,6 +706,8 @@ function TypeSection({ element }: { element: CanvasElement }) {
       return <EntitySection element={element} />;
     case 'UML_CLASS':
       return <UmlClassSection element={element} />;
+    case 'LIFELINE':
+      return <LifelineSection element={element} />;
   }
 }
 
@@ -675,6 +776,7 @@ function GeometrySection({ element }: { element: CanvasElement }) {
   const frame = element.type === 'FRAME';
   // An entity's or class's height is derived from its rows, so only its width is editable.
   const entity = hasDerivedHeight(element.type);
+  const neverRotated = isNeverRotated(element.type);
   const resize = (change: { width?: number; height?: number }) => {
     const size = keepRatio
       ? resizeKeepingRatio(element, change, min)
@@ -699,7 +801,7 @@ function GeometrySection({ element }: { element: CanvasElement }) {
             onCommit={(height) => resize({ height })}
           />
         )}
-        {frame || entity ? null : (
+        {frame || neverRotated ? null : (
           <NumberField
             label="Rotation"
             value={element.rotation}

@@ -18,7 +18,12 @@ import {
   refreshFrameMembership,
   updateElements,
 } from '../../model/editor-commands';
-import { derivedHeightOf, hasDerivedHeight, PEN_STYLE } from '../../model/element-model';
+import {
+  derivedHeightOf,
+  hasDerivedHeight,
+  isNeverRotated,
+  PEN_STYLE,
+} from '../../model/element-model';
 import { isEffectivelyLocked } from '../../model/hierarchy';
 import {
   type ElementPatch,
@@ -94,8 +99,13 @@ function SelectionTransformer() {
   const hasFrame = useCanvasStore((s) =>
     selectedIds.some((id) => s.elements[id]?.type === 'FRAME'),
   );
-  // Entities and classes never rotate; alone they resize only in width (their height is derived).
-  const hasEntity = useCanvasStore((s) => selectedIds.some((id) => derivesHeight(s.elements[id])));
+  // Entities, classes and lifelines never rotate; entities and classes alone resize only in width (derived height).
+  const hasEntity = useCanvasStore((s) =>
+    selectedIds.some((id) => {
+      const element = s.elements[id];
+      return element !== undefined && isNeverRotated(element.type);
+    }),
+  );
   const onlyEntities = useCanvasStore(
     (s) => selectedIds.length > 0 && selectedIds.every((id) => derivesHeight(s.elements[id])),
   );

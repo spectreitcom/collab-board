@@ -80,7 +80,16 @@ describe('UML state diagram tools', () => {
     useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
   });
 
-  const click = (tool: 'uml-state' | 'uml-initial' | 'uml-final' | 'uml-choice' | 'uml-fork') => {
+  const click = (
+    tool:
+      | 'uml-state'
+      | 'uml-initial'
+      | 'uml-final'
+      | 'uml-choice'
+      | 'uml-fork'
+      | 'uml-lifeline'
+      | 'uml-actor',
+  ) => {
     setTool(tool);
     TOOLS[tool].onPointerDown(at(500, 300));
     TOOLS[tool].onPointerUp(at(500, 300));
@@ -131,5 +140,22 @@ describe('UML state diagram tools', () => {
     TOOLS['uml-state'].onPointerMove(at(300, 220));
     TOOLS['uml-state'].onPointerUp(at(300, 220));
     expect(orderedElements().at(-1)).toMatchObject({ width: 200, height: 120 });
+  });
+
+  it('places a lifeline or an actor centred on the pointer and opens the name editor', () => {
+    const lifeline = click('uml-lifeline');
+    expect(lifeline).toMatchObject({
+      type: 'LIFELINE',
+      x: 440,
+      y: 120,
+      width: 120,
+      height: 360,
+      properties: { kind: 'object', name: 'participant', activations: [] },
+    });
+    expect(useToolStore.getState().interaction).toEqual({
+      mode: 'EDITING_LIFELINE',
+      elementId: lifeline.id,
+    });
+    expect(click('uml-actor')).toMatchObject({ type: 'LIFELINE', properties: { kind: 'actor' } });
   });
 });

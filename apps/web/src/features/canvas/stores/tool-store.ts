@@ -30,6 +30,8 @@ export type ToolId =
   | 'uml-final'
   | 'uml-choice'
   | 'uml-fork'
+  | 'uml-lifeline'
+  | 'uml-actor'
   | FlowchartToolId;
 
 /**
@@ -57,7 +59,8 @@ export type InteractionState =
   | { mode: 'EDITING_TEXT'; elementId: string }
   | { mode: 'EDITING_LABEL'; elementId: string; slot: ConnectorLabelSlot }
   | { mode: 'EDITING_ENTITY'; elementId: string; target: EntityEditTarget }
-  | { mode: 'EDITING_UML_CLASS'; elementId: string; target: UmlClassEditTarget };
+  | { mode: 'EDITING_UML_CLASS'; elementId: string; target: UmlClassEditTarget }
+  | { mode: 'EDITING_LIFELINE'; elementId: string };
 
 /** The entity name (header) or one cell of a column row. */
 export type EntityEditTarget = 'name' | { columnId: string; cell: 'name' | 'type' };
@@ -122,7 +125,15 @@ export function isEditingElement(interaction: InteractionState, id: string): boo
   return (
     (interaction.mode === 'EDITING_TEXT' ||
       interaction.mode === 'EDITING_ENTITY' ||
-      interaction.mode === 'EDITING_UML_CLASS') &&
+      interaction.mode === 'EDITING_UML_CLASS' ||
+      interaction.mode === 'EDITING_LIFELINE') &&
     interaction.elementId === id
   );
+}
+
+/** The lifeline whose name is being edited; returns the interaction itself so it is stable as a store selector. */
+export function editingLifeline(
+  interaction: InteractionState,
+): Extract<InteractionState, { mode: 'EDITING_LIFELINE' }> | null {
+  return interaction.mode === 'EDITING_LIFELINE' ? interaction : null;
 }
