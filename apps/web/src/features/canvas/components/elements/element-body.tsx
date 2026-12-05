@@ -6,8 +6,8 @@ import type {
   LinkElement,
   ShapeElement,
 } from '@board/contracts';
-import { polygonPoints, subprocessInset } from '@board/canvas-engine';
-import { memo, useContext } from 'react';
+import { laneBands, POOL_HEADER_WIDTH, polygonPoints, subprocessInset } from '@board/canvas-engine';
+import { Fragment, memo, useContext } from 'react';
 import { Circle, Ellipse, Group, Image as KonvaImage, Line, Rect, Text } from 'react-konva';
 
 import { useAssetImage } from '~/lib/assets/asset-image';
@@ -126,6 +126,10 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
     case 'SUBPROCESS':
     case 'PREPARATION':
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
       return <ShapeBody element={element} hideText={hideText} />;
     case 'IMAGE':
       return <ImageBody element={element} />;
@@ -153,6 +157,7 @@ export const ElementBody = memo(function ElementBody({ element, hideText }: Body
 /** Frame area. Its title is a separate node (`FrameTitle`), so it does not change the transformer's box. */
 function FrameBody({ element }: { element: FrameElement }) {
   const zoom = useRenderZoom();
+  if (element.properties.lanes) return <PoolBody element={element} />;
   return (
     <Rect
       width={element.width}
@@ -165,6 +170,63 @@ function FrameBody({ element }: { element: FrameElement }) {
       shadowForStrokeEnabled={false}
       perfectDrawEnabled={false}
     />
+  );
+}
+
+const POOL_STROKE = '#475569';
+
+/**
+ * BPMN pool (a frame with lanes, spec 8b.5): lanes stacked top to bottom with a header band on the left holding each
+ * lane's name written upwards.
+ */
+function PoolBody({ element }: { element: FrameElement }) {
+  const { width, height } = element;
+  const bands = laneBands(height, element.properties.lanes ?? []);
+  const names = new Map((element.properties.lanes ?? []).map((lane) => [lane.id, lane.name]));
+  const line = {
+    stroke: POOL_STROKE,
+    strokeWidth: 1.5,
+    listening: false,
+    perfectDrawEnabled: false,
+  };
+  const header = Math.min(POOL_HEADER_WIDTH, width);
+  return (
+    <>
+      <Rect
+        width={width}
+        height={height}
+        fill={fillOf(element.properties.backgroundColor)}
+        stroke={POOL_STROKE}
+        strokeWidth={1.5}
+        perfectDrawEnabled={false}
+      />
+      <Rect width={header} height={height} fill="rgba(15, 23, 42, 0.05)" listening={false} />
+      <Line points={[header, 0, header, height]} {...line} />
+      {bands.map((band, index) => (
+        <Fragment key={band.id}>
+          {index > 0 ? <Line points={[0, band.top, width, band.top]} {...line} /> : null}
+          <Text
+            x={0}
+            y={band.top + band.height}
+            rotation={-90}
+            width={band.height}
+            height={header}
+            padding={4}
+            align="center"
+            verticalAlign="middle"
+            text={names.get(band.id) ?? ''}
+            fill="#1e293b"
+            fontSize={14}
+            fontFamily={FONT_STACKS.SANS}
+            fontStyle="500"
+            wrap="none"
+            ellipsis
+            listening={false}
+            perfectDrawEnabled={false}
+          />
+        </Fragment>
+      ))}
+    </>
   );
 }
 
@@ -503,6 +565,66 @@ function ShapeBody({ element, hideText }: { element: ShapeElement; hideText: boo
         </>
       );
       break;
+    case 'INTERMEDIATE_EVENT':
+      // BPMN intermediate event: a double ring.
+      outline = (
+        <>
+          <Ellipse
+            x={width / 2}
+            y={height / 2}
+            radiusX={width / 2}
+            radiusY={height / 2}
+            {...common}
+          />
+          <Ellipse
+            x={width / 2}
+            y={height / 2}
+            radiusX={width * 0.4}
+            radiusY={height * 0.4}
+            stroke={common.stroke}
+            strokeWidth={common.strokeWidth}
+            dash={common.dash}
+            listening={false}
+            perfectDrawEnabled={false}
+          />
+        </>
+      );
+      break;
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE': {
+      // BPMN gateway: a diamond with its marker (×, + or ○) in the stroke colour.
+      const marker = {
+        stroke: p.strokeColor === 'transparent' ? '#111827' : p.strokeColor,
+        strokeWidth: Math.max(2, Math.min(width, height) * 0.07),
+        lineCap: 'round' as const,
+        listening: false,
+        perfectDrawEnabled: false,
+      };
+      const cx = width / 2;
+      const cy = height / 2;
+      const r = Math.min(width, height) * 0.2;
+      const d = r * 0.8;
+      outline = (
+        <>
+          <Line points={[cx, 0, width, cy, cx, height, 0, cy]} closed {...common} />
+          {element.type === 'GATEWAY_EXCLUSIVE' ? (
+            <>
+              <Line points={[cx - d, cy - d, cx + d, cy + d]} {...marker} />
+              <Line points={[cx + d, cy - d, cx - d, cy + d]} {...marker} />
+            </>
+          ) : element.type === 'GATEWAY_PARALLEL' ? (
+            <>
+              <Line points={[cx, cy - r, cx, cy + r]} {...marker} />
+              <Line points={[cx - r, cy, cx + r, cy]} {...marker} />
+            </>
+          ) : (
+            <Ellipse x={cx} y={cy} radiusX={r} radiusY={r} {...marker} />
+          )}
+        </>
+      );
+      break;
+    }
     case 'SUBPROCESS': {
       const inner = subprocessInset(width);
       const line = {

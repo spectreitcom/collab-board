@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { addConnector, addElement } from '../../model/editor-commands';
+import { addConnector, addElement, addFrame } from '../../model/editor-commands';
 import { resetEditorStores, useCanvasStore, useSelectionStore } from '../../stores';
 import { PropertiesPanel } from './properties-panel';
 
@@ -150,5 +150,38 @@ describe('sequence diagram sections', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete activation' }));
     const after = element(l.id);
     expect(after?.type === 'LIFELINE' && after.properties.activations).toEqual([]);
+  });
+});
+
+describe('pool section', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+  afterEach(cleanup);
+
+  it('lists the lanes and edits a lane height, adds and deletes lanes', () => {
+    const pool = addFrame({ x: 0, y: 0, width: 800, height: 400 }, true)!;
+    act(() => useSelectionStore.getState().select([pool.id]));
+    render(<PropertiesPanel />);
+    const height = screen.getByLabelText('Height of Lane 1');
+    fireEvent.change(height, { target: { value: '250' } });
+    fireEvent.keyDown(height, { key: 'Enter' });
+    expect(useCanvasStore.getState().elements[pool.id]?.height).toBe(450);
+    fireEvent.click(screen.getByRole('button', { name: /Add lane/ }));
+    expect(screen.getByLabelText('Name of Lane 3')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Lane 1' }));
+    const after = useCanvasStore.getState().elements[pool.id];
+    expect(after?.type === 'FRAME' && after.properties.lanes?.map((l) => l.name)).toEqual([
+      'Lane 2',
+      'Lane 3',
+    ]);
+  });
+
+  it('shows no lanes for a plain frame', () => {
+    const plain = addFrame({ x: 0, y: 0, width: 800, height: 400 })!;
+    act(() => useSelectionStore.getState().select([plain.id]));
+    render(<PropertiesPanel />);
+    expect(screen.queryByRole('button', { name: /Add lane/ })).toBeNull();
   });
 });

@@ -340,6 +340,20 @@ describe('entities', () => {
     expect(CanvasElementSchema.safeParse(final).success).toBe(true);
   });
 
+  it.each([
+    ['INTERMEDIATE_EVENT', 'ellipse', 'Intermediate event'],
+    ['GATEWAY_EXCLUSIVE', 'diamond', 'Exclusive gateway'],
+    ['GATEWAY_PARALLEL', 'diamond', 'Parallel gateway'],
+    ['GATEWAY_INCLUSIVE', 'diamond', 'Inclusive gateway'],
+  ] as const)('creates the BPMN shape %s (hit %s), not a next-step source', (type, hit, label) => {
+    const shape = createElement(type, rect, context);
+    expect(shape.properties).toMatchObject({ fillColor: '#ffffff', strokeColor: '#111827' });
+    expect(hitShapeOf(type)).toBe(hit);
+    expect(isNextStepSource(type)).toBe(false);
+    expect(describeElement(shape)).toBe(label);
+    expect(CanvasElementSchema.safeParse(shape).success).toBe(true);
+  });
+
   it('derives the class height from the stereotype and member counts', () => {
     const umlClass = createElement('UML_CLASS', rect, context);
     if (umlClass.type !== 'UML_CLASS') throw new Error('expected a class');

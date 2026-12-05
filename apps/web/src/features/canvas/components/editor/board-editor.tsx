@@ -33,6 +33,7 @@ import { ElementList } from './element-list';
 import { EntityCellEditor } from './entity-cell-editor';
 import { UmlClassEditor } from './uml-class-editor';
 import { LifelineNameEditor } from './lifeline-name-editor';
+import { LaneNameEditor } from './lane-name-editor';
 import { EmbedOverlay } from './embed-overlay';
 import { ExportDialog } from './export-dialog';
 import { FloatingToolbar } from './floating-toolbar';
@@ -105,6 +106,7 @@ export function BoardEditor({
         <EntityCellEditor />
         <UmlClassEditor />
         <LifelineNameEditor />
+        <LaneNameEditor />
         <ElementList />
         <EmptyHint />
         <div className="pointer-events-none absolute inset-y-2 left-3 flex items-center">

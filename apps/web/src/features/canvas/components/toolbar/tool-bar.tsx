@@ -29,6 +29,7 @@ import { setTool } from '../../model/editor-commands';
 import { insertImages } from '../../services/media';
 import { type ToolId, useCanvasStore, useToolStore } from '../../stores';
 import { FlowchartMenu } from './flowchart-menu';
+import { BpmnMenu } from './bpmn-menu';
 import { UmlMenu } from './uml-menu';
 import { LinkDialog } from './link-dialog';
 
@@ -125,6 +126,7 @@ export function ToolBar() {
                 <Table className="size-4" aria-hidden />
               </button>
               <UmlMenu />
+              <BpmnMenu />
             </>
           ) : null}
         </Fragment>

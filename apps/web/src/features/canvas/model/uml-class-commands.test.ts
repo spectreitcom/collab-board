@@ -184,6 +184,8 @@ describe('UML class keyboard and hit testing', () => {
       target: { memberId: 'm1' },
     });
     const created = addElement('UML_CLASS', { x: 500, y: 0, width: 240, height: 50 })!;
+    // Clicking another element blurs the open editor first, which closes it.
+    useToolStore.getState().setInteraction({ mode: 'IDLE' });
     activateElement(created.id, { x: 550, y: 33 });
     expect(useToolStore.getState().interaction).toMatchObject({
       target: { insertInto: 'attributes', after: null },

@@ -537,3 +537,73 @@ test('UML sequence diagram: lifelines and a message that follows a moved lifelin
   // The message now runs from y 250 to y 350.
   expect(message.height).toBeCloseTo(100, 0);
 });
+
+test('BPMN: pool with lanes, events, a task and a gateway; rename a lane; survive reload', async ({
+  page,
+}) => {
+  const { url, at } = await newBoard(page, 'Process');
+  const boardId = url.split('/boards/')[1]!;
+  const place = async (item: string, x: number, y: number) => {
+    await page.getByRole('button', { name: 'BPMN', exact: true }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
+    await page.mouse.click(at(x, y).x, at(x, y).y);
+  };
+
+  // An 800 × 400 pool centred on (500, 300): lanes at y 100–300 and 300–500, header band x 100–132.
+  await place('Pool', 500, 300);
+  await expect(items(page)).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await place('Start event', 200, 200);
+  await place('Task', 400, 200);
+  await page.keyboard.type('Check order');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await place('Exclusive gateway', 600, 200);
+  await place('End event', 800, 400);
+  await expect(items(page)).toHaveCount(5);
+
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('l');
+  await drag(page, at(200, 200), at(400, 200));
+  await expect(items(page)).toHaveCount(6);
+
+  // Rename the second lane from its header band.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('v');
+  await page.mouse.dblclick(at(115, 420).x, at(115, 420).y);
+  const laneName = page.getByLabel('Lane name');
+  await expect(laneName).toBeFocused();
+  await laneName.fill('Warehouse');
+  await laneName.press('Enter');
+  await saved(page);
+
+  await open(page, url);
+  await expect(items(page)).toHaveCount(6);
+  const response = await page.request.get(`/api/v1/boards/${boardId}/canvas`);
+  const { elements } = (await response.json()) as {
+    elements: {
+      id: string;
+      type: string;
+      parentId: string | null;
+      properties: {
+        text?: string;
+        lanes?: { name: string }[];
+        source?: { elementId: string | null };
+        strokeWidth?: number;
+      };
+    }[];
+  };
+  const pool = elements.find((e) => e.type === 'FRAME')!;
+  expect(pool.properties.lanes?.map((lane) => lane.name)).toEqual(['Lane 1', 'Warehouse']);
+  const members = elements.filter((e) => e.parentId === pool.id).map((e) => e.type);
+  expect(members.sort()).toEqual([
+    'CONNECTOR',
+    'ELLIPSE',
+    'ELLIPSE',
+    'GATEWAY_EXCLUSIVE',
+    'RECTANGLE',
+  ]);
+  const start = elements.find((e) => e.type === 'ELLIPSE' && e.properties.strokeWidth === 2)!;
+  expect(elements.find((e) => e.type === 'RECTANGLE')!.properties.text).toBe('Check order');
+  expect(elements.find((e) => e.type === 'CONNECTOR')!.properties.source?.elementId).toBe(start.id);
+});

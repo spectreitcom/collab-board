@@ -11,6 +11,7 @@ import {
   ELEMENT_TEXT_MAX_LENGTH,
   CONNECTOR_LABEL_MAX_LENGTH,
   type ConnectorLabelSlot,
+  type FrameElement,
   connectorLabel,
 } from '@board/contracts';
 import {
@@ -38,6 +39,7 @@ import {
   type EntityEditTarget,
   type UmlClassEditTarget,
   IDLE,
+  isEditingElement,
   type ToolId,
   useCanvasStore,
   useMediaStore,
@@ -49,6 +51,7 @@ import {
 import { canAttach, canConnect, defaultErHeads } from './connectors';
 import { entityCellAt } from './entity-layout';
 import { umlClassPartAt } from './uml-class-layout';
+import { laneHeaderAt } from './pool-layout';
 import {
   activationAround,
   isOnLifeline,
@@ -179,13 +182,34 @@ function insert(element: CanvasElement, select = true): CanvasElement {
   return placed;
 }
 
-/** Frame tool (spec 24 FrameTool): top-level elements under the new frame become its members (one change). */
-export function addFrame(rect: Rect): CanvasElement | null {
+/**
+ * Frame tool (spec 24 FrameTool): top-level elements under the new frame become its members (one change). With `pool`
+ * the frame is a BPMN pool with two lanes (spec 8b.5).
+ */
+export function addFrame(rect: Rect, pool = false): CanvasElement | null {
   const context = newElementContext();
   if (!context) return null;
   const { elements, order } = canvas();
-  const count = Object.values(elements).filter((e) => e.type === 'FRAME').length;
-  const frame = createFrameElement(rect, `Frame ${count + 1}`, context);
+  const isPool = (e: CanvasElement) => e.type === 'FRAME' && e.properties.lanes !== undefined;
+  const count = Object.values(elements).filter(
+    (e) => e.type === 'FRAME' && isPool(e) === pool,
+  ).length;
+  const plain = createFrameElement(rect, `${pool ? 'Pool' : 'Frame'} ${count + 1}`, context);
+  // A pool starts with two equal lanes; a lane's size is its height (a relative weight, spec 8b.5).
+  const frame: FrameElement = pool
+    ? {
+        ...plain,
+        properties: {
+          ...plain.properties,
+          backgroundColor: '#ffffff',
+          lanes: [1, 2].map((n) => ({
+            id: newUmlMemberId(),
+            name: `Lane ${n}`,
+            size: rect.height / 2,
+          })),
+        },
+      }
+    : plain;
   const states = new Map<string, CanvasElement | null>([[frame.id, frame]]);
   const withFrame = { ...elements, [frame.id]: frame };
   for (const [id, parentId] of frameMembership(withFrame, [...order, frame.id], topLevelIds())) {
@@ -853,7 +877,21 @@ export function addActivationAt(id: string, point: Point): boolean {
  * Double click: selects inside a selected group; otherwise edits text (or a frame title, or the entity cell under
  * `point`, in world coordinates), plays a video card in place, or opens a link card in a new tab.
  */
+/** Opens the in-place name editor of a pool lane (spec 8b.5). */
+export function startLaneEditing(id: string, laneId: string): void {
+  const element = canvas().elements[id];
+  if (element?.type !== 'FRAME' || isEffectivelyLocked(canvas().elements, id) || !canEdit()) return;
+  if (!element.properties.lanes?.some((lane) => lane.id === laneId)) return;
+  selection().select([id]);
+  useToolStore.getState().setInteraction({ mode: 'EDITING_LANE', elementId: id, laneId });
+}
+
 export function activateElement(id: string, point?: Point): void {
+  // A double-click that ends the click creating an element (the create tool has just opened its editor, or another
+  // gesture is running) must not start editing what lies underneath, e.g. the pool the new task was placed in. Inside
+  // the element being edited it still moves the editor (another entity cell or class line).
+  const { interaction } = useToolStore.getState();
+  if (interaction.mode !== 'IDLE' && !isEditingElement(interaction, id)) return;
   const { elements } = canvas();
   const element = elements[id];
   if (!element) return;
@@ -882,6 +920,13 @@ export function activateElement(id: string, point?: Point): void {
     if (part === 'head' || part === null || !point) startLifelineEditing(id);
     else if (!isEffectivelyLocked(elements, id)) addActivationAt(id, point);
     return;
+  }
+  if (element.type === 'FRAME' && point) {
+    const laneId = laneHeaderAt(element, point);
+    if (laneId) {
+      startLaneEditing(id, laneId);
+      return;
+    }
   }
   if (element.type === 'UML_CLASS') {
     const part = point ? umlClassPartAt(element, point) : null;

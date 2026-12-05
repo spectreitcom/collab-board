@@ -159,3 +159,63 @@ describe('UML state diagram tools', () => {
     expect(click('uml-actor')).toMatchObject({ type: 'LIFELINE', properties: { kind: 'actor' } });
   });
 });
+
+describe('BPMN tools', () => {
+  beforeEach(() => {
+    resetEditorStores();
+    useCanvasStore.getState().start({ boardId: BOARD, userId: USER, canEdit: true });
+  });
+
+  const click = (
+    tool:
+      | 'bpmn-task'
+      | 'bpmn-start'
+      | 'bpmn-intermediate'
+      | 'bpmn-end'
+      | 'bpmn-exclusive'
+      | 'bpmn-parallel'
+      | 'bpmn-inclusive',
+  ) => {
+    setTool(tool);
+    TOOLS[tool].onPointerDown(at(500, 300));
+    TOOLS[tool].onPointerUp(at(500, 300));
+    return orderedElements().at(-1)!;
+  };
+
+  it('a task is a rounded white rectangle whose text editor opens', () => {
+    const task = click('bpmn-task');
+    expect(task).toMatchObject({
+      type: 'RECTANGLE',
+      width: 140,
+      height: 80,
+      properties: { borderRadius: 10, fillColor: '#ffffff', strokeColor: '#111827' },
+    });
+    expect(useToolStore.getState().interaction).toEqual({
+      mode: 'EDITING_TEXT',
+      elementId: task.id,
+    });
+  });
+
+  it('places events with thin, double and thick rings and the three gateways', () => {
+    expect(click('bpmn-start')).toMatchObject({
+      type: 'ELLIPSE',
+      width: 36,
+      properties: { strokeWidth: 2, fillColor: '#ffffff' },
+    });
+    expect(click('bpmn-intermediate')).toMatchObject({ type: 'INTERMEDIATE_EVENT', width: 36 });
+    expect(click('bpmn-end')).toMatchObject({ type: 'ELLIPSE', properties: { strokeWidth: 5 } });
+    for (const [tool, type] of [
+      ['bpmn-exclusive', 'GATEWAY_EXCLUSIVE'],
+      ['bpmn-parallel', 'GATEWAY_PARALLEL'],
+      ['bpmn-inclusive', 'GATEWAY_INCLUSIVE'],
+    ] as const) {
+      expect(click(tool)).toMatchObject({
+        type,
+        width: 50,
+        height: 50,
+        properties: { fillColor: '#ffffff', strokeColor: '#111827' },
+      });
+    }
+    expect(useToolStore.getState().interaction.mode).toBe('IDLE');
+  });
+});

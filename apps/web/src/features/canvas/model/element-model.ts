@@ -65,6 +65,10 @@ export const DEFAULT_SIZE: Record<BoxElementType, { width: number; height: numbe
   SUBPROCESS: { width: 160, height: 120 },
   PREPARATION: { width: 160, height: 120 },
   FINAL_STATE: { width: 32, height: 32 },
+  INTERMEDIATE_EVENT: { width: 36, height: 36 },
+  GATEWAY_EXCLUSIVE: { width: 50, height: 50 },
+  GATEWAY_PARALLEL: { width: 50, height: 50 },
+  GATEWAY_INCLUSIVE: { width: 50, height: 50 },
   // Entity height is derived from the font size and the column count (one column when created).
   ENTITY: { width: 240, height: entityHeight(14, 1) },
   // A class's height is derived too (empty compartments when created).
@@ -155,6 +159,10 @@ const TEXT_PADDING: Record<TextElementType, number> = {
   SUBPROCESS: 8,
   PREPARATION: 8,
   FINAL_STATE: 4,
+  INTERMEDIATE_EVENT: 4,
+  GATEWAY_EXCLUSIVE: 4,
+  GATEWAY_PARALLEL: 4,
+  GATEWAY_INCLUSIVE: 4,
 };
 
 /**
@@ -178,6 +186,10 @@ export function textInsets(
     case 'PREPARATION':
       return { x: base + preparationDepth(width, height), y: base };
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
     case 'STICKY_NOTE':
     case 'TEXT':
     case 'RECTANGLE':
@@ -200,6 +212,10 @@ export const ELEMENT_LABEL: Record<EditableElementType, string> = {
   SUBPROCESS: 'Subprocess',
   PREPARATION: 'Loop',
   FINAL_STATE: 'Final state',
+  INTERMEDIATE_EVENT: 'Intermediate event',
+  GATEWAY_EXCLUSIVE: 'Exclusive gateway',
+  GATEWAY_PARALLEL: 'Parallel gateway',
+  GATEWAY_INCLUSIVE: 'Inclusive gateway',
   IMAGE: 'Image',
   LINK: 'Link',
   ENTITY: 'Entity',
@@ -337,6 +353,36 @@ export const UML_SEQUENCE_PRESETS = {
   'uml-lifeline': { type: 'LIFELINE', size: DEFAULT_SIZE.LIFELINE },
   'uml-actor': { type: 'LIFELINE', size: DEFAULT_SIZE.LIFELINE, properties: { kind: 'actor' } },
 } as const satisfies Record<string, ElementPreset>;
+
+/** Dark outline on white: BPMN symbols. */
+const BPMN_OUTLINE = { fillColor: '#ffffff', strokeColor: '#111827' } as const;
+
+/** BPMN process symbols (spec 8b.5): presets of existing shapes plus the intermediate event and the gateways. */
+export const BPMN_PRESETS = {
+  'bpmn-task': {
+    type: 'RECTANGLE',
+    size: { width: 140, height: 80 },
+    properties: { ...BPMN_OUTLINE, borderRadius: 10, fontSize: 16 },
+    editText: true,
+  },
+  'bpmn-start': {
+    type: 'ELLIPSE',
+    size: { width: 36, height: 36 },
+    properties: { ...BPMN_OUTLINE, strokeWidth: 2 },
+  },
+  'bpmn-intermediate': { type: 'INTERMEDIATE_EVENT', size: { width: 36, height: 36 } },
+  'bpmn-end': {
+    type: 'ELLIPSE',
+    size: { width: 36, height: 36 },
+    properties: { ...BPMN_OUTLINE, strokeWidth: 5 },
+  },
+  'bpmn-exclusive': { type: 'GATEWAY_EXCLUSIVE', size: { width: 50, height: 50 } },
+  'bpmn-parallel': { type: 'GATEWAY_PARALLEL', size: { width: 50, height: 50 } },
+  'bpmn-inclusive': { type: 'GATEWAY_INCLUSIVE', size: { width: 50, height: 50 } },
+} as const satisfies Record<string, ElementPreset>;
+
+/** Size of a pool placed with a click; it starts with two lanes. */
+export const DEFAULT_POOL_SIZE = { width: 800, height: 400 } as const;
 
 const LIFELINE_DEFAULTS: LifelineProperties = {
   name: 'participant',
@@ -477,6 +523,10 @@ export function createElement(
     case 'PREPARATION':
       return { ...base, type, properties: { ...SHAPE_DEFAULTS } };
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
       return {
         ...base,
         type,
@@ -697,7 +747,12 @@ export function hitShapeOf(type: EditableElementType): HitShape {
     case 'PREPARATION':
       return 'preparation';
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
       return 'ellipse';
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
+      return 'diamond';
     case 'SUBPROCESS':
     case 'STICKY_NOTE':
     case 'TEXT':
@@ -727,7 +782,11 @@ export function isTextElementType(type: EditableElementType): type is TextElemen
     type === 'PARALLELOGRAM' ||
     type === 'SUBPROCESS' ||
     type === 'PREPARATION' ||
-    type === 'FINAL_STATE'
+    type === 'FINAL_STATE' ||
+    type === 'INTERMEDIATE_EVENT' ||
+    type === 'GATEWAY_EXCLUSIVE' ||
+    type === 'GATEWAY_PARALLEL' ||
+    type === 'GATEWAY_INCLUSIVE'
   );
 }
 
@@ -762,6 +821,10 @@ export function textOf(element: CanvasElement): string | null {
     case 'SUBPROCESS':
     case 'PREPARATION':
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
       return element.properties.text;
     case 'ENTITY':
     case 'UML_CLASS':
@@ -821,6 +884,10 @@ export function describeElement(element: CanvasElement): string {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
     case 'FINAL_STATE': {
       const text = element.properties.text.trim();
       const label = ELEMENT_LABEL[element.type];
@@ -849,6 +916,10 @@ export function colorPropertyOf(element: CanvasElement): ColorProperty | null {
     case 'SUBPROCESS':
     case 'PREPARATION':
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
       return 'fillColor';
     case 'FREEHAND':
     case 'CONNECTOR':
@@ -880,6 +951,10 @@ export function currentColor(element: CanvasElement): string | null {
     case 'SUBPROCESS':
     case 'PREPARATION':
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
       return element.properties.fillColor;
     case 'FREEHAND':
     case 'CONNECTOR':
@@ -915,6 +990,10 @@ export function paletteFor(element: CanvasElement): readonly string[] {
     case 'SUBPROCESS':
     case 'PREPARATION':
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
       return SHAPE_FILLS;
     case 'FRAME':
       return FRAME_COLORS;

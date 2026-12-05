@@ -107,6 +107,7 @@ import {
 } from '../../model/uml-class-commands';
 import { useCanvasStore, useMediaStore, useSelectionStore } from '../../stores';
 import { EntityColumns } from './entity-columns';
+import { PoolLanes } from './pool-lanes';
 import { UmlClassMembers } from './uml-class-members';
 import {
   ChoiceGroup,
@@ -701,6 +702,10 @@ function TypeSection({ element }: { element: CanvasElement }) {
     case 'SUBPROCESS':
     case 'PREPARATION':
     case 'FINAL_STATE':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
       return null;
     case 'ENTITY':
       return <EntitySection element={element} />;
@@ -827,6 +832,20 @@ function GeometrySection({ element }: { element: CanvasElement }) {
 }
 
 function FrameSection({ element }: { element: FrameElement }) {
+  const { lanes } = element.properties;
+  return (
+    <>
+      <FrameTitleSection element={element} />
+      {lanes ? (
+        <Section title="Lanes">
+          <PoolLanes element={{ ...element, properties: { ...element.properties, lanes } }} />
+        </Section>
+      ) : null}
+    </>
+  );
+}
+
+function FrameTitleSection({ element }: { element: FrameElement }) {
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const commit = () => {
@@ -837,7 +856,7 @@ function FrameSection({ element }: { element: FrameElement }) {
     setDraft(null);
   };
   return (
-    <Section title="Frame">
+    <Section title={element.properties.lanes ? 'Pool' : 'Frame'}>
       <label htmlFor={id} className="grid gap-1 text-xs text-muted-foreground">
         Title
         <input

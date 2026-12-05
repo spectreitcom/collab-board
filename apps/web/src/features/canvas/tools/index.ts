@@ -2,25 +2,26 @@ import type { ToolId } from '../stores';
 import { connectorTool } from './connector-tool';
 import { createTool } from './create-tool';
 import { eraserTool } from './eraser-tool';
-import { frameTool } from './frame-tool';
+import { frameTool, poolTool } from './frame-tool';
 import { freehandTool } from './freehand-tool';
 import { handTool } from './hand-tool';
 import { selectTool } from './select-tool';
 import type { CanvasTool } from './types';
 import {
+  BPMN_PRESETS,
   type ElementPreset,
   UML_SEQUENCE_PRESETS,
   UML_STATE_PRESETS,
 } from '../model/element-model';
 
-const UML_PRESETS = { ...UML_STATE_PRESETS, ...UML_SEQUENCE_PRESETS };
-type UmlPresetToolId = keyof typeof UML_PRESETS;
+const PRESETS = { ...UML_STATE_PRESETS, ...UML_SEQUENCE_PRESETS, ...BPMN_PRESETS };
+type PresetToolId = keyof typeof PRESETS;
 
-function umlPresetTools(): Record<UmlPresetToolId, CanvasTool> {
-  const entries = Object.entries(UML_PRESETS) as Array<[UmlPresetToolId, ElementPreset]>;
+function presetTools(): Record<PresetToolId, CanvasTool> {
+  const entries = Object.entries(PRESETS) as Array<[PresetToolId, ElementPreset]>;
   return Object.fromEntries(
     entries.map(([id, { type, ...preset }]) => [id, createTool(id, type, preset)]),
-  ) as Record<UmlPresetToolId, CanvasTool>;
+  ) as Record<PresetToolId, CanvasTool>;
 }
 
 export type { CanvasTool, ToolContext } from './types';
@@ -45,5 +46,6 @@ export const TOOLS: Record<ToolId, CanvasTool> = {
   preparation: createTool('preparation', 'PREPARATION'),
   entity: createTool('entity', 'ENTITY'),
   'uml-class': createTool('uml-class', 'UML_CLASS'),
-  ...umlPresetTools(),
+  ...presetTools(),
+  'bpmn-pool': poolTool,
 };

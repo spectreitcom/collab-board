@@ -200,6 +200,10 @@ function textStyle(element: TextElement): {
     case 'PARALLELOGRAM':
     case 'SUBPROCESS':
     case 'PREPARATION':
+    case 'INTERMEDIATE_EVENT':
+    case 'GATEWAY_EXCLUSIVE':
+    case 'GATEWAY_PARALLEL':
+    case 'GATEWAY_INCLUSIVE':
     case 'FINAL_STATE': {
       const p = element.properties;
       return {

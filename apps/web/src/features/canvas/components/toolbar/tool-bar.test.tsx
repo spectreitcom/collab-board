@@ -82,4 +82,21 @@ describe('toolbar UML menu', () => {
     render(<ToolBar />);
     expect(screen.queryByRole('button', { name: 'UML' })).toBeNull();
   });
+
+  it('has a BPMN menu with tasks, events, gateways and the pool', () => {
+    render(<ToolBar />);
+    fireEvent.click(screen.getByRole('button', { name: 'BPMN' }));
+    expect(screen.getAllByRole('menuitem').map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Task',
+      'Start event',
+      'Intermediate event',
+      'End event',
+      'Exclusive gateway',
+      'Parallel gateway',
+      'Inclusive gateway',
+      'Pool',
+    ]);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Pool' }));
+    expect(useToolStore.getState().activeTool).toBe('bpmn-pool');
+  });
 });

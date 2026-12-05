@@ -32,7 +32,19 @@ export type ToolId =
   | 'uml-fork'
   | 'uml-lifeline'
   | 'uml-actor'
+  | BpmnToolId
   | FlowchartToolId;
+
+/** BPMN menu tools (spec 8b.5): seven shape presets and the pool. */
+export type BpmnToolId =
+  | 'bpmn-task'
+  | 'bpmn-start'
+  | 'bpmn-intermediate'
+  | 'bpmn-end'
+  | 'bpmn-exclusive'
+  | 'bpmn-parallel'
+  | 'bpmn-inclusive'
+  | 'bpmn-pool';
 
 /**
  * Explicit interaction state machine (spec section 24). Every gesture starts from IDLE and returns to it;
@@ -60,7 +72,8 @@ export type InteractionState =
   | { mode: 'EDITING_LABEL'; elementId: string; slot: ConnectorLabelSlot }
   | { mode: 'EDITING_ENTITY'; elementId: string; target: EntityEditTarget }
   | { mode: 'EDITING_UML_CLASS'; elementId: string; target: UmlClassEditTarget }
-  | { mode: 'EDITING_LIFELINE'; elementId: string };
+  | { mode: 'EDITING_LIFELINE'; elementId: string }
+  | { mode: 'EDITING_LANE'; elementId: string; laneId: string };
 
 /** The entity name (header) or one cell of a column row. */
 export type EntityEditTarget = 'name' | { columnId: string; cell: 'name' | 'type' };
@@ -126,9 +139,17 @@ export function isEditingElement(interaction: InteractionState, id: string): boo
     (interaction.mode === 'EDITING_TEXT' ||
       interaction.mode === 'EDITING_ENTITY' ||
       interaction.mode === 'EDITING_UML_CLASS' ||
-      interaction.mode === 'EDITING_LIFELINE') &&
+      interaction.mode === 'EDITING_LIFELINE' ||
+      interaction.mode === 'EDITING_LANE') &&
     interaction.elementId === id
   );
+}
+
+/** The pool lane whose name is being edited; returns the interaction itself (stable as a store selector). */
+export function editingLane(
+  interaction: InteractionState,
+): Extract<InteractionState, { mode: 'EDITING_LANE' }> | null {
+  return interaction.mode === 'EDITING_LANE' ? interaction : null;
 }
 
 /** The lifeline whose name is being edited; returns the interaction itself so it is stable as a store selector. */
