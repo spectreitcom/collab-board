@@ -68,7 +68,8 @@ implemented: drags are committed when they end.
 7. After reconnecting: `board:join` again (step 2 recovers missed revisions) and flush pending batches.
 
 Property patches merge shallowly per property, so concurrent edits of different columns of the same `ENTITY` conflict as one
-property (`columns`): one edit wins and the other is reported as a version conflict.
+property (`columns`): one edit wins and the other is reported as a version conflict. The same holds for the `attributes` /
+`methods` lists of a `UML_CLASS`.
 
 ## Authorization during a session
 

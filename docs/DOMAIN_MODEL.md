@@ -174,6 +174,10 @@ Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations
 - `ENTITY` (ER diagrams, since Phase 8b.3): name, colours, font size and an ordered list of `columns`, each with a stable
   `id` (≤ 32 chars), name, type text, and `pk` / `fk` flags. The height is derived from the number of rows and is
   recomputed by the editor; the entity is one element, so its columns are properties, not elements.
+- `UML_CLASS` (UML class diagrams, since Phase 8b.4): name, optional `stereotype` (drawn as «…»), `abstract` flag, and
+  two ordered member lists, `attributes` and `methods`, each member with a stable `id` (≤ 32 chars, unique across both
+  lists), free `text` (never parsed) and a `static` flag. Like an entity, the height is derived from the rows (and the
+  stereotype line) and the class is never rotated; connectors attach to its sides only.
 - Connector endpoints may carry an optional `columnId` that names a row of the attached `ENTITY`; the editor resolves
   the attachment point from the row and falls back to the entity side when the column no longer exists.
 - Connector rules: never attached to another connector, and never attached to itself — except an `ENTITY`, whose

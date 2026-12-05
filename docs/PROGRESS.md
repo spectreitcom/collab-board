@@ -1069,6 +1069,47 @@ Odstępstwa / decyzje:
 - Równoczesna edycja różnych kolumn jednej encji przez dwóch użytkowników: jedna wygrywa (zaakceptowane — encja jest
   jednym elementem w modelu współpracy).
 
+## Faza 8b.4 – Klasa UML — ukończona (2026-12-05)
+
+Projekt: `docs/superpowers/specs/2026-12-05-uml-class-design.md`. Gałąź `feat/uml-class` (nie scalona do `main`).
+Kolejność 8b.4 / 8b.5 ustalona z użytkownikiem: klasa → diagram stanów → diagram sekwencji (pełny: komunikaty
+przypięte do linii życia) → 8b.5. Użytkownik poprosił o start bez dalszych pytań — decyzje projektowe są moje
+(opisane w projekcie); osobnego pliku planu nie pisałem (odstępstwo od trybu 8b.2/8b.3, zakres był lustrzany do encji).
+
+Zrobione:
+
+- Kontrakty i API: element `UML_CLASS` (nazwa, stereotyp, `abstract`, listy `attributes` / `methods` z `id`, tekstem
+  i flagą `static`, id unikalne w obu listach, ≤ 100 na sekcję, kolory, rozmiar czcionki).
+- Silnik: `uml-class.ts` — układ sekcji (linia stereotypu, nazwa, wiersze, pusta sekcja jako wąski pasek), wysokość,
+  trafienie w nagłówek / wiersz / pustą sekcję, prostokąt wiersza.
+- Web: uogólnienie „wysokość wyprowadzana, bez obrotu” z encji na encję i klasę (`hasDerivedHeight`,
+  `derivedHeightOf`, `normalizeBox(type, box, derivedHeight)`, store, transformer, panel geometrii); rysowanie klasy
+  (stereotyp «…», nazwa pogrubiona, kursywa dla abstrakcyjnej, podkreślenie statycznych); edytor w miejscu
+  (`EDITING_UML_CLASS`: Enter dodaje następny element, Enter / Escape na pustym usuwa go i zamyka, Tab / Shift+Tab
+  przez nazwę i wszystkie elementy, Backspace na pustym usuwa); dwuklik w pustą sekcję dodaje element; komendy jako
+  osobne kroki cofania; panel „Class” (stereotyp, abstract, rozmiar czcionki, listy z tekstem, static, przenoszeniem,
+  usuwaniem i dodawaniem); menu „UML” w pasku narzędzi (wspólny `ToolMenu` wydzielony z menu Flowchart).
+
+Weryfikacja:
+
+| Sprawdzenie                                 | Wynik                                                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| format, lint, typecheck, `pnpm test`, build | OK — contracts 101, mindmap-engine 442, utils 6, canvas-engine 121, ui 7, API 306, api-client 15, web 842 |
+| `pnpm test:integration`                     | OK — 112/112 (12 zestawów)                                                                                |
+| Playwright full-stack (`test:e2e:stack`)    | OK — 65/65 (nowy test „UML class: …”)                                                                     |
+
+Lint: 0 błędów, 7 wcześniejszych ostrzeżeń `react-refresh/only-export-components`. Pierwszy pełny przebieg testów
+padł raz na teście wydajności `use-layout` (21 ms > 16 ms, obciążony host z Dockerem); osobno przechodzi.
+Stack Compose trzeba było przebudować (`up --build --renew-anon-volumes`): kontener miał stary `dist` kontraktów.
+
+Ręczna kontrola (przeglądarka, localhost): menu UML → Class, edytor nazwy, dwuklik w pustą sekcję atrybutów, Enter
+dodaje kolejne, Enter na pustym kończy, stereotyp «interface», kursywa abstract, podkreślona metoda statyczna,
+transformer tylko z uchwytami lewo/prawo. Nie sprawdzono ręcznie: eksportu PNG klasy, cofania w przeglądarce.
+
+Do poprawy później:
+
+- Podgląd rysowania klasy pokazuje surową wysokość przeciągnięcia (jak przy encji).
+
 ## Poprawki edytora: zoom, menu kontekstowe, style narzędzi, wklejanie tekstu — ukończone (2026-12-02)
 
 Decyzje: ADR-019.
