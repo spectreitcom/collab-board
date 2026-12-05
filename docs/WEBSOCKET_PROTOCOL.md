@@ -69,7 +69,7 @@ implemented: drags are committed when they end.
 
 Property patches merge shallowly per property, so concurrent edits of different columns of the same `ENTITY` conflict as one
 property (`columns`): one edit wins and the other is reported as a version conflict. The same holds for the `attributes` /
-`methods` lists of a `UML_CLASS`.
+`methods` lists of a `UML_CLASS` and the `activations` of a `LIFELINE`.
 
 ## Authorization during a session
 

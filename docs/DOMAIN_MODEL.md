@@ -180,11 +180,18 @@ Element contract in `@board/contracts` (`canvas/elements.ts`, `canvas/operations
   two ordered member lists, `attributes` and `methods`, each member with a stable `id` (≤ 32 chars, unique across both
   lists), free `text` (never parsed) and a `static` flag. Like an entity, the height is derived from the rows (and the
   stereotype line) and the class is never rotated; connectors attach to its sides only.
+- `LIFELINE` (UML sequence diagrams, since Phase 8b.4): a participant — `name`, head `kind` (`object` box or `actor`
+  stick figure), header colour, stroke / text colours, font size, and `activations`: up to 100 bars
+  `{ id, top, height ≥ 8 }` in local offsets on the dashed line. Resizable in width and height, never rotated.
 - Connector endpoints may carry an optional `columnId` that names a row of the attached `ENTITY`; the editor resolves
-  the attachment point from the row and falls back to the entity side when the column no longer exists.
+  the attachment point from the row and falls back to the entity side when the column no longer exists. A
+  sequence message is a connector whose ends carry `lifelineY` — the height on the attached `LIFELINE`, measured from
+  its top; the editor keeps the end on the line (clamped below the head and above the bottom), on a bar's edge when
+  the height falls inside an activation, so messages follow a lifeline that moves.
 - Connector rules: never attached to another connector, and never attached to itself — except an `ENTITY`, whose
-  two ends may attach to two different columns (`columnId`s must differ; the contract enforces this and the API domain
-  rule rejects a same-element connector whose element is not an `ENTITY`); the box is the bounding box of its ends, kept in
+  two ends may attach to two different columns (`columnId`s must differ), and a `LIFELINE`, whose two ends may attach
+  at two heights at least 1 apart (a self-message); the contract enforces this and the API domain rule rejects a
+  same-element connector whose element is neither an `ENTITY` nor a `LIFELINE`; the box is the bounding box of its ends, kept in
   sync with the connected elements; deleting an element deletes its connectors (cascade policy, spec 10.13);
   duplicating elements remaps connectors between duplicated elements to the copies.
 - Rules from spec 10.13 enforced by the schema: finite coordinates within ±1,000,000, positive sizes with type-specific

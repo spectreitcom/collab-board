@@ -1140,6 +1140,51 @@ Do poprawy później:
 
 - „+” następnego kroku przy stanie początkowym (koło) tworzy kolejne koło zamiast stanu.
 
+## Faza 8b.4 – Diagram sekwencji UML — ukończony (2026-12-05); Faza 8b.4 ukończona
+
+Projekt: `docs/superpowers/specs/2026-12-05-uml-sequence-diagram-design.md` (wariant pełny wybrany przez
+użytkownika: komunikaty przypięte do linii życia na swojej wysokości, paski aktywacji). Gałąź `feat/uml-sequence`
+(odgałęziona od `feat/uml-state`, nie scalona do `main`).
+
+Zrobione:
+
+- Kontrakty / API: typ `LIFELINE` (nazwa, `kind` object/actor, `activations` ≤ 100, kolory, czcionka; min. 60 × 80),
+  opcjonalne `lifelineY` w końcówce konektora; reguła tego samego elementu dopuszcza dwie wysokości na jednej linii
+  życia (kontrakt) oraz `LIFELINE` w regule domenowej API.
+- Silnik: `lifeline.ts` (układ głowy obiekt/aktor, przycinanie wysokości, pasek pod punktem, wiersz końcówki z
+  `left` / `right`), `ConnectorEnd.row` z opcjonalnymi `left` / `right` — pętla do siebie działa bez zmian.
+- Web: rysowanie (głowa lub ludzik, przerywana linia, białe paski; klik łapie tylko głowa i pas wokół linii),
+  edytor nazwy w miejscu (`EDITING_LIFELINE`), dwuklik na linii dodaje pasek 60 wycentrowany na kliknięciu,
+  komendy (nazwa, rodzaj, czcionka, paski — każda jednym krokiem cofania), panel (Object/Actor, czcionka, lista
+  pasków), rodzaje komunikatu w sekcji konektora (Synchronous / Asynchronous / Reply), brak obrotu.
+- Narzędzie konektora: koniec na linii życia dostaje `lifelineY`; komunikat do innej linii jest poziomy; ta sama
+  linia (≥ 8 różnicy) daje komunikat do siebie; nowy komunikat między liniami jest prosty i synchroniczny.
+  Przeciąganie uchwytu końca przypina na nowej wysokości. Menu UML: Lifeline i Actor.
+
+Decyzje budującego: linia życia jest wycentrowana na kliknięciu (jak inne narzędzia), nie głową na kursorze;
+paski aktywacji edytuje się w panelu (przeciąganie krawędzi na płótnie — możliwa kontynuacja).
+
+Weryfikacja:
+
+| Sprawdzenie                                 | Wynik                                                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| format, lint, typecheck, `pnpm test`, build | OK — contracts 105, mindmap-engine 442, utils 6, canvas-engine 126, ui 7, API 307, api-client 15, web 864 |
+| `canvas.int-spec.ts`                        | OK — 16/16 (nowy round-trip linii życia i komunikatów z `lifelineY`)                                      |
+| Playwright full-stack                       | OK — 67/67 (nowy test „UML sequence diagram: …”: komunikat podąża za przesuniętą linią życia)             |
+
+Lint: 0 błędów, 7 wcześniejszych ostrzeżeń `react-refresh/only-export-components`. Stack Compose przebudowany
+(`up --build --renew-anon-volumes`) po zmianie kontraktów.
+
+Ręczna kontrola (przeglądarka, localhost): menu UML → Actor i Lifeline, edytor nazwy, komunikat poziomy między
+liniami, dwuklik na linii dodaje pasek, odpowiedź zaczyna się na krawędzi paska, Reply rysuje przerywaną linię z
+otwartym grotem, brak uchwytu obrotu. Nie sprawdzono ręcznie: eksportu PNG, komunikatu do siebie w przeglądarce
+(pokryty testem jednostkowym).
+
+Do poprawy później:
+
+- Przeciąganie krawędzi pasków aktywacji na płótnie (teraz tylko panel).
+- Przyciski w wąskim panelu (Synchronous / Asynchronous / Reply, Straight / Elbow / Curved) są przycięte z prawej.
+
 ## Poprawki edytora: zoom, menu kontekstowe, style narzędzi, wklejanie tekstu — ukończone (2026-12-02)
 
 Decyzje: ADR-019.
