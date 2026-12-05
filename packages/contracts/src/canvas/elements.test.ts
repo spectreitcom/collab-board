@@ -239,6 +239,22 @@ describe('frames, groups and connector routing (Phase 7)', () => {
     ).toBe(false);
   });
 
+  it('accepts a pool: a frame with 1–50 lanes with unique ids and positive sizes', () => {
+    const pool = (lanes: unknown) =>
+      ok({
+        ...base,
+        type: 'FRAME',
+        properties: { title: 'Order', backgroundColor: '#ffffff', lanes },
+      });
+    const lane = (id: string, size = 1) => ({ id, name: `Lane ${id}`, size });
+    expect(pool([lane('a'), lane('b', 2.5)])).toBe(true);
+    expect(pool([])).toBe(false);
+    expect(pool([lane('a'), lane('a')])).toBe(false);
+    expect(pool([lane('a', 0)])).toBe(false);
+    expect(pool(Array.from({ length: 51 }, (_, i) => lane(`l${i}`)))).toBe(false);
+    expect(pool([{ ...lane('a'), name: 'x'.repeat(129) }])).toBe(false);
+  });
+
   it('accepts members of a container', () => {
     expect(ok({ ...note, parentId: '6f1c7a3e-2b1d-4c5e-9f00-1a2b3c4d5e70' })).toBe(true);
   });
@@ -345,16 +361,23 @@ describe('flowchart symbol elements', () => {
     textAlign: 'center',
   };
 
-  it.each(['TERMINATOR', 'PARALLELOGRAM', 'SUBPROCESS', 'PREPARATION', 'FINAL_STATE'] as const)(
-    'accepts %s with shape properties and a 4x4 minimum size',
-    (type) => {
-      const element = { ...note, type, width: 160, height: 120, properties: shape };
-      expect(CanvasElementSchema.safeParse(element).success).toBe(true);
-      expect(CanvasElementSchema.safeParse({ ...element, width: 4, height: 4 }).success).toBe(true);
-      expect(CanvasElementSchema.safeParse({ ...element, width: 3 }).success).toBe(false);
-      expect(ELEMENT_MIN_SIZE[type]).toEqual({ width: 4, height: 4 });
-    },
-  );
+  it.each([
+    'TERMINATOR',
+    'PARALLELOGRAM',
+    'SUBPROCESS',
+    'PREPARATION',
+    'FINAL_STATE',
+    'INTERMEDIATE_EVENT',
+    'GATEWAY_EXCLUSIVE',
+    'GATEWAY_PARALLEL',
+    'GATEWAY_INCLUSIVE',
+  ] as const)('accepts %s with shape properties and a 4x4 minimum size', (type) => {
+    const element = { ...note, type, width: 160, height: 120, properties: shape };
+    expect(CanvasElementSchema.safeParse(element).success).toBe(true);
+    expect(CanvasElementSchema.safeParse({ ...element, width: 4, height: 4 }).success).toBe(true);
+    expect(CanvasElementSchema.safeParse({ ...element, width: 3 }).success).toBe(false);
+    expect(ELEMENT_MIN_SIZE[type]).toEqual({ width: 4, height: 4 });
+  });
 });
 
 describe('ENTITY element', () => {

@@ -47,6 +47,11 @@ export const ShapeElementTypeSchema = z.enum([
   'PREPARATION',
   /** UML final state (bullseye). */
   'FINAL_STATE',
+  /** BPMN intermediate event (double ring) and gateways (diamond with ×, + or ○). */
+  'INTERMEDIATE_EVENT',
+  'GATEWAY_EXCLUSIVE',
+  'GATEWAY_PARALLEL',
+  'GATEWAY_INCLUSIVE',
 ]);
 export type ShapeElementType = z.infer<typeof ShapeElementTypeSchema>;
 
@@ -82,6 +87,10 @@ export const ELEMENT_MIN_SIZE: Readonly<
   SUBPROCESS: { width: 4, height: 4 },
   PREPARATION: { width: 4, height: 4 },
   FINAL_STATE: { width: 4, height: 4 },
+  INTERMEDIATE_EVENT: { width: 4, height: 4 },
+  GATEWAY_EXCLUSIVE: { width: 4, height: 4 },
+  GATEWAY_PARALLEL: { width: 4, height: 4 },
+  GATEWAY_INCLUSIVE: { width: 4, height: 4 },
   IMAGE: { width: 16, height: 16 },
   LINK: { width: 160, height: 60 },
   ENTITY: { width: 120, height: 4 },
@@ -399,9 +408,29 @@ export function connectorLabel(properties: ConnectorProperties, slot: ConnectorL
 }
 
 /** A frame: a titled area; elements whose `parentId` is the frame move with it (spec 23). Frames are never nested. */
+export const POOL_MAX_LANES = 50;
+export const LANE_NAME_MAX_LENGTH = 128;
+
+/** A lane of a pool: `size` is a relative weight — lane heights are the pool height split by these weights. */
+export const LaneSchema = z.object({
+  id: z.string().min(1).max(32),
+  name: z.string().max(LANE_NAME_MAX_LENGTH),
+  size: z.number().positive().max(ELEMENT_MAX_SIZE),
+});
+export type Lane = z.infer<typeof LaneSchema>;
+
 export const FramePropertiesSchema = z.object({
   title: z.string().max(FRAME_TITLE_MAX_LENGTH),
   backgroundColor: ColorSchema,
+  /** A frame with lanes is a BPMN pool (Phase 8b.5); frames without lanes are unchanged. */
+  lanes: z
+    .array(LaneSchema)
+    .min(1)
+    .max(POOL_MAX_LANES)
+    .refine((lanes) => new Set(lanes.map((l) => l.id)).size === lanes.length, {
+      message: 'Lane ids must be unique',
+    })
+    .optional(),
 });
 export type FrameProperties = z.infer<typeof FramePropertiesSchema>;
 
@@ -543,6 +572,10 @@ export const ELEMENT_PROPERTIES_SCHEMAS: Readonly<Record<EditableElementType, z.
   SUBPROCESS: ShapePropertiesSchema,
   PREPARATION: ShapePropertiesSchema,
   FINAL_STATE: ShapePropertiesSchema,
+  INTERMEDIATE_EVENT: ShapePropertiesSchema,
+  GATEWAY_EXCLUSIVE: ShapePropertiesSchema,
+  GATEWAY_PARALLEL: ShapePropertiesSchema,
+  GATEWAY_INCLUSIVE: ShapePropertiesSchema,
   IMAGE: ImagePropertiesSchema,
   LINK: LinkPropertiesSchema,
   ENTITY: EntityPropertiesSchema,

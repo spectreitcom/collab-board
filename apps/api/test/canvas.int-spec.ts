@@ -329,6 +329,72 @@ describe('Canvas persistence (HTTP + PostgreSQL)', () => {
     });
   });
 
+  it('round-trips a pool with lanes and a gateway inside it', async () => {
+    const { owner, board } = await setup();
+    const pool: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'FRAME',
+      x: 0,
+      y: 0,
+      width: 800,
+      height: 400,
+      rotation: 0,
+      orderKey: 'a0',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: null,
+      properties: {
+        title: 'Order',
+        backgroundColor: '#ffffff',
+        lanes: [
+          { id: 'sales', name: 'Sales', size: 250 },
+          { id: 'ops', name: 'Warehouse', size: 150 },
+        ],
+      },
+    };
+    const gateway: CanvasElementDraft = {
+      id: randomUUID(),
+      type: 'GATEWAY_EXCLUSIVE',
+      x: 200,
+      y: 100,
+      width: 50,
+      height: 50,
+      rotation: 0,
+      orderKey: 'a1',
+      opacity: 1,
+      locked: false,
+      visible: true,
+      parentId: pool.id,
+      properties: {
+        fillColor: '#ffffff',
+        strokeColor: '#111827',
+        strokeWidth: 2,
+        borderRadius: 0,
+        borderStyle: 'solid',
+        text: '',
+        textColor: '#111827',
+        fontSize: 18,
+        textAlign: 'center',
+      },
+    };
+    await submit(owner, batch(board.id, [create(pool), create(gateway)])).expect(200);
+    const snapshot = bodyOf<CanvasSnapshot>(
+      await owner.get(`/boards/${board.id}/canvas`).expect(200),
+    );
+    const byId = new Map(snapshot.elements.map((e) => [e.id, e]));
+    expect(byId.get(pool.id)).toMatchObject({
+      type: 'FRAME',
+      properties: {
+        lanes: [
+          { id: 'sales', size: 250 },
+          { id: 'ops', name: 'Warehouse' },
+        ],
+      },
+    });
+    expect(byId.get(gateway.id)).toMatchObject({ type: 'GATEWAY_EXCLUSIVE', parentId: pool.id });
+  });
+
   it('round-trips lifelines with activations and messages with lifeline heights', async () => {
     const { owner, board } = await setup();
     const lifeline = (

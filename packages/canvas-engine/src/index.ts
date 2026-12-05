@@ -133,3 +133,4 @@ export {
   type HeadPrimitive,
 } from './arrowheads.js';
 export { NEXT_STEP_GAP, NEXT_STEP_MAX_TRIES, nextStepRect, oppositeSide } from './next-step.js';
+export * from './pool.js';
