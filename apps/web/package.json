@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:e2e": "playwright test",
     "clean": "rm -rf dist .output .tanstack .turbo coverage playwright-report test-results",
-    "test:e2e:stack": "playwright test --config playwright.stack.config.ts"
+    "test:e2e:stack": "playwright test --config playwright.stack.config.ts",
+    "screenshots": "playwright test --config playwright.readme.config.ts"
   },
   "dependencies": {
     "@board/api-client": "workspace:*",

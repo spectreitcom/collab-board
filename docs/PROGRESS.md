@@ -2183,3 +2183,26 @@ po `prettier --write` cały łańcuch przeszedł.
 
 **Następny krok:** przegląd końcowy gałęzi `feat/comments` i scalenie do `main` (po zgodzie użytkownika), ręczne sprawdzenie
 komentarzy w przeglądarce; potem pozostałe punkty Fazy 8, 8b+ i Faza 9 wg planu.
+
+## README i zrzuty ekranu — aktualizacja (2026-12-07)
+
+**Co zmieniono:**
+
+- `README.md`: tabela funkcji uzupełniona o narzędzia diagramowe, mapy myśli, komentarze, powiadomienia, zaproszenia
+  i share linki; nowa galeria zrzutów; lista modułów API (mind maps, comments, notifications) i pakietów
+  (`mindmap-engine`); sekcja „Status” zgodna z planem.
+- Nowe zrzuty w `docs/images/`: `flowchart.png`, `er-diagram.png`, `uml.png`, `bpmn.png`, `mindmap.png`,
+  `comments.png`, `notifications.png`; `sharing.png` wygenerowany na nowo (role, zaproszenie e-mail, share link).
+  `editor.png`, `export.png`, `board-export.png` i `workspace.png` bez zmian.
+- Skrypt zrzutów `apps/web/e2e/readme/screenshots.spec.ts` + `playwright.readme.config.ts`
+  (`pnpm --filter @board/web screenshots`, opcjonalnie `SCREENSHOTS_DIR`): tworzy własnych użytkowników i tablice
+  (diagramy przez `POST /boards/:id/operations`, mapa przez `/mindmap/operations`, komentarze i zaproszenia przez UI).
+  Nie jest częścią zestawów E2E.
+
+**Weryfikacja:**
+
+| Sprawdzenie                                                                    | Wynik                                                                                                             |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `pnpm --filter @board/web screenshots` (`E2E_BASE_URL=http://localhost:8090`)  | OK — 1/1 (~30 s) na osobnym stosie (projekt Compose `readme-shots`, `127.0.0.1:8090`), potem `down -v` tylko jego |
+| Zrzuty obejrzane ręcznie                                                       | OK — po poprawkach układu (etykiety schematu blokowego, strzałki UML, równoległe gałęzie BPMN)                    |
+| ESLint i Prettier dla nowych plików, `turbo run typecheck --filter=@board/web` | OK                                                                                                                |
