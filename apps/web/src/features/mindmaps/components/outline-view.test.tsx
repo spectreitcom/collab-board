@@ -16,6 +16,11 @@ import {
 } from '../test-fixtures';
 import { MindMapEditor } from './mindmap-editor';
 
+// The header bell needs a QueryClient; these tests do not exercise notifications.
+vi.mock('~/features/notifications/components/notification-bell', () => ({
+  NotificationBell: () => null,
+}));
+
 vi.mock('../sync/connect-mindmap-sync', () => ({
   connectMindMapSync: () => ({ sync: {}, disconnect: () => undefined }),
 }));

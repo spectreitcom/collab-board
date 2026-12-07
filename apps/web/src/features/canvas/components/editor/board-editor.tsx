@@ -10,6 +10,7 @@ import { boardKeys } from '~/features/boards/queries';
 import { AccessRevokedNotice } from '~/features/collaboration/components/access-revoked';
 import { PresenceBar } from '~/features/collaboration/components/presence-bar';
 import { connectBoardSession, trackCursor } from '~/features/collaboration/realtime/board-session';
+import { NotificationBell } from '~/features/notifications/components/notification-bell';
 
 import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
 import { onMediaDragOver, onMediaDrop, useClipboard } from '../../hooks/use-media-input';
@@ -154,6 +155,7 @@ function EditorHeader({ board, userId }: { board: Board; userId: string }) {
         <ExportDialog boardName={board.name} />
         <ShortcutHelpButton />
         <FavoriteButton board={board} />
+        <NotificationBell />
         <Link
           to="/boards/$boardId/settings"
           params={{ boardId: board.id }}

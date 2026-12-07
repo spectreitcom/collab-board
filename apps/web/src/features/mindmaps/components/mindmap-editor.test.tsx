@@ -24,6 +24,11 @@ import {
 import { MindMapEditor } from './mindmap-editor';
 
 const sync = vi.hoisted(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+// The header bell needs a QueryClient; these tests do not exercise notifications.
+vi.mock('~/features/notifications/components/notification-bell', () => ({
+  NotificationBell: () => null,
+}));
+
 vi.mock('../sync/connect-mindmap-sync', () => ({
   connectMindMapSync: (...args: unknown[]) => {
     sync.connect(...args);

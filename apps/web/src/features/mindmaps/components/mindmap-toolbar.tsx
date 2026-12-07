@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import { NotificationBell } from '~/features/notifications/components/notification-bell';
+
 import { LAYOUT_OPTIONS, THEME_OPTIONS } from '../model/map-options';
 import { updateMapSettings } from '../model/mindmap-commands';
 import {
@@ -145,6 +147,7 @@ export function MindMapToolbar({
           <Settings className="size-4" aria-hidden />
           Board settings
         </Link>
+        <NotificationBell />
         <MindMapMoreMenu boardName={board.name} />
       </div>
     </header>

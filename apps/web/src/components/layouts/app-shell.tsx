@@ -4,6 +4,7 @@ import { LayoutGrid } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { UserMenu } from '~/features/auth/components/user-menu';
+import { NotificationBell } from '~/features/notifications/components/notification-bell';
 import { NotificationsLive } from '~/features/notifications/notifications-live';
 import '~/lib/route-static-data';
 
@@ -36,7 +37,10 @@ export function AppShell({ user, children }: { user: UserProfile | null; childre
               </span>
               Board
             </Link>
-            <UserMenu user={user} />
+            <div className="flex items-center gap-1">
+              {user ? <NotificationBell /> : null}
+              <UserMenu user={user} />
+            </div>
           </div>
         </header>
         <main className="flex flex-1 flex-col">{children}</main>
