@@ -137,3 +137,10 @@ export interface BoardContentCopierRegistry {
   register(copier: BoardContentCopier): void;
   copierFor(kind: 'WHITEBOARD' | 'MIND_MAP'): BoardContentCopier | null;
 }
+
+/** Implemented and exported by the Notifications module: lets other modules mark a user's notifications read. */
+export const NOTIFICATION_INBOX = Symbol('NotificationInbox');
+export interface NotificationInbox {
+  /** Marks the user's unread notifications about the subject read and tells their open connections. */
+  markSubjectRead(userId: string, subjectId: string): Promise<void>;
+}

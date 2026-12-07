@@ -10,6 +10,7 @@ import { BoardsModule } from './modules/boards/boards.module';
 import { CanvasModule } from './modules/canvas/canvas.module';
 import { MindMapsModule } from './modules/mindmaps/mindmaps.module';
 import { CollaborationModule } from './modules/collaboration/collaboration.module';
+import { CommentsModule } from './modules/comments/comments.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
@@ -65,6 +66,7 @@ import { SharedModule } from './shared/shared.module';
     MindMapsModule,
     CollaborationModule,
     NotificationsModule,
+    CommentsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

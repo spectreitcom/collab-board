@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 
-import { USER_CHANNEL } from '../../shared/application';
+import { NOTIFICATION_INBOX, USER_CHANNEL } from '../../shared/application';
 import { BoardsModule } from '../boards/boards.module';
 import { IdentityModule } from '../identity/identity.module';
 import { WorkspacesModule } from '../workspaces/workspaces.module';
@@ -11,6 +11,7 @@ import {
   GetUserNotificationsHandler,
   MarkAllNotificationsAsReadHandler,
   MarkNotificationAsReadHandler,
+  NotificationInboxService,
   NotificationPusher,
 } from './application';
 import {
@@ -40,6 +41,8 @@ import { NotificationsController } from './presentation/notifications.controller
     NotificationsGateway,
     DisconnectRevokedSessions,
     NotificationPusher,
+    NotificationInboxService,
+    { provide: NOTIFICATION_INBOX, useExisting: NotificationInboxService },
     CreateNotificationHandler,
     MarkNotificationAsReadHandler,
     MarkAllNotificationsAsReadHandler,
@@ -52,6 +55,6 @@ import { NotificationsController } from './presentation/notifications.controller
     ResolveInvitationNotifications,
     NotifyBoardPermissionChanged,
   ],
-  exports: [USER_CHANNEL],
+  exports: [USER_CHANNEL, NOTIFICATION_INBOX],
 })
 export class NotificationsModule {}

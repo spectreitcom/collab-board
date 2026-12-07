@@ -26,6 +26,8 @@ export {
   type BoardContentCopyInput,
   type BoardAccessSummary,
   type BoardDirectory,
+  NOTIFICATION_INBOX,
+  type NotificationInbox,
   SECURE_TOKENS,
   SESSION_AUTHENTICATOR,
   type SessionAuthenticator,

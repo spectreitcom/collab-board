@@ -67,7 +67,7 @@ export async function startTestApp(
 
   Object.assign(process.env, {
     NODE_ENV: 'test',
-    LOG_LEVEL: 'silent',
+    LOG_LEVEL: process.env.TEST_LOG ?? 'silent',
     DATABASE_URL: postgres.getConnectionUri(),
     REDIS_URL: redis.getConnectionUrl(),
     JWT_ACCESS_SECRET: 'integration-test-secret-integration-test-secret',
