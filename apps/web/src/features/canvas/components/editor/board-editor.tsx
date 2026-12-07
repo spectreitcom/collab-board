@@ -10,6 +10,7 @@ import { boardKeys } from '~/features/boards/queries';
 import { AccessRevokedNotice } from '~/features/collaboration/components/access-revoked';
 import { PresenceBar } from '~/features/collaboration/components/presence-bar';
 import { connectBoardSession, trackCursor } from '~/features/collaboration/realtime/board-session';
+import { commentKeys } from '~/features/comments/queries';
 import { CommentLayer } from '~/features/comments/components/comment-layer';
 import { CommentsPanel } from '~/features/comments/components/comments-panel';
 import { CommentsPanelButton } from '~/features/comments/components/comments-panel-button';
@@ -92,6 +93,7 @@ export function BoardEditor({
       onAccessRevoked: () => {
         useCanvasStore.getState().setCanEdit(false);
         useCanvasStore.getState().setCanComment(false);
+        queryClient.removeQueries({ queryKey: commentKeys.board(board.id) });
         refreshBoard();
       },
     });

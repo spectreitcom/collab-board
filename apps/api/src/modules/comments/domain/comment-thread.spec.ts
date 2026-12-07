@@ -1,4 +1,3 @@
-import { toIntegrationEvent } from '../../../shared/application/outbox';
 import { CommentThread } from './comment-thread';
 import {
   CommentAdded,
@@ -50,7 +49,8 @@ describe('CommentThread', () => {
     expect(added.mentionedUserIds).toEqual([mentioned]);
     expect(added.participantIds).toEqual([author]);
     expect(added.excerptSource).toBe('hello');
-    expect(toIntegrationEvent(added).payload).toMatchObject({ threadId: 't1', boardId: 'b1' });
+    expect(added.aggregateType).toBe('CommentThread');
+    expect(added.aggregateId).toBe('t1');
   });
 
   it('validates the body', () => {

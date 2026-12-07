@@ -2103,7 +2103,7 @@ Gałąź `feat/comments` (worktree `.claude/worktrees/comments`, baza `fa3cfa3` 
 - **Domena** (`913399d`): agregat `CommentThread` z komentarzami, status OPEN/RESOLVED, miękkie usuwanie komentarza
   (zostaje placeholder), wzmianki jako tokeny `<@userId>` filtrowane do widzów, zdarzenia
   `comment-thread-created`, `comment-added`, `comment-edited`, `comment-thread-deleted`.
-- **REST** (`8774694`, poprawka `b790d2f`): 11 tras (lista, utworzenie, odczyt, odpowiedź, `resolve`, `reopen`, `seen`,
+- **REST** (`8774694`, poprawka `b790d2f`): 10 tras (lista, utworzenie, odczyt, odpowiedź, `resolve`, `reopen`, `seen`,
   edycja, usuwanie, `mentionable-users`), ponawianie zapisów przy konflikcie wersji (4 próby), identyczne 404 dla
   nieistniejących i niedostępnych id.
 - **Powiadomienia** (`eae80cb`): konsumenci outboxa tworzą `USER_MENTION` i `COMMENT_REPLY` (link
@@ -2139,6 +2139,10 @@ Gałąź `feat/comments` (worktree `.claude/worktrees/comments`, baza `fa3cfa3` 
 - Dodany `WorkspaceDirectory.listMembers` oraz port `NOTIFICATION_INBOX` z `deleteBySubject` (poza briefem).
 - COMMENTER na mapach myśli nadal działa jak VIEWER (komentarze tylko na tablicach; mapy: `COMMENTS_NOT_SUPPORTED`).
 - Test e2e: B oznacza powiadomienie o zmianie roli jako przeczytane, żeby dzwonek pokazywał dokładnie `1`.
+- Migracja `20261207112713_comments` powstała przez `prisma migrate diff` / jednorazową bazę (kontener
+  postgres:18-alpine, usunięty), a nie przez `db:migrate` na działającej bazie.
+- Brak osobnego zdarzenia domenowego `UserMentioned`: wzmianki jadą w `comments.comment-added` i
+  `comments.comment-edited` (`newlyMentioned`).
 - Brak nowych zależności i brak ADR (bez zmian technologii).
 
 **Znane braki i odroczone uwagi (z ledgera review):**
@@ -2157,6 +2161,13 @@ Gałąź `feat/comments` (worktree `.claude/worktrees/comments`, baza `fa3cfa3` 
 - Wątek z linku, który jest RESOLVED, otwiera popover, ale bez pinu, dopóki filtr panelu nie obejmuje rozwiązanych; mapy
   myśli zostawiają `?thread` w URL; w dev pod StrictMode `done()`/`get` mogą wykonać się dwa razy.
 - Nazwa `useCommentComposerStore` obejmuje cały stan UI komentarzy; edytor kanwy importuje store komentarzy (sprzężenie).
+- Późne rozgłoszenie upsertu może wskrzesić usunięty wątek u klientów do następnego odświeżenia (brak nagrobków).
+- Ponowione dostarczenie `comment-added` przetworzone po `comment-thread-deleted` może odtworzyć powiadomienia dla
+  usuniętego wątku (kliknięcie pokazuje „no longer exists”).
+- Utworzenie wątku nie sprawdza, czy `elementId` istnieje i jest aktywny na tablicy.
+- Usunięty użytkownik dostaje zdarzenia `comment:*`, dopóki rewalidacja outboxa nie usunie jego gniazda z pokoju (to
+  samo okno co dla zdarzeń kanwy).
+- `mentionable-users` zwraca e-maile wszystkich widzów tablicy każdemu komentującemu (decyzja produktowa wg kontraktu).
 
 **Weryfikacja (worktree `feat/comments`, HEAD `448f2cc` + zmiany dokumentacji):**
 

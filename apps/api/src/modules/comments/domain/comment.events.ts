@@ -1,6 +1,6 @@
-import type { OutboxableDomainEvent } from '../../../shared/application/outbox';
+import type { DomainEvent } from '../../../shared/domain';
 
-abstract class CommentThreadEvent implements OutboxableDomainEvent {
+abstract class CommentThreadEvent implements DomainEvent {
   abstract readonly eventName: string;
   readonly aggregateType = 'CommentThread';
   constructor(

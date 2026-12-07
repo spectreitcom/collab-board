@@ -263,7 +263,7 @@ diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Ka�
 
 Osobny dokument w workspace (rodzaj tablicy `MIND_MAP`), wzorowany na XMind, z naciskiem na szybkie pisanie z
 klawiatury. Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, decyzje: ADR-020 (rozszerzenie spec
-10.1 / 36, ograniczone odstępstwo od ADR-016). COMMENTER działa jak VIEWER, dopóki nie ma komentarzy (od 8.3 komentuje na tablicach; na mapach myśli nadal jak VIEWER).
+10.1 / 36, ograniczone odstępstwo od ADR-016). COMMENTER działa jak VIEWER (od 8.3 komentuje na tablicach, ale na mapach myśli nadal działa jak VIEWER, bo komentarze są tylko na tablicach).
 
 - [x] **MM1** Fundament i pisanie z klawiatury: `Board.kind`, moduł `mindmaps` (tematy, ustawienia mapy, operacje,
       dziennik, współbieżność, zwijanie per użytkownik), `@board/mindmap-engine` (układy `MAP`, `LOGIC_RIGHT`,
@@ -323,5 +323,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), Faza 8b.1
 (etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku), Faza 8b.3 (encje ER) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Fazy 8b.2 i 8b.3 są scalone do lokalnego `main`. Fazy 8b.4 i 8b.5 ukończone:
-klasa UML, diagram stanów, diagram sekwencji i procesy biznesowe (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, `feat/bpmn`, nie scalone do `main`). Faza 8.2 (powiadomienia) ukończona na gałęzi `feat/notifications` (nie scalona do `main`). Faza 8.3 (komentarze i wzmianki, linki `?thread=` z powiadomień) ukończona na gałęzi `feat/comments` (nie scalona do `main`; bazuje na lokalnym `main` z 8.2, `fa3cfa3`). Dalej:
-przegląd i scalenie 8.2 + 8.3, potem pozostałe punkty Fazy 8 i Faza 9 wg planu.
+klasa UML, diagram stanów, diagram sekwencji i procesy biznesowe (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, `feat/bpmn`, scalone do lokalnego `main`, niewypchnięte). Faza 8.2 (powiadomienia) scalona do lokalnego `main` (niewypchnięta). Faza 8.3 (komentarze i wzmianki, linki `?thread=` z powiadomień) ukończona na gałęzi `feat/comments` (jako jedyna czeka na końcowe scalenie do `main`; bazuje na lokalnym `main` z 8.2, `fa3cfa3`). Dalej:
+scalenie 8.3, potem pozostałe punkty Fazy 8 i Faza 9 wg planu.
