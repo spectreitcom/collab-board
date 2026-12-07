@@ -47,6 +47,7 @@ export class CommentWriter {
    * Runs the write in a transaction. The thread version is checked on save; when a concurrent request got there first
    * the whole write is reloaded and applied again, so two replies to one thread both land. After the attempts run out
    * the `COMMENT_THREAD_VERSION_CONFLICT` (409) reaches the client.
+   * Call it outside any other transaction: a nested `run` joins the outer one, so a conflict could not be retried.
    */
   async transact<T>(work: () => Promise<T>): Promise<T> {
     for (let attempt = 1; ; attempt++) {

@@ -49,7 +49,7 @@ export class CommentsNotSupportedException extends DomainException {
   }
 }
 
-/** Archived boards (and boards the caller can only view) cannot be changed. */
+/** Archived boards are read-only for everyone (403); callers who merely lack comment rights get `FORBIDDEN`. */
 export class BoardReadOnlyException extends DomainException {
   readonly reason = 'BOARD_READ_ONLY';
   readonly category = 'FORBIDDEN' as const;

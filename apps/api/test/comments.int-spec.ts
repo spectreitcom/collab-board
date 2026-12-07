@@ -225,6 +225,30 @@ describe('Comments (HTTP + PostgreSQL)', () => {
     await owner.get(`/comment-threads/${thread.id}`).expect(404);
   });
 
+  it('answers COMMENT_NOT_FOUND to outsiders on PATCH and DELETE, like for an unknown id', async () => {
+    const { owner, outsider, board } = await setup();
+    const thread = bodyOf<CommentThread>(await start(owner, board.id).expect(201));
+    const id = thread.comments[0]?.id;
+    const patch = await outsider.patch(`/comments/${id}`, { body: 'x' }).expect(404);
+    expect(errorOf(patch).reason).toBe('COMMENT_NOT_FOUND');
+    const del = await outsider.delete(`/comments/${id}`).expect(404);
+    expect(errorOf(del).reason).toBe('COMMENT_NOT_FOUND');
+    const unknown = await outsider.delete(`/comments/${randomUUID()}`).expect(404);
+    expect(errorOf(unknown).reason).toBe('COMMENT_NOT_FOUND');
+  });
+
+  it('deletes the mention rows of mentions removed or stripped by an edit', async () => {
+    const { owner, commenter, outsider, board } = await setup();
+    const thread = bodyOf<CommentThread>(
+      await start(owner, board.id, `hi <@${commenter.id}>`).expect(201),
+    );
+    const id = thread.comments[0]?.id;
+    const count = () => t.sql(`SELECT count(*) FROM comment_mentions WHERE comment_id = '${id}'`);
+    expect(await count()).toEqual(['1']);
+    await owner.patch(`/comments/${id}`, { body: `bye <@${outsider.id}>` }).expect(200);
+    expect(await count()).toEqual(['0']);
+  });
+
   it('validates bodies', async () => {
     const { owner, board } = await setup();
     await start(owner, board.id, '').expect(400);

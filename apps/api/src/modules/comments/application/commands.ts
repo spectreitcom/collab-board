@@ -10,6 +10,7 @@ import {
 } from '../../../shared/application';
 import {
   CommentId,
+  CommentNotFoundException,
   COMMENT_THREAD_READ_MODEL,
   CommentThread,
   CommentThreadId,
@@ -22,6 +23,7 @@ import { CommentWriter } from './comment-writer';
 /** Every write returns the whole thread, or null when it was deleted with its last comment. */
 export type CommentWriteResult = CommentThreadView | null;
 
+const commentNotFound = (): CommentNotFoundException => new CommentNotFoundException();
 const threadNotFound = (): CommentThreadNotFoundException => new CommentThreadNotFoundException();
 
 export class CreateCommentThreadCommand {
@@ -116,7 +118,7 @@ export class UpdateCommentHandler implements ICommandHandler<
   execute({ userId, commentId, body }: UpdateCommentCommand): Promise<CommentWriteResult> {
     return this.writer.transact(async () => {
       const thread = await this.writer.loadThreadOfComment(commentId);
-      await this.access.require(thread.boardId, userId, 'comment', threadNotFound);
+      await this.access.require(thread.boardId, userId, 'comment', commentNotFound);
       const clean = await this.writer.sanitize(thread.boardId, body);
       thread.editComment(commentId, userId, clean.body, clean.mentionIds, this.clock.now());
       return this.writer.commit(thread);
@@ -146,7 +148,7 @@ export class DeleteCommentHandler implements ICommandHandler<
   execute({ userId, commentId }: DeleteCommentCommand): Promise<CommentWriteResult> {
     return this.writer.transact(async () => {
       const thread = await this.writer.loadThreadOfComment(commentId);
-      const board = await this.access.require(thread.boardId, userId, 'comment', threadNotFound);
+      const board = await this.access.require(thread.boardId, userId, 'comment', commentNotFound);
       const result = thread.deleteComment(commentId, userId, board.canManage, this.clock.now());
       return this.writer.commit(thread, result === 'thread-deleted');
     });

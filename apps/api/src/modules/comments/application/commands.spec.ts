@@ -21,6 +21,7 @@ import {
   AddCommentReplyHandler,
   CreateCommentThreadHandler,
   DeleteCommentHandler,
+  UpdateCommentHandler,
 } from './commands';
 import { CommentThreadChangedEvent } from './events';
 
@@ -140,6 +141,7 @@ function setup(access: Partial<BoardAccessSummary> = {}) {
     create: new CreateCommentThreadHandler(accessService, writer, clock),
     reply: new AddCommentReplyHandler(accessService, writer, clock),
     remove: new DeleteCommentHandler(accessService, writer, clock),
+    update: new UpdateCommentHandler(accessService, writer, clock),
   };
 }
 
@@ -159,6 +161,37 @@ describe('comment commands', () => {
     expect(thread?.comments[0]?.mentionIds).toEqual([BOB]);
     const added = s.outbox.find((e) => e.type === 'comments.comment-added');
     expect(added?.payload.mentionedUserIds).toEqual([BOB]);
+  });
+
+  it('strips mentions of non-viewers on reply', async () => {
+    const s = setup();
+    await create(s, 'first');
+    const [thread] = [...s.repo.threads.values()];
+    await s.reply.execute({
+      userId: ALICE,
+      threadId: thread?.id ?? '',
+      body: `ping <@${OUTSIDER}> <@${BOB}>`,
+    });
+    const reply = s.repo.threads.get(thread?.id ?? '')?.comments[1];
+    expect(reply?.body).toBe(`ping  <@${BOB}>`);
+    expect(reply?.mentionIds).toEqual([BOB]);
+  });
+
+  it('strips mentions of non-viewers on edit and drops mentions removed by the edit', async () => {
+    const s = setup();
+    await create(s, `hi <@${BOB}>`);
+    const [thread] = [...s.repo.threads.values()];
+    const commentId = thread?.comments[0]?.id ?? '';
+    await s.update.execute({
+      userId: ALICE,
+      commentId,
+      body: `edited <@${OUTSIDER}>`,
+    });
+    const edited = s.repo.threads.get(thread?.id ?? '')?.comments[0];
+    expect(edited?.body).toBe('edited');
+    expect(edited?.mentionIds).toEqual([]);
+    const event = s.outbox.find((e) => e.type === 'comments.comment-edited');
+    expect(event?.payload.newlyMentioned).toEqual([]);
   });
 
   it('enqueues events and publishes the in-process change after commit', async () => {
