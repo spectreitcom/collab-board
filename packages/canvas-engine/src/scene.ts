@@ -1,5 +1,5 @@
-import { boundingRect, expandRect, rectsIntersect } from './geometry.js';
-import type { HitTarget, Rect, Size, Viewport } from './types.js';
+import { boundingRect, boxBoundsIntersect, expandRect } from './geometry.js';
+import type { Box, HitTarget, Rect, Size, Viewport } from './types.js';
 import { visibleWorldRect } from './viewport.js';
 
 /** Smallest on-screen distance between grid lines, in pixels. */
@@ -31,7 +31,68 @@ export function gridLines(
 /** Viewport culling: ids of targets whose bounds intersect the view grown by `margin` (world units). */
 export function cullTargets(targets: readonly HitTarget[], view: Rect, margin = 0): string[] {
   const area = expandRect(view, margin);
-  return targets.filter((t) => rectsIntersect(area, boundingRect(t.box))).map((t) => t.id);
+  const ids: string[] = [];
+  for (const target of targets) if (boxBoundsIntersect(area, target.box)) ids.push(target.id);
+  return ids;
+}
+
+/**
+ * Bounds of a scene in one flat `Float64Array`, built once per scene change and queried on every viewport change
+ * (W0 measurements: the flat layout makes culling ~4× faster than walking `{ id, box }` objects). Immutable: rebuild
+ * it with `SceneIndex.from` when the elements change. Queries return the same ids, in the same order, as
+ * `cullTargets` / `idsInRect` over the same targets.
+ */
+export class SceneIndex {
+  private constructor(
+    readonly ids: readonly string[],
+    /** Per target: x, y, x + width, y + height of its bounding rectangle. */
+    private readonly bounds: Float64Array,
+  ) {}
+
+  static from(targets: readonly { readonly id: string; readonly box: Box }[]): SceneIndex {
+    const ids: string[] = new Array<string>(targets.length);
+    const bounds = new Float64Array(targets.length * 4);
+    for (let i = 0; i < targets.length; i++) {
+      const { id, box } = targets[i]!;
+      const rect = box.rotation % 360 === 0 ? box : boundingRect(box);
+      ids[i] = id;
+      bounds[i * 4] = rect.x;
+      bounds[i * 4 + 1] = rect.y;
+      bounds[i * 4 + 2] = rect.x + rect.width;
+      bounds[i * 4 + 3] = rect.y + rect.height;
+    }
+    return new SceneIndex(ids, bounds);
+  }
+
+  get size(): number {
+    return this.ids.length;
+  }
+
+  /** Ids whose bounds intersect `rect` (edges inclusive), in index order. */
+  intersecting(rect: Rect): string[] {
+    const { ids, bounds } = this;
+    const x0 = rect.x;
+    const y0 = rect.y;
+    const x1 = rect.x + rect.width;
+    const y1 = rect.y + rect.height;
+    const result: string[] = [];
+    for (let i = 0, o = 0; i < ids.length; i++, o += 4) {
+      if (
+        x0 <= bounds[o + 2]! &&
+        bounds[o]! <= x1 &&
+        y0 <= bounds[o + 3]! &&
+        bounds[o + 1]! <= y1
+      ) {
+        result.push(ids[i]!);
+      }
+    }
+    return result;
+  }
+
+  /** Viewport culling: same as `cullTargets(targets, view, margin)`. */
+  cull(view: Rect, margin = 0): string[] {
+    return this.intersecting(expandRect(view, margin));
+  }
 }
 
 /**

@@ -21,6 +21,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "bench": "pnpm build && vitest bench --run --config vitest.bench.config.ts --reporter=verbose",
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {

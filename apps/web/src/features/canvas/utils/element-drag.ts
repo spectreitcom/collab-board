@@ -51,6 +51,8 @@ interface DragState {
   bounds: Rect | null;
   /** Bounds of other visible elements (snap candidates). */
   others: Rect[];
+  /** Connectors attached to a moving element: re-routed on every move, so collected once at the start. */
+  connectors: string[];
 }
 
 let drag: DragState | null = null;
@@ -83,8 +85,27 @@ export function onElementDragStart(event: KonvaEventObject<DragEvent>, id: strin
     const element = elements[id]!;
     origins.set(id, { x: element.x, y: element.y });
   }
-  drag = { roots, origins, bounds: unionRects(rects), others: snapCandidates(elements, moving) };
+  drag = {
+    roots,
+    origins,
+    bounds: unionRects(rects),
+    others: snapCandidates(elements, moving),
+    connectors: attachedConnectors(elements, new Set(origins.keys())),
+  };
   useToolStore.getState().setInteraction({ mode: 'DRAGGING' });
+}
+
+function attachedConnectors(
+  elements: Readonly<Record<string, CanvasElement>>,
+  moving: ReadonlySet<string>,
+): string[] {
+  const ids: string[] = [];
+  for (const element of Object.values(elements)) {
+    if (element.type === 'CONNECTOR' && isAttachedTo(element, moving)) {
+      ids.push(element.id);
+    }
+  }
+  return ids;
 }
 
 function snapCandidates(
@@ -137,11 +158,11 @@ export function onElementDragMove(event: KonvaEventObject<DragEvent>, id: string
   }
   // Connectors follow the dragged elements immediately (spec 10.6); the store catches up on drag end.
   const { elements } = useCanvasStore.getState();
-  const moving = new Set(live.keys());
-  for (const element of Object.values(elements)) {
-    if (element.type !== 'CONNECTOR' || !isAttachedTo(element, moving)) continue;
+  for (const connectorId of drag.connectors) {
+    const element = elements[connectorId];
+    if (element?.type !== 'CONNECTOR') continue;
     const { route } = connectorGeometry(element, elements, live);
-    stage.findOne(`#${element.id}`)?.setAttrs({ points: route.points, bezier: route.bezier });
+    stage.findOne(`#${connectorId}`)?.setAttrs({ points: route.points, bezier: route.bezier });
   }
 }
 

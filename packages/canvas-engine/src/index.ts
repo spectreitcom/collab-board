@@ -53,7 +53,7 @@ export {
   type Ordered,
   type ReorderAction,
 } from './ordering.js';
-export { cullRegion, cullTargets, gridLines, gridSpacing } from './scene.js';
+export { cullRegion, cullTargets, gridLines, gridSpacing, SceneIndex } from './scene.js';
 export {
   distanceToPolyline,
   distanceToSegment,

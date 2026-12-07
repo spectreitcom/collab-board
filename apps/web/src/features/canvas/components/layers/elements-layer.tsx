@@ -1,5 +1,5 @@
 import type { CanvasElement } from '@board/contracts';
-import { cullRegion, cullTargets, type Size, type Viewport } from '@board/canvas-engine';
+import { cullRegion, SceneIndex, type Size, type Viewport } from '@board/canvas-engine';
 import { memo, useEffect, useMemo, useReducer, useRef } from 'react';
 import { Layer } from 'react-konva';
 
@@ -9,16 +9,24 @@ import { ConnectorNode } from '../elements/connector-node';
 import { FrameTitle } from '../elements/element-body';
 import { ElementNode } from '../elements/element-node';
 
-function visibleElementIds(
+/** Bounds of every element in render order; rebuilt when the elements change, not on pan/zoom. */
+function sceneIndex(
   order: readonly string[],
   elements: Readonly<Record<string, CanvasElement>>,
+): SceneIndex {
+  return SceneIndex.from(order.map((id) => ({ id, box: toBox(elements[id]!) })));
+}
+
+function visibleElementIds(
+  index: SceneIndex,
   selectedIds: readonly string[],
   view: { viewport: Viewport; screen: Size },
 ): string[] {
-  const targets = order.map((id) => ({ id, box: toBox(elements[id]!) }));
-  const visible = new Set(cullTargets(targets, cullRegion(view.viewport, view.screen)));
-  for (const id of selectedIds) visible.add(id);
-  return order.filter((id) => visible.has(id));
+  const visible = index.cull(cullRegion(view.viewport, view.screen));
+  if (selectedIds.length === 0) return visible;
+  const set = new Set(visible);
+  for (const id of selectedIds) set.add(id);
+  return index.ids.filter((id) => set.has(id));
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {
@@ -36,11 +44,13 @@ export const ElementsLayer = memo(function ElementsLayer() {
   const selectedIds = useSelectionStore((s) => s.selectedIds);
   const [viewVersion, viewChanged] = useReducer((n: number) => n + 1, 0);
 
+  const index = useMemo(() => sceneIndex(order, elements), [order, elements]);
+
   const visibleIds = useMemo(
-    () => visibleElementIds(order, elements, selectedIds, useViewportStore.getState()),
+    () => visibleElementIds(index, selectedIds, useViewportStore.getState()),
     // `viewVersion` stands in for the viewport: it changes only when the visible set does.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [order, elements, selectedIds, viewVersion],
+    [index, selectedIds, viewVersion],
   );
 
   const rendered = useRef(visibleIds);
@@ -51,11 +61,11 @@ export const ElementsLayer = memo(function ElementsLayer() {
   useEffect(
     () =>
       useViewportStore.subscribe((view) => {
-        if (!sameIds(visibleElementIds(order, elements, selectedIds, view), rendered.current)) {
+        if (!sameIds(visibleElementIds(index, selectedIds, view), rendered.current)) {
           viewChanged();
         }
       }),
-    [order, elements, selectedIds],
+    [index, selectedIds],
   );
 
   return (

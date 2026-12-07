@@ -24,19 +24,38 @@ export interface SnapResult {
 
 const NO_SNAP: SnapResult = { dx: 0, dy: 0, guides: [] };
 
-function stops(rect: Rect, axis: 'x' | 'y'): number[] {
+function stops(rect: Rect, axis: 'x' | 'y'): [number, number, number] {
   return axis === 'x'
     ? [rect.x, rect.x + rect.width / 2, rect.x + rect.width]
     : [rect.y, rect.y + rect.height / 2, rect.y + rect.height];
 }
 
-function bestOffset(moving: number[], targets: number[], threshold: number): number | null {
+/*
+ * The loops below read the stops of `others` in place instead of collecting them into arrays first: `snapToElements`
+ * runs on every drag move. Iteration order (moving stops, then others, then their stops) decides ties, so keep it.
+ */
+
+function bestOffset(
+  moving: readonly number[],
+  others: readonly Rect[],
+  axis: 'x' | 'y',
+  threshold: number,
+): number | null {
   let best: number | null = null;
+  let bestAbs = Infinity;
   for (const m of moving) {
-    for (const t of targets) {
-      const offset = t - m;
-      if (Math.abs(offset) <= threshold && (best === null || Math.abs(offset) < Math.abs(best)))
-        best = offset;
+    for (const r of others) {
+      const start = axis === 'x' ? r.x : r.y;
+      const size = axis === 'x' ? r.width : r.height;
+      for (let k = 0; k < 3; k++) {
+        const t = k === 0 ? start : k === 1 ? start + size / 2 : start + size;
+        const offset = t - m;
+        const abs = Math.abs(offset);
+        if (abs <= threshold && (best === null || abs < bestAbs)) {
+          best = offset;
+          bestAbs = abs;
+        }
+      }
     }
   }
   return best;
@@ -52,40 +71,45 @@ export function snapToElements(
   threshold: number,
 ): SnapResult {
   if (others.length === 0) return NO_SNAP;
-  const xs = others.flatMap((r) => stops(r, 'x'));
-  const ys = others.flatMap((r) => stops(r, 'y'));
-  const dx = bestOffset(stops(moving, 'x'), xs, threshold) ?? 0;
-  const dy = bestOffset(stops(moving, 'y'), ys, threshold) ?? 0;
+  const dx = bestOffset(stops(moving, 'x'), others, 'x', threshold) ?? 0;
+  const dy = bestOffset(stops(moving, 'y'), others, 'y', threshold) ?? 0;
   const snapped = { ...moving, x: moving.x + dx, y: moving.y + dy };
   return { dx, dy, guides: guidesFor(snapped, others) };
 }
 
 const EPSILON = 0.01;
 
+function alignedOn(other: Rect, axis: 'x' | 'y', position: number): boolean {
+  const start = axis === 'x' ? other.x : other.y;
+  const size = axis === 'x' ? other.width : other.height;
+  return (
+    Math.abs(start - position) < EPSILON ||
+    Math.abs(start + size / 2 - position) < EPSILON ||
+    Math.abs(start + size - position) < EPSILON
+  );
+}
+
 function guidesFor(rect: Rect, others: readonly Rect[]): SnapGuide[] {
   const guides: SnapGuide[] = [];
   for (const axis of ['x', 'y'] as const) {
     for (const position of stops(rect, axis)) {
-      const aligned = others.filter((o) =>
-        stops(o, axis).some((s) => Math.abs(s - position) < EPSILON),
-      );
-      if (aligned.length === 0) continue;
-      const span = [rect, ...aligned];
-      if (axis === 'x') {
-        guides.push({
-          orientation: 'vertical',
-          position,
-          from: Math.min(...span.map((r) => r.y)),
-          to: Math.max(...span.map((r) => r.y + r.height)),
-        });
-      } else {
-        guides.push({
-          orientation: 'horizontal',
-          position,
-          from: Math.min(...span.map((r) => r.x)),
-          to: Math.max(...span.map((r) => r.x + r.width)),
-        });
+      // Span across the guide's axis: the moving rect plus every aligned rect.
+      let from = axis === 'x' ? rect.y : rect.x;
+      let to = axis === 'x' ? rect.y + rect.height : rect.x + rect.width;
+      let aligned = false;
+      for (const o of others) {
+        if (!alignedOn(o, axis, position)) continue;
+        aligned = true;
+        from = Math.min(from, axis === 'x' ? o.y : o.x);
+        to = Math.max(to, axis === 'x' ? o.y + o.height : o.x + o.width);
       }
+      if (!aligned) continue;
+      guides.push({
+        orientation: axis === 'x' ? 'vertical' : 'horizontal',
+        position,
+        from,
+        to,
+      });
     }
   }
   return guides;

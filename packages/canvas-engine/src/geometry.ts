@@ -40,15 +40,56 @@ export function boxCenter(box: Box): Point {
 
 /** Axis-aligned bounding rectangle of a (possibly rotated) box. */
 export function boundingRect(box: Box): Rect {
-  if (box.rotation % 360 === 0) {
-    return { x: box.x, y: box.y, width: box.width, height: box.height };
-  }
-  const corners = boxCorners(box);
-  const xs = corners.map((c) => c.x);
-  const ys = corners.map((c) => c.y);
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  return { x: minX, y: minY, width: Math.max(...xs) - minX, height: Math.max(...ys) - minY };
+  const { x, y, width, height, rotation } = box;
+  if (rotation % 360 === 0) return { x, y, width, height };
+  // The corners as `boxCorners` computes them, without the intermediate arrays (hot path: culling, marquee).
+  const rad = rotation * DEG_TO_RAD;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = x + width - x;
+  const dy = y + height - y;
+  const x1 = x + dx * cos;
+  const y1 = y + dx * sin;
+  const x2 = x + dx * cos - dy * sin;
+  const y2 = y + dx * sin + dy * cos;
+  const x3 = x - dy * sin;
+  const y3 = y + dy * cos;
+  const minX = Math.min(x, x1, x2, x3);
+  const minY = Math.min(y, y1, y2, y3);
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(x, x1, x2, x3) - minX,
+    height: Math.max(y, y1, y2, y3) - minY,
+  };
+}
+
+/**
+ * `rectsIntersect(rect, boundingRect(box))` without allocating for unrotated boxes (hot path: culling, marquee).
+ * @internal
+ */
+export function boxBoundsIntersect(rect: Rect, box: Box): boolean {
+  if (box.rotation % 360 !== 0) return rectsIntersect(rect, boundingRect(box));
+  return (
+    rect.x <= box.x + box.width &&
+    box.x <= rect.x + rect.width &&
+    rect.y <= box.y + box.height &&
+    box.y <= rect.y + rect.height
+  );
+}
+
+/**
+ * `rectContainsRect(rect, boundingRect(box))` without allocating for unrotated boxes.
+ * @internal
+ */
+export function boxBoundsInside(rect: Rect, box: Box): boolean {
+  if (box.rotation % 360 !== 0) return rectContainsRect(rect, boundingRect(box));
+  return (
+    box.x >= rect.x &&
+    box.y >= rect.y &&
+    box.x + box.width <= rect.x + rect.width &&
+    box.y + box.height <= rect.y + rect.height
+  );
 }
 
 /** Converts a world point into the box's local (unrotated) coordinates, relative to its top-left corner. */

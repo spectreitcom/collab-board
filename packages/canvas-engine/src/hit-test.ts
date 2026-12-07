@@ -1,6 +1,8 @@
 import { polygonPoints } from './flowchart.js';
-import { boundingRect, rectContainsRect, rectsIntersect, toLocal } from './geometry.js';
+import { boxBoundsInside, boxBoundsIntersect } from './geometry.js';
 import type { Box, HitShape, HitTarget, Point, Rect } from './types.js';
+
+const DEG_TO_RAD = Math.PI / 180;
 
 /**
  * Whether a world point lies on the shape inscribed in `box` (edges inclusive). `tolerance` (world units) grows
@@ -12,9 +14,20 @@ export function hitTestBox(
   shape: HitShape = 'rect',
   tolerance = 0,
 ): boolean {
-  const local = toLocal(point, box);
-  const x = local.x + tolerance;
-  const y = local.y + tolerance;
+  // `toLocal` inlined (no intermediate points): this runs per target in `topmostHit`.
+  let lx = point.x;
+  let ly = point.y;
+  if (box.rotation !== 0) {
+    const rad = -box.rotation * DEG_TO_RAD;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    const dx = point.x - box.x;
+    const dy = point.y - box.y;
+    lx = box.x + dx * cos - dy * sin;
+    ly = box.y + dx * sin + dy * cos;
+  }
+  const x = lx - box.x + tolerance;
+  const y = ly - box.y + tolerance;
   const w = box.width + tolerance * 2;
   const h = box.height + tolerance * 2;
   if (x < 0 || y < 0 || x > w || y > h) return false;
@@ -64,8 +77,10 @@ export function idsInRect(
   targets: readonly HitTarget[],
   mode: 'intersect' | 'contain' = 'intersect',
 ): string[] {
-  const test = mode === 'contain' ? rectContainsRect : rectsIntersect;
-  return targets.filter((t) => test(rect, boundingRect(t.box))).map((t) => t.id);
+  const test = mode === 'contain' ? boxBoundsInside : boxBoundsIntersect;
+  const ids: string[] = [];
+  for (const target of targets) if (test(rect, target.box)) ids.push(target.id);
+  return ids;
 }
 
 /** Point-in-convex-polygon for a clockwise outline (edges inclusive). */

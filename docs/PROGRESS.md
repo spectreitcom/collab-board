@@ -2206,3 +2206,54 @@ komentarzy w przeglądarce; potem pozostałe punkty Fazy 8, 8b+ i Faza 9 wg plan
 | `pnpm --filter @board/web screenshots` (`E2E_BASE_URL=http://localhost:8090`)  | OK — 1/1 (~30 s) na osobnym stosie (projekt Compose `readme-shots`, `127.0.0.1:8090`), potem `down -v` tylko jego |
 | Zrzuty obejrzane ręcznie                                                       | OK — po poprawkach układu (etykiety schematu blokowego, strzałki UML, równoległe gałęzie BPMN)                    |
 | ESLint i Prettier dla nowych plików, `turbo run typecheck --filter=@board/web` | OK                                                                                                                |
+
+## Canvas engine → WASM (Rust): W0 – pomiar i bramka decyzyjna — ukończone (2026-12-07)
+
+Plan: [`superpowers/plans/2026-12-07-canvas-engine-wasm.md`](superpowers/plans/2026-12-07-canvas-engine-wasm.md).
+Gałąź `perf/canvas-engine-w0`.
+
+**Dodane:**
+
+- `packages/canvas-engine/bench/` — benchmarki gorących ścieżek (culling przy zmianie viewportu, `idsInRect`,
+  `topmostHit`, `snapToElements`, routing konektorów) dla 1k / 5k / 20k elementów; `pnpm --filter @board/canvas-engine bench` (osobny `vitest.bench.config.ts`, poza `pnpm test`; mierzy zbudowany `dist/`).
+- `spikes/canvas-wasm-w0/` — spike do wyrzucenia: Rust → `wasm32-unknown-unknown` bez zależności (surowe eksporty) +
+  harness porównujący TS dziś / TS na `Float64Array` / WASM, z kontrolą zgodności wyników przed pomiarem.
+
+**Wynik:** bramka niespełniona. Przyspieszenie daje płaski układ danych, nie WASM: culling 5k — TS dziś 419 µs,
+TS na `Float64Array` 104 µs, WASM 99 µs; routing 2 500 konektorów — TS dziś 5,5 ms, TS flat 1,2 ms, WASM 2,7 ms
+(libm na wasm32 wolniejszy od V8). Szczegóły i rekomendacja (indeks sceny w TS) w planie, „Wyniki W0”.
+
+**Weryfikacja (uruchomione):** `pnpm --filter @board/canvas-engine bench`, `node spikes/canvas-wasm-w0/bench.mjs`
+(zgodność: identyczne ID cullingu i hit-testu, trasy ≤ 1e-9), `cargo clippy` + `cargo fmt --check` (OK), `pnpm format:check` (OK),
+`pnpm typecheck` (13/13 OK), `pnpm lint` (0 błędów; 7 ostrzeżeń w `@board/web` — kod tej gałęzi go nie dotyka), testy `@board/canvas-engine` (129/129 OK; inne pakiety bez zmian, nie uruchamiane).
+
+**Nie wykonane:** profil w przeglądarce (zbędny dla decyzji — WASM nie wygrywa z TS nawet przy 100% udziału silnika
+w klatce; potrzebny przed ewentualną optymalizacją w TS).
+
+## Canvas engine — optymalizacja w TS (krok 1) — ukończone (2026-12-07)
+
+Gałąź `perf/canvas-engine-w0`, po decyzji z W0 (WASM nie daje zysku ponad płaski układ danych w TS).
+
+**Zmienione:**
+
+- `@board/canvas-engine`: `boundingRect`, `cullTargets`, `idsInRect`, `hitTestBox`, `snapToElements`,
+  `resolveConnector` i routing `orthogonal` przepisane bez pośrednich tablic/obiektów; publiczne API bez zmian.
+- Nowy `SceneIndex` (eksport pakietu): granice sceny w `Float64Array`, `cull` / `intersecting`.
+- `apps/web`: `elements-layer.tsx` buduje `SceneIndex` raz na zmianę `order`/`elements` i tylko go odpytuje przy
+  pan/zoom; `element-drag.ts` zbiera podpięte konektory raz na starcie dragu zamiast przy każdym ruchu.
+
+**Wynik (5k elementów):** zdarzenie viewportu 519 → 33 µs, `idsInRect` 365 → 95 µs, snap 33 → 5 µs, routing
+2 500 konektorów 6,7 → 1,6 ms; `topmostHit` bez zmian. Tabela w planie („Optymalizacja w TS”).
+
+**Weryfikacja (uruchomione):** `src/hot-paths.parity.test.ts` — wyniki identyczne ze starymi implementacjami na losowych
+scenach (z obrotami, wolnymi końcami, wierszami ER, pętlami); `pnpm test` (13/13 zadań), testy `@board/web` 1002/1002,
+`typecheck` + `lint` dla `@board/web` i `@board/canvas-engine` (0 błędów, te same 7 ostrzeżeń w `@board/web`),
+`pnpm format:check`, `pnpm --filter @board/canvas-engine bench`.
+
+**E2E (uruchomione):** smoke `pnpm --filter @board/web test:e2e` — 5/5 smoke OK; 1 błąd w
+`e2e/readme/screenshots.spec.ts` (istniejący od 14bdf78: spec zrzutów README nie jest wykluczony z konfiguracji smoke i
+wymaga stacku — niezwiązany z tą zmianą). Full-stack `playwright.stack.config.ts` (`E2E_BASE_URL=http://localhost:8091`)
+— 71/71 OK (2,0 min) na osobnym projekcie Compose `perf-e2e` (nginx tylko na `127.0.0.1:8091`, obrazy `perf-e2e/*`),
+potem `down -v` tylko tego projektu i usunięcie jego obrazów; stack użytkownika `board` nietknięty.
+
+**Nie wykonane:** profil w przeglądarce przed/po i ręczny test dużej tablicy.
