@@ -3,10 +3,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const api = vi.hoisted(() => ({ list: vi.fn(), create: vi.fn(), mentionable: vi.fn() }));
-vi.mock('~/services/api-client', () => ({
-  commentsApi: { list: api.list, create: api.create, mentionable: api.mentionable },
+const api = vi.hoisted(() => ({
+  list: vi.fn(),
+  create: vi.fn(),
+  mentionable: vi.fn(),
+  seen: vi.fn(),
 }));
+vi.mock('~/services/api-client', () => ({ commentsApi: api }));
 vi.mock('../../collaboration/realtime/board-session', () => ({
   subscribeBoardSession: () => () => {},
 }));
@@ -93,17 +96,16 @@ const detached = thread('33333333-3333-4333-8333-333333333333', {
   detachedY: 300,
 });
 
-const onOpenThread = vi.fn();
-
-function renderLayer(props: { showPins?: boolean; showResolved?: boolean } = {}) {
+function renderLayer(props: { showPins?: boolean } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
       <CommentLayer
         boardId={BOARD}
         showPins={props.showPins ?? true}
-        showResolved={props.showResolved}
-        onOpenThread={onOpenThread}
+        userId={USER}
+        canComment
+        canManage={false}
       />
     </QueryClientProvider>,
   );
@@ -112,13 +114,14 @@ function renderLayer(props: { showPins?: boolean; showResolved?: boolean } = {})
 beforeEach(() => {
   vi.clearAllMocks();
   resetEditorStores();
-  useCommentComposerStore.getState().close();
+  useCommentComposerStore.getState().reset();
   useCanvasStore
     .getState()
     .start({ boardId: BOARD, userId: USER, canEdit: true, canComment: true }, [note]);
   useViewportStore.setState({ viewport: { x: 10, y: 20, zoom: 2 } });
   api.list.mockResolvedValue({ items: [attached, resolved, detached] });
   api.mentionable.mockResolvedValue({ items: [] });
+  api.seen.mockResolvedValue(undefined);
 });
 afterEach(cleanup);
 
@@ -139,13 +142,17 @@ describe('CommentLayer', () => {
     expect(pin.className).toContain('pointer-events-auto');
   });
 
-  it('hides resolved threads unless the filter includes them', async () => {
+  it('hides resolved threads unless the open panel filter includes them', async () => {
     renderLayer();
     await screen.findAllByTestId(/^comment-pin-/);
     expect(screen.queryByTestId(`comment-pin-${resolved.id}`)).toBeNull();
-    cleanup();
-    renderLayer({ showResolved: true });
-    expect(await screen.findByTestId(`comment-pin-${resolved.id}`)).toBeTruthy();
+    act(() => useCommentComposerStore.getState().setFilter('ALL'));
+    expect(screen.queryByTestId(`comment-pin-${resolved.id}`)).toBeNull();
+    act(() => useCommentComposerStore.getState().setPanelOpen(true));
+    expect(screen.getByTestId(`comment-pin-${resolved.id}`)).toBeTruthy();
+    act(() => useCommentComposerStore.getState().setFilter('RESOLVED'));
+    expect(screen.getByTestId(`comment-pin-${resolved.id}`)).toBeTruthy();
+    expect(screen.getByTestId(`comment-pin-${attached.id}`)).toBeTruthy();
   });
 
   it('draws a detached pin dashed at the stored position', async () => {
@@ -162,13 +169,55 @@ describe('CommentLayer', () => {
     expect(screen.queryAllByTestId(/^comment-pin-/)).toHaveLength(0);
   });
 
-  it('clicking a pin reports the thread and does not start a composer', async () => {
+  it('clicking a pin opens its popover and does not start a composer', async () => {
     renderLayer();
     const pin = await screen.findByTestId(`comment-pin-${attached.id}`);
     fireEvent.pointerDown(pin);
     fireEvent.click(pin);
-    expect(onOpenThread).toHaveBeenCalledWith(attached.id);
+    expect(useCommentComposerStore.getState().openThreadId).toBe(attached.id);
     expect(useCommentComposerStore.getState().anchor).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Comment thread' })).toBeTruthy();
+    expect(pin.getAttribute('aria-pressed')).toBe('true');
+    expect(api.seen).toHaveBeenCalledWith(attached.id);
+  });
+
+  it('only one of the composer and the popover is open', async () => {
+    renderLayer();
+    await screen.findAllByTestId(/^comment-pin-/);
+    act(() => useCommentComposerStore.getState().openThread(attached.id));
+    expect(screen.getByRole('dialog', { name: 'Comment thread' })).toBeTruthy();
+    act(() => useCommentComposerStore.getState().open({ elementId: null, x: 0, y: 0 }));
+    expect(screen.queryByRole('dialog', { name: 'Comment thread' })).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'New comment' })).toBeTruthy();
+    act(() => useCommentComposerStore.getState().openThread(attached.id));
+    expect(screen.queryByRole('dialog', { name: 'New comment' })).toBeNull();
+  });
+
+  it('opens a resolved thread from the panel even without its pin', async () => {
+    renderLayer();
+    await screen.findAllByTestId(/^comment-pin-/);
+    act(() => useCommentComposerStore.getState().openThread(resolved.id));
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeTruthy();
+  });
+
+  it('leaving the comment tool closes the composer but not an open popover', async () => {
+    useToolStore.getState().setTool('comment');
+    renderLayer();
+    await screen.findAllByTestId(/^comment-pin-/);
+    act(() => useCommentComposerStore.getState().open({ elementId: null, x: 0, y: 0 }));
+    act(() => useToolStore.getState().setTool('rectangle'));
+    expect(useCommentComposerStore.getState().anchor).toBeNull();
+    act(() => useCommentComposerStore.getState().openThread(attached.id));
+    act(() => useToolStore.getState().setTool('select'));
+    expect(useCommentComposerStore.getState().openThreadId).toBe(attached.id);
+  });
+
+  it('shows a notice about a failed action', () => {
+    renderLayer();
+    act(() => useCommentComposerStore.getState().showNotice('The reply could not be posted.'));
+    expect(screen.getByTestId('comments-notice').textContent).toBe(
+      'The reply could not be posted.',
+    );
   });
 
   it('opens the composer at the anchor and returns to select after posting', async () => {

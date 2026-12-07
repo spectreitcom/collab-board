@@ -34,6 +34,8 @@ import {
   worldToScreen,
 } from '@board/canvas-engine';
 
+import { useCommentComposerStore } from '~/features/comments/composer-store';
+
 import {
   type ElementPatch,
   type EntityEditTarget,
@@ -738,7 +740,10 @@ export function setTool(tool: ToolId): void {
   useToolStore.getState().setTool(tool);
 }
 
-/** Escape: stop a playing video, leave the current gesture, then the selection, then the active tool. */
+/**
+ * Escape: stop a playing video, leave the current gesture, close an open comment composer or thread, then the
+ * selection, then the active tool.
+ */
 export function cancel(): void {
   const media = useMediaStore.getState();
   if (media.playingId) {
@@ -748,6 +753,12 @@ export function cancel(): void {
   const tools = useToolStore.getState();
   if (tools.interaction.mode !== 'IDLE') {
     tools.setInteraction(IDLE);
+    return;
+  }
+  const comments = useCommentComposerStore.getState();
+  if (comments.anchor || comments.openThreadId) {
+    comments.close();
+    comments.closeThread();
     return;
   }
   if (selection().selectedIds.length > 0) {

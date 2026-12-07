@@ -1,6 +1,8 @@
 import type { EntityElement } from '@board/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
 
+import { useCommentComposerStore } from '~/features/comments/composer-store';
+
 import { connectHistory, redo, undo } from '../history/history-store';
 import {
   resetEditorStores,
@@ -148,6 +150,20 @@ describe('editor commands', () => {
     expect(useToolStore.getState().interaction.mode).toBe('IDLE');
     cancel();
     expect(selected()).toEqual([]);
+    cancel();
+    expect(useToolStore.getState().activeTool).toBe('select');
+  });
+
+  it('Escape closes an open comment composer or thread before leaving the tool', () => {
+    useToolStore.getState().setTool('comment');
+    useCommentComposerStore.getState().open({ elementId: null, x: 0, y: 0 });
+    cancel();
+    expect(useCommentComposerStore.getState().anchor).toBeNull();
+    expect(useToolStore.getState().activeTool).toBe('comment');
+    useCommentComposerStore.getState().openThread('thread-1');
+    cancel();
+    expect(useCommentComposerStore.getState().openThreadId).toBeNull();
+    expect(useToolStore.getState().activeTool).toBe('comment');
     cancel();
     expect(useToolStore.getState().activeTool).toBe('select');
   });

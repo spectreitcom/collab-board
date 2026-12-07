@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { boardKeys } from '~/features/boards/queries';
 import { workspaceKeys } from '~/features/workspaces/queries';
 import { apiErrorMessage } from '~/lib/api-errors';
+import { relativeTime } from '~/lib/relative-time';
 import { boardsApi, notificationsApi, workspacesApi } from '~/services/api-client';
 
 import { applyLocalRead } from '../cache';
@@ -18,16 +19,6 @@ import { notificationKeys } from '../queries';
 
 /** Accept failures that will not go away on retry: forbidden (e-mail mismatch), not found (revoked/used), gone, expired. */
 const FINAL_ACCEPT_STATUSES: ReadonlySet<number> = new Set([403, 404, 410, 422]);
-
-function relativeTime(iso: string): string {
-  const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
-  if (seconds < 60) return 'just now';
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return new Date(iso).toLocaleDateString();
-}
 
 /** One row of the list: the body opens what the notification is about; invitations also offer Accept. */
 export function NotificationItem({

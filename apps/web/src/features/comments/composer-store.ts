@@ -7,21 +7,66 @@ export interface CommentAnchor {
   y: number;
 }
 
+/** The comments panel's filter. Open threads always have pins; resolved ones only while the filter includes them. */
+export type ThreadFilter = 'OPEN' | 'RESOLVED' | 'ALL';
+
+export const NOTICE_DURATION_MS = 5_000;
+
+/**
+ * The editor's comments UI state: the composer of a new thread, the open thread popover (only one of the two at a
+ * time), the comments panel and a short notice about a failed action.
+ */
 interface CommentComposerState {
   /** The open composer's anchor; null while no new thread is being written. */
   anchor: CommentAnchor | null;
   /** Increases with every `open`, so a new composer starts empty while `moveTo` keeps the draft. */
   draftId: number;
+  /** The thread whose popover is open. */
+  openThreadId: string | null;
+  panelOpen: boolean;
+  filter: ThreadFilter;
+  notice: string | null;
   open: (anchor: CommentAnchor) => void;
   /** Re-anchors the open composer (its element was deleted) without discarding the draft. */
   moveTo: (anchor: CommentAnchor) => void;
   close: () => void;
+  openThread: (threadId: string) => void;
+  closeThread: () => void;
+  setPanelOpen: (open: boolean) => void;
+  setFilter: (filter: ThreadFilter) => void;
+  /** Shows a notice for a few seconds. */
+  showNotice: (notice: string) => void;
+  /** Back to the initial state (the editor unmounts). */
+  reset: () => void;
 }
+
+let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useCommentComposerStore = create<CommentComposerState>()((set) => ({
   anchor: null,
   draftId: 0,
-  open: (anchor) => set((state) => ({ anchor, draftId: state.draftId + 1 })),
+  openThreadId: null,
+  panelOpen: false,
+  filter: 'OPEN',
+  notice: null,
+  open: (anchor) => set((state) => ({ anchor, draftId: state.draftId + 1, openThreadId: null })),
   moveTo: (anchor) => set((state) => (state.anchor ? { anchor } : state)),
   close: () => set({ anchor: null }),
+  openThread: (openThreadId) => set({ openThreadId, anchor: null }),
+  closeThread: () => set({ openThreadId: null }),
+  setPanelOpen: (panelOpen) => set({ panelOpen }),
+  setFilter: (filter) => set({ filter }),
+  showNotice: (notice) => {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    set({ notice });
+    noticeTimer = setTimeout(() => {
+      noticeTimer = null;
+      set({ notice: null });
+    }, NOTICE_DURATION_MS);
+  },
+  reset: () => {
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = null;
+    set({ anchor: null, openThreadId: null, panelOpen: false, filter: 'OPEN', notice: null });
+  },
 }));

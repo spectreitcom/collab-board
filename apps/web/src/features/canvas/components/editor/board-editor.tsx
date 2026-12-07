@@ -2,8 +2,8 @@ import type { Board, CanvasSnapshot, UserProfile } from '@board/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn } from '@board/ui/lib/utils';
 import { Link } from '@tanstack/react-router';
-import { ChevronLeft, MessageCircle, MessageCircleOff, Settings } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, Settings } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 
 import { FavoriteButton } from '~/features/boards/components/favorite-button';
 import { boardKeys } from '~/features/boards/queries';
@@ -11,6 +11,9 @@ import { AccessRevokedNotice } from '~/features/collaboration/components/access-
 import { PresenceBar } from '~/features/collaboration/components/presence-bar';
 import { connectBoardSession, trackCursor } from '~/features/collaboration/realtime/board-session';
 import { CommentLayer } from '~/features/comments/components/comment-layer';
+import { CommentsPanel } from '~/features/comments/components/comments-panel';
+import { CommentsPanelButton } from '~/features/comments/components/comments-panel-button';
+import { ShowCommentsToggle } from '~/features/comments/components/show-comments-toggle';
 import { useCommentComposerStore } from '~/features/comments/composer-store';
 import { useShowComments } from '~/features/comments/show-comments';
 import { NotificationBell } from '~/features/notifications/components/notification-bell';
@@ -65,8 +68,7 @@ export function BoardEditor({
   const canComment = board.permissions.canComment && board.status !== 'ARCHIVED';
   const queryClient = useQueryClient();
   const [showComments, setShowComments] = useShowComments();
-  // Task 8 opens the thread popover for this thread; for now the pin is only highlighted.
-  const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
+  const panelOpen = useCommentComposerStore((s) => s.panelOpen);
 
   useEffect(() => {
     resetEditorStores();
@@ -92,7 +94,7 @@ export function BoardEditor({
       // Sends pending changes from the current model before the stores are cleared.
       disconnect();
       resetEditorStores();
-      useCommentComposerStore.getState().close();
+      useCommentComposerStore.getState().reset();
     };
     // The snapshot is only the starting point; permission changes are applied below without discarding the model.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -100,7 +102,11 @@ export function BoardEditor({
 
   useEffect(() => {
     useCanvasStore.getState().setCanEdit(canEdit);
-    if (!canEdit) useToolStore.getState().setTool('select');
+    if (canEdit) return;
+    // A commenter keeps the comment tool; losing the comment right is handled below.
+    const tool = useToolStore.getState().activeTool;
+    if (tool !== 'comment' || !canComment) useToolStore.getState().setTool('select');
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of the edit right drops the tool
   }, [canEdit]);
 
   useEffect(() => {
@@ -116,40 +122,44 @@ export function BoardEditor({
   return (
     <div className="flex h-dvh flex-col">
       <EditorHeader board={board} userId={user.id} />
-      <div className="relative flex-1 overflow-hidden">
-        <CanvasViewport />
-        <CommentLayer
-          boardId={board.id}
-          showPins={showComments}
-          activeThreadId={activeThreadId}
-          onOpenThread={setActiveThreadId}
-        />
-        <AccessRevokedNotice />
-        <EmbedOverlay />
-        <TextEditorOverlay />
-        <EntityCellEditor />
-        <UmlClassEditor />
-        <LifelineNameEditor />
-        <LaneNameEditor />
-        <ElementList />
-        <EmptyHint />
-        <div className="pointer-events-none absolute inset-y-2 left-3 flex items-center">
-          <div className="pointer-events-auto flex max-h-full flex-col">
-            <ToolBar />
+      <div className="flex min-h-0 flex-1">
+        <div className="relative flex-1 overflow-hidden">
+          <CanvasViewport />
+          <CommentLayer
+            boardId={board.id}
+            showPins={showComments}
+            userId={user.id}
+            canComment={canComment}
+            canManage={board.permissions.canManage}
+          />
+          <AccessRevokedNotice />
+          <EmbedOverlay />
+          <TextEditorOverlay />
+          <EntityCellEditor />
+          <UmlClassEditor />
+          <LifelineNameEditor />
+          <LaneNameEditor />
+          <ElementList />
+          <EmptyHint />
+          <div className="pointer-events-none absolute inset-y-2 left-3 flex items-center">
+            <div className="pointer-events-auto flex max-h-full flex-col">
+              <ToolBar />
+            </div>
+          </div>
+          <PropertiesArea />
+          <div className="absolute right-3 bottom-3">
+            <ViewControls
+              extra={<ShowCommentsToggle show={showComments} onChange={setShowComments} />}
+            />
+          </div>
+          <FloatingToolbar />
+          <ShortcutHelpDialog />
+          <HistoryNotice />
+          <div className="absolute bottom-3 left-3">
+            <MediaStatus />
           </div>
         </div>
-        <PropertiesArea />
-        <div className="absolute right-3 bottom-3">
-          <ViewControls
-            extra={<ShowCommentsToggle show={showComments} onChange={setShowComments} />}
-          />
-        </div>
-        <FloatingToolbar />
-        <ShortcutHelpDialog />
-        <HistoryNotice />
-        <div className="absolute bottom-3 left-3">
-          <MediaStatus />
-        </div>
+        {panelOpen ? <CommentsPanel boardId={board.id} /> : null}
       </div>
     </div>
   );
@@ -180,6 +190,7 @@ function EditorHeader({ board, userId }: { board: Board; userId: string }) {
         <ExportDialog boardName={board.name} />
         <ShortcutHelpButton />
         <FavoriteButton board={board} />
+        <CommentsPanelButton />
         <NotificationBell />
         <Link
           to="/boards/$boardId/settings"
@@ -257,33 +268,6 @@ function PropertiesArea() {
         <PropertiesPanel />
       </div>
     </div>
-  );
-}
-
-function ShowCommentsToggle({
-  show,
-  onChange,
-}: {
-  show: boolean;
-  onChange: (show: boolean) => void;
-}) {
-  const Icon = show ? MessageCircle : MessageCircleOff;
-  return (
-    <button
-      type="button"
-      // Mouse clicks keep focus on the canvas, so Space still pans afterwards.
-      onPointerDown={(event) => event.preventDefault()}
-      className={cn(
-        'grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
-        show && 'text-primary',
-      )}
-      aria-label="Show comments"
-      aria-pressed={show}
-      title={show ? 'Hide comments' : 'Show comments'}
-      onClick={() => onChange(!show)}
-    >
-      <Icon className="size-4" aria-hidden />
-    </button>
   );
 }
 
