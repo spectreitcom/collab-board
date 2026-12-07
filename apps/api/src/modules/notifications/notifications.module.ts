@@ -14,6 +14,7 @@ import {
   NotificationInboxService,
   NotificationPusher,
 } from './application';
+import { NotifyComments } from './application/consumers/comment-notifications';
 import {
   InvitationNotifier,
   NotifyBoardInvited,
@@ -54,6 +55,7 @@ import { NotificationsController } from './presentation/notifications.controller
     NotifyBoardInvited,
     ResolveInvitationNotifications,
     NotifyBoardPermissionChanged,
+    NotifyComments,
   ],
   exports: [USER_CHANNEL, NOTIFICATION_INBOX],
 })

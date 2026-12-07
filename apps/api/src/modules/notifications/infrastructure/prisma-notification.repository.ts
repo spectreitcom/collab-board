@@ -87,6 +87,17 @@ export class PrismaNotificationRepository implements NotificationRepository {
     return rows.map((row) => row.userId);
   }
 
+  async deleteBySubject(subjectId: string): Promise<string[]> {
+    const rows = await this.tx.executor.notification.findMany({
+      where: { subjectId },
+      select: { userId: true },
+      distinct: ['userId'],
+    });
+    if (rows.length === 0) return [];
+    await this.tx.executor.notification.deleteMany({ where: { subjectId } });
+    return rows.map((row) => row.userId);
+  }
+
   async markReadByTarget(
     userId: string,
     type: NotificationKind,

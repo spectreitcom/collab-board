@@ -39,6 +39,11 @@ class FakeStore implements NotificationRepository, NotificationReadModel {
     this.items.delete(id);
     return Promise.resolve();
   }
+  deleteBySubject(subjectId: string): Promise<string[]> {
+    const gone = [...this.items.values()].filter((n) => n.subjectId === subjectId);
+    for (const n of gone) this.items.delete(n.id);
+    return Promise.resolve([...new Set(gone.map((n) => n.userId))]);
+  }
   markAllRead(userId: string, now: Date): Promise<number> {
     let count = 0;
     for (const n of this.items.values()) {

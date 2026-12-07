@@ -17,6 +17,8 @@ export interface NotificationRepository {
   markAllRead(userId: string, now: Date): Promise<number>;
   /** Marks unread notifications about the subject read (all users when `userId` is null); returns affected user ids. */
   markReadBySubject(userId: string | null, subjectId: string, now: Date): Promise<string[]>;
+  /** Deletes every notification about the subject (repeatable); returns the affected user ids. */
+  deleteBySubject(subjectId: string): Promise<string[]>;
   /** Marks the user's other unread notifications of the type for the same target read (supersedes invitations). */
   markReadByTarget(
     userId: string,

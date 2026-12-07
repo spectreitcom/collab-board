@@ -9,6 +9,7 @@ import {
   NotifyWorkspaceInvited,
   ResolveInvitationNotifications,
 } from './invitation-notifications';
+import { NotifyComments } from './comment-notifications';
 import { NotifyBoardPermissionChanged } from './permission-notifications';
 
 const NOW = new Date('2026-01-01T00:00:00Z');
@@ -39,6 +40,10 @@ function setup() {
       marked.push(args);
       return Promise.resolve(1);
     },
+    deleteBySubject: (...args: unknown[]) => {
+      marked.push(['delete', ...args]);
+      return Promise.resolve(['u2', 'u3']);
+    },
   } as unknown as NotificationRepository;
   const pushed: string[][] = [];
   const pusher = { changed: (ids: string[]) => pushed.push(ids) } as unknown as NotificationPusher;
@@ -46,7 +51,21 @@ function setup() {
   const boards = {
     describe: (id: string) =>
       Promise.resolve(id === 'gone' ? null : { id, name: 'Plan', workspaceId: 'w1' }),
-    access: () => Promise.resolve(null),
+    access: (boardId: string, userId: string) =>
+      Promise.resolve(
+        userId.startsWith('out')
+          ? null
+          : {
+              boardId,
+              workspaceId: 'w1',
+              kind: 'WHITEBOARD' as const,
+              canView: true,
+              canEdit: false,
+              canComment: false,
+              canManage: false,
+              archived: false,
+            },
+      ),
     viewers: () => Promise.resolve([]),
   };
   const workspaces = {
@@ -60,6 +79,7 @@ function setup() {
   new NotifyBoardInvited(registry, boards, notifier).onModuleInit();
   new ResolveInvitationNotifications(registry, notifications, clock, pusher).onModuleInit();
   new NotifyBoardPermissionChanged(registry, boards, users, bus as never).onModuleInit();
+  new NotifyComments(registry, boards, users, notifications, bus as never, pusher).onModuleInit();
   const deliver = (type: string, payload: Record<string, unknown>) =>
     handlers.get(type)?.handle({
       id: 'e1',
@@ -170,5 +190,102 @@ describe('notification consumers', () => {
     expect(t.marked).toHaveLength(0);
     await t.deliver('workspaces.member-joined', { userId: 'u2', invitationId: 'i2' });
     expect(t.marked[0]).toEqual(['u2', 'i2', NOW]);
+  });
+});
+
+describe('comment notifications', () => {
+  const U1 = '00000000-0000-0000-0000-000000000001';
+  const U2 = '00000000-0000-0000-0000-000000000002';
+  const added = (over: Record<string, unknown>) => ({
+    threadId: 't1',
+    boardId: 'b1',
+    commentId: 'c1',
+    actorId: 'u1',
+    isReply: true,
+    mentionedUserIds: [],
+    participantIds: ['u1'],
+    excerptSource: 'hi',
+    ...over,
+  });
+
+  it('never notifies the actor and gives a mentioned participant only USER_MENTION', async () => {
+    const t = setup();
+    await t.deliver(
+      'comments.comment-added',
+      added({
+        actorId: U1,
+        mentionedUserIds: [U1, U2],
+        participantIds: [U1, U2, 'u3'],
+        excerptSource: `see <@${U2}> and <@${U1}>`,
+      }),
+    );
+    const sent = t.commands.map((c) => [c.input.userId, c.input.type]);
+    expect(sent).toEqual([
+      [U2, 'USER_MENTION'],
+      ['u3', 'COMMENT_REPLY'],
+    ]);
+    expect(t.commands[0]?.input).toMatchObject({
+      actor: { id: U1, displayName: `Name ${U1}` },
+      subjectId: 't1',
+      sourceEventId: 'e1',
+      data: {
+        boardId: 'b1',
+        boardName: 'Plan',
+        threadId: 't1',
+        commentId: 'c1',
+        excerpt: `see @Name ${U2} and @Name ${U1}`,
+      },
+    });
+  });
+
+  it('sends no COMMENT_REPLY for a thread start and skips users without access', async () => {
+    const t = setup();
+    await t.deliver(
+      'comments.comment-added',
+      added({ isReply: false, participantIds: ['u1', 'u2'] }),
+    );
+    expect(t.commands).toHaveLength(0);
+    await t.deliver(
+      'comments.comment-added',
+      added({ mentionedUserIds: ['out1'], participantIds: ['u1', 'out2', 'u3'] }),
+    );
+    expect(t.commands.map((c) => c.input.userId)).toEqual(['u3']);
+  });
+
+  it('skips a deleted board and a deleted actor does not crash', async () => {
+    const t = setup();
+    await t.deliver('comments.comment-added', added({ boardId: 'gone', participantIds: ['u2'] }));
+    expect(t.commands).toHaveLength(0);
+  });
+
+  it('truncates the excerpt to the contract limit', async () => {
+    const t = setup();
+    await t.deliver(
+      'comments.comment-added',
+      added({ participantIds: ['u2'], excerptSource: 'x'.repeat(500) }),
+    );
+    const excerpt = (t.commands[0]?.input.data as { excerpt: string }).excerpt;
+    expect(excerpt).toHaveLength(140);
+    expect(excerpt.endsWith('…')).toBe(true);
+  });
+
+  it('notifies only newly mentioned users on edit, not the actor', async () => {
+    const t = setup();
+    await t.deliver('comments.comment-edited', {
+      threadId: 't1',
+      boardId: 'b1',
+      commentId: 'c1',
+      actorId: 'u1',
+      newlyMentioned: ['u1', 'u2', 'out3'],
+      excerptSource: 'x <@u2>',
+    });
+    expect(t.commands.map((c) => [c.input.userId, c.input.type])).toEqual([['u2', 'USER_MENTION']]);
+  });
+
+  it('deletes the thread notifications and pushes to the affected users', async () => {
+    const t = setup();
+    await t.deliver('comments.comment-thread-deleted', { threadId: 't1', boardId: 'b1' });
+    expect(t.marked[0]).toEqual(['delete', 't1']);
+    expect(t.pushed).toEqual([['u2', 'u3']]);
   });
 });

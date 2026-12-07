@@ -297,4 +297,37 @@ describe('Comments (HTTP + PostgreSQL)', () => {
     );
     expect(byEmail.items.map((u) => u.id)).toEqual([commenter.id]);
   });
+
+  it('mention and reply notify the right people', async () => {
+    const { owner: a, commenter: b, editor: c, board } = await setup();
+    const notes = async (userId: string) =>
+      await t.sql(
+        `SELECT type || '|' || (data->>'excerpt') FROM notifications WHERE user_id = '${userId}' ORDER BY 1`,
+      );
+    const thread = bodyOf<CommentThread>(await start(a, board.id, `ping <@${b.id}>`).expect(201));
+    await t.drainOutbox();
+    expect(await notes(b.id)).toEqual(['USER_MENTION|ping @commenter']);
+    expect(await notes(a.id)).toEqual([]);
+    // B replies: only the creator is a participant besides B.
+    await b.post(`/comment-threads/${thread.id}/comments`, { body: 'on it' }).expect(201);
+    await t.drainOutbox();
+    expect(await notes(a.id)).toEqual(['COMMENT_REPLY|on it']);
+    // C replies: A and B (now a commenter) are notified, C is not.
+    await c.post(`/comment-threads/${thread.id}/comments`, { body: 'me too' }).expect(201);
+    await t.drainOutbox();
+    expect(await notes(a.id)).toEqual(['COMMENT_REPLY|me too', 'COMMENT_REPLY|on it']);
+    expect(await notes(b.id)).toEqual(['COMMENT_REPLY|me too', 'USER_MENTION|ping @commenter']);
+    expect(await notes(c.id)).toEqual([]);
+    // Deleting the last live comment deletes the thread and every notification about it.
+    const { comments } = bodyOf<CommentThread>(
+      await a.get(`/comment-threads/${thread.id}`).expect(200),
+    );
+    for (const [index, comment] of comments.entries()) {
+      await a.delete(`/comments/${comment.id}`).expect(index === comments.length - 1 ? 204 : 200);
+    }
+    await t.drainOutbox();
+    expect(
+      await t.sql(`SELECT count(*) FROM notifications WHERE subject_id = '${thread.id}'`),
+    ).toEqual(['0']);
+  });
 });
