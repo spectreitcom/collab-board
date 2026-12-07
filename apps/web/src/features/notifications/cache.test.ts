@@ -63,3 +63,19 @@ describe('notification cache', () => {
     expect(qc.getQueryData(notificationKeys.unreadCount())).toEqual({ count: 0 });
   });
 });
+
+describe('applyCreated with several pages', () => {
+  it('does not add a notification already on page 2', () => {
+    const qc = new QueryClient();
+    qc.setQueryData<Data>(notificationKeys.list(false), {
+      pages: [
+        { items: [make('n1')], nextCursor: 'n1' },
+        { items: [make('n2')], nextCursor: null },
+      ],
+      pageParams: [undefined, 'n1'],
+    });
+    applyCreated(qc, { notification: make('n2'), unreadCount: 2 });
+    const pages = qc.getQueryData<Data>(notificationKeys.list(false))?.pages;
+    expect(pages?.map((p) => p.items.map((n) => n.id))).toEqual([['n1'], ['n2']]);
+  });
+});

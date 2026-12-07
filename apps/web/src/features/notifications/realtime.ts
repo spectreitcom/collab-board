@@ -14,7 +14,7 @@ import { notificationKeys } from './queries';
 
 /**
  * App-wide connection to the `/notifications` namespace (spec 17). Browser only; returns the disconnect function.
- * Every (re)connect refetches, so events missed while offline are recovered.
+ * Every reconnect refetches, so events missed while offline are recovered.
  */
 export function connectNotifications(
   qc: QueryClient,
@@ -26,7 +26,8 @@ export function connectNotifications(
     transports: ['websocket', 'polling'],
     reconnectionDelayMax: 3_000,
   });
-  socket.on('connect', () => void qc.invalidateQueries({ queryKey: notificationKeys.all }));
+  // The first connect needs no refetch (queries load on their own); reconnects may have missed events.
+  socket.io.on('reconnect', () => void qc.invalidateQueries({ queryKey: notificationKeys.all }));
   socket.on(ServerEvent.notificationCreated, (payload: NotificationCreated) => {
     applyCreated(qc, payload);
     onCreated?.(payload.notification);

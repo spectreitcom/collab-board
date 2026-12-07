@@ -25,14 +25,12 @@ function setCount(qc: QueryClient, count: number): void {
 /** A notification arrived live: show it at the top of the loaded lists and take the server's count. */
 export function applyCreated(qc: QueryClient, payload: NotificationCreated): void {
   const { notification, unreadCount } = payload;
-  qc.setQueriesData<ListData>({ queryKey: notificationKeys.lists() }, (data) =>
-    mapPages(data, (page, index) => {
-      if (index !== 0)
-        return { ...page, items: page.items.filter((n) => n.id !== notification.id) };
-      const rest = page.items.filter((n) => n.id !== notification.id);
-      return { ...page, items: [notification, ...rest] };
-    }),
-  );
+  qc.setQueriesData<ListData>({ queryKey: notificationKeys.lists() }, (data) => {
+    if (data?.pages.some((p) => p.items.some((n) => n.id === notification.id))) return data;
+    return mapPages(data, (page, index) =>
+      index === 0 ? { ...page, items: [notification, ...page.items] } : page,
+    );
+  });
   setCount(qc, unreadCount);
 }
 
