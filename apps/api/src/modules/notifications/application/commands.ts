@@ -80,7 +80,8 @@ export class MarkNotificationAsReadHandler implements ICommandHandler<
 
   execute({ userId, notificationId }: MarkNotificationAsReadCommand): Promise<void> {
     return this.tx.run(async () => {
-      const notification = await this.notifications.findOwned(notificationId, userId);
+      const id = NotificationId.parse(notificationId);
+      const notification = id ? await this.notifications.findOwned(id, userId) : null;
       if (!notification) throw new NotificationNotFoundException();
       notification.markRead(this.clock.now());
       await this.notifications.save(notification);
@@ -130,7 +131,8 @@ export class DeleteNotificationHandler implements ICommandHandler<DeleteNotifica
 
   execute({ userId, notificationId }: DeleteNotificationCommand): Promise<void> {
     return this.tx.run(async () => {
-      const notification = await this.notifications.findOwned(notificationId, userId);
+      const id = NotificationId.parse(notificationId);
+      const notification = id ? await this.notifications.findOwned(id, userId) : null;
       if (!notification) throw new NotificationNotFoundException();
       await this.notifications.delete(notification.id);
       this.pusher.changed([userId]);

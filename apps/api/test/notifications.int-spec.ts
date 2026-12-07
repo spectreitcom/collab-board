@@ -117,6 +117,14 @@ describe('Notifications (HTTP + PostgreSQL)', () => {
     expect(await t.sql(`SELECT count(*) FROM notifications WHERE id = '${other}'`)).toEqual(['1']);
   });
 
+  it('returns 404 for a malformed id on read and delete', async () => {
+    const user = await signUp(t.app);
+    const read = await user.patch('/notifications/not-a-uuid/read').expect(404);
+    expect(errorOf(read).reason).toBe('NOTIFICATION_NOT_FOUND');
+    const del = await user.delete('/notifications/not-a-uuid').expect(404);
+    expect(errorOf(del).reason).toBe('NOTIFICATION_NOT_FOUND');
+  });
+
   it('marks all read for the caller only', async () => {
     const [a, b] = await Promise.all([signUp(t.app), signUp(t.app)]);
     await seed(a, 2);

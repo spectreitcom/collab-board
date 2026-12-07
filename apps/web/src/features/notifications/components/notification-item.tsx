@@ -1,3 +1,4 @@
+import { ApiError } from '@board/api-client';
 import type { Notification } from '@board/contracts';
 import { Button } from '@board/ui/components/button';
 import { cn } from '@board/ui/lib/utils';
@@ -14,6 +15,9 @@ import { boardsApi, notificationsApi, workspacesApi } from '~/services/api-clien
 import { applyLocalRead } from '../cache';
 import { notificationText } from './notification-text';
 import { notificationKeys } from '../queries';
+
+/** Accept failures that will not go away on retry: forbidden (e-mail mismatch), not found (revoked/used), gone, expired. */
+const FINAL_ACCEPT_STATUSES: ReadonlySet<number> = new Set([403, 404, 410, 422]);
 
 function relativeTime(iso: string): string {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -77,7 +81,8 @@ export function NotificationItem({
     },
     onError: (e) => {
       setError(apiErrorMessage(e));
-      read();
+      // Only a definitive refusal (forbidden, gone, expired, mismatch) retires the item; network or 5xx errors keep it unread.
+      if (e instanceof ApiError && FINAL_ACCEPT_STATUSES.has(e.status)) read();
     },
   });
 

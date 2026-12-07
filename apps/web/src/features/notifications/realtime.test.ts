@@ -1,3 +1,4 @@
+import { ApiError } from '@board/api-client';
 import type { Notification } from '@board/contracts';
 import { QueryClient } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ const sockets: {
   handlers: Map<string, Handler>;
   managerHandlers: Map<string, Handler>;
   disconnect: ReturnType<typeof vi.fn>;
+  connect: ReturnType<typeof vi.fn>;
 }[] = [];
 
 vi.mock('socket.io-client', () => ({
@@ -17,6 +19,7 @@ vi.mock('socket.io-client', () => ({
       handlers,
       managerHandlers,
       disconnect: vi.fn(),
+      connect: vi.fn(),
       on: (e: string, h: Handler) => handlers.set(e, h),
       removeAllListeners: vi.fn(),
       io: { on: (e: string, h: Handler) => managerHandlers.set(e, h) },
@@ -25,6 +28,9 @@ vi.mock('socket.io-client', () => ({
     return socket;
   },
 }));
+
+const me = vi.fn();
+vi.mock('~/services/api-client', () => ({ usersApi: { me } }));
 
 const { connectNotifications } = await import('./realtime');
 const { notificationKeys } = await import('./queries');
@@ -41,6 +47,8 @@ const notification: Notification = {
 describe('connectNotifications', () => {
   beforeEach(() => {
     sockets.length = 0;
+    me.mockReset();
+    vi.useRealTimers();
   });
 
   it('invokes onCreated and updates the count', () => {
@@ -56,7 +64,8 @@ describe('connectNotifications', () => {
     const qc = new QueryClient();
     const spy = vi.spyOn(qc, 'invalidateQueries');
     connectNotifications(qc);
-    expect(sockets[0]?.handlers.has('connect')).toBe(false);
+    sockets[0]?.handlers.get('connect')?.();
+    expect(spy).not.toHaveBeenCalled();
     sockets[0]?.managerHandlers.get('reconnect')?.();
     expect(spy).toHaveBeenCalledWith({ queryKey: notificationKeys.all });
   });
@@ -65,5 +74,66 @@ describe('connectNotifications', () => {
     const disconnect = connectNotifications(new QueryClient());
     disconnect();
     expect(sockets[0]?.disconnect).toHaveBeenCalled();
+  });
+
+  describe('re-authentication', () => {
+    const unauthenticated = Object.assign(new Error('unauthenticated'), {
+      data: { code: 'UNAUTHENTICATED' },
+    });
+
+    it('refreshes the session and reconnects after an UNAUTHENTICATED handshake', async () => {
+      vi.useFakeTimers();
+      me.mockResolvedValue({});
+      connectNotifications(new QueryClient());
+      sockets[0]?.handlers.get('connect_error')?.(unauthenticated);
+      expect(me).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(me).toHaveBeenCalledTimes(1);
+      expect(sockets[0]?.connect).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores other connection errors', async () => {
+      vi.useFakeTimers();
+      connectNotifications(new QueryClient());
+      sockets[0]?.handlers.get('connect_error')?.(new Error('xhr poll error'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(me).not.toHaveBeenCalled();
+    });
+
+    it('stops when the refresh is refused', async () => {
+      vi.useFakeTimers();
+      me.mockRejectedValue(new ApiError(401, 'UNAUTHENTICATED', 'x', []));
+      connectNotifications(new QueryClient());
+      sockets[0]?.handlers.get('connect_error')?.(unauthenticated);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(me).toHaveBeenCalledTimes(1);
+      expect(sockets[0]?.connect).not.toHaveBeenCalled();
+    });
+
+    it('backs off and retries while the refresh fails for network reasons', async () => {
+      vi.useFakeTimers();
+      me.mockRejectedValueOnce(new TypeError('network')).mockResolvedValue({});
+      connectNotifications(new QueryClient());
+      sockets[0]?.handlers.get('connect_error')?.(unauthenticated);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(me).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(me).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(me).toHaveBeenCalledTimes(2);
+      expect(sockets[0]?.connect).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reconnect after a server disconnect or cleanup', async () => {
+      vi.useFakeTimers();
+      me.mockResolvedValue({});
+      const disconnect = connectNotifications(new QueryClient());
+      sockets[0]?.handlers.get('disconnect')?.('io server disconnect');
+      sockets[0]?.handlers.get('connect_error')?.(unauthenticated);
+      disconnect();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(me).not.toHaveBeenCalled();
+      expect(sockets[0]?.connect).not.toHaveBeenCalled();
+    });
   });
 });

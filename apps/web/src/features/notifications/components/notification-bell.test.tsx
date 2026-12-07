@@ -78,7 +78,7 @@ describe('NotificationBell', () => {
 
   it('shows the API error inline when Accept fails and marks the item read', async () => {
     api.boardAccept.mockRejectedValue(
-      new ApiError(410, 'CONFLICT', 'x', [], undefined, 'BOARD_INVITATION_EXPIRED'),
+      new ApiError(422, 'VALIDATION_FAILED', 'x', [], undefined, 'BOARD_INVITATION_EXPIRED'),
     );
     renderBell(1);
     fireEvent.click(await screen.findByRole('button', { name: /^Notifications/ }));
@@ -88,6 +88,15 @@ describe('NotificationBell', () => {
     );
     await waitFor(() => expect(api.notifications.markRead).toHaveBeenCalledWith('n1'));
     expect(api.navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the item unread when Accept fails for a transient reason', async () => {
+    api.boardAccept.mockRejectedValue(new ApiError(500, 'INTERNAL_ERROR', 'boom', []));
+    renderBell(1);
+    fireEvent.click(await screen.findByRole('button', { name: /^Notifications/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Accept' }));
+    await screen.findByRole('alert');
+    expect(api.notifications.markRead).not.toHaveBeenCalled();
   });
 
   it('invalidates board and workspace queries before navigating after a successful Accept', async () => {

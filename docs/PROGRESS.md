@@ -2039,8 +2039,13 @@ Spec: `docs/superpowers/specs/2026-12-07-notifications-design.md`, plan: `docs/s
   `notification:created { notification, unreadCount }` i `notifications:changed { unreadCount }`; push dopiero po commicie
   transakcji; po odwołaniu sesji (wylogowanie, unieważnienie, zmiana hasła) gniazda tej sesji są rozłączane.
 - **Web** (`1f5fede`, `cdf6e80`, `1a14de5`, `9737c38`): `features/notifications` (zapytania, cache, gniazdo otwierane raz w
-  układzie `_authenticated`), dzwonek z licznikiem (`99+`), popover z listą i „Load more”, akcje: przeczytaj,
+  głównym `AppShell`, tylko gdy jest zalogowany `user`), dzwonek z licznikiem (`99+`), popover z listą i „Load more”, akcje: przeczytaj,
   przeczytaj wszystkie, usuń, Accept (zaproszenia), toasty na żywo. Po Accept odświeżane są tablice i workspace'y.
+- Poprawki po końcowym review: gniazdo `/notifications` ponownie się uwierzytelnia (przy `connect_error` z kodem
+  `UNAUTHENTICATED` odświeża cookie przez `usersApi.me()` i łączy się ponownie, z narastającym opóźnieniem jak w sesji
+  tablicy; przy `io server disconnect` lub odmowie odświeżenia (401) nie próbuje dalej). Id powiadomienia niebędące UUID
+  zwraca teraz 404 (`NotificationId.parse`) zamiast 500. Nieudany Accept oznacza element jako przeczytany tylko dla
+  403/404/410/422 (błędy sieci i 5xx zostawiają go nieprzeczytanym).
 - Dokumentacja: `API.md`, `WEBSOCKET_PROTOCOL.md`, `DATABASE.md` (Notification → Done), `ARCHITECTURE.md`.
 
 **Odstępstwa i decyzje:**
@@ -2064,7 +2069,6 @@ Spec: `docs/superpowers/specs/2026-12-07-notifications-design.md`, plan: `docs/s
 
 **Znane braki i odroczone uwagi (z ledgera review):**
 
-- Id niebędące UUID może dać 500 (tak samo jak w innych kontrolerach).
 - Brak adaptera Socket.IO dla wielu instancji (jedna instancja, ADR-012).
 - Przycisk × na elemencie listy jest widoczny dopiero po najechaniu, więc na urządzeniach dotykowych go nie widać.
 - Dzwonek w nagłówku mapy myśli jest pokryty tylko mockami (bez testu z prawdziwym komponentem).
