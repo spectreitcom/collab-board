@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 
-import type { UserChannel } from '../../../shared/application';
 import type { BoardConnection, ConnectionFilter, RealtimeRooms } from '../application';
 
 /** Data kept on each socket (set by the handshake and `board:join`). */
@@ -21,14 +20,13 @@ export type BoardSocket = Socket<
 >;
 
 export const boardRoom = (boardId: string) => `board:${boardId}`;
-export const userRoom = (userId: string) => `user:${userId}`;
 
 /**
- * Socket.IO implementation of board rooms and user rooms (single instance; a Redis adapter would make it
- * multi-instance). Also the UserChannel port for other modules (notifications).
+ * Socket.IO implementation of board rooms (single instance; a Redis adapter would make it
+ * multi-instance).
  */
 @Injectable()
-export class SocketIoRooms implements RealtimeRooms, UserChannel {
+export class SocketIoRooms implements RealtimeRooms {
   private server: Server | null = null;
 
   attach(server: Server): void {
@@ -39,10 +37,6 @@ export class SocketIoRooms implements RealtimeRooms, UserChannel {
     if (!this.server) return;
     const room = this.server.to(boardRoom(boardId));
     (exceptConnectionId ? room.except(exceptConnectionId) : room).emit(event, payload);
-  }
-
-  emitToUser(userId: string, event: string, payload: unknown): void {
-    this.server?.to(userRoom(userId)).emit(event, payload);
   }
 
   emitToConnection(connectionId: string, event: string, payload: unknown): void {

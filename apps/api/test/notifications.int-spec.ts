@@ -1,14 +1,24 @@
 import { randomUUID } from 'node:crypto';
 
-import type {
-  Board,
-  CreatedBoardInvitation,
-  CreatedWorkspaceInvitation,
-  Notification,
-  NotificationList,
-  UnreadNotificationsCount,
-  Workspace,
+import type { AddressInfo } from 'node:net';
+
+import {
+  type Board,
+  ClientEvent,
+  type CreatedBoardInvitation,
+  type CreatedWorkspaceInvitation,
+  type Notification,
+  type NotificationCreated,
+  NotificationCreatedSchema,
+  type NotificationList,
+  type RealtimeAck,
+  NOTIFICATIONS_NAMESPACE,
+  REALTIME_PATH,
+  ServerEvent,
+  type UnreadNotificationsCount,
+  type Workspace,
 } from '@board/contracts';
+import { io, type Socket } from 'socket.io-client';
 
 import { bodyOf, errorOf, signUp, type TestUser } from './support/http';
 import { startTestApp, type TestApp } from './support/test-app';
@@ -277,6 +287,115 @@ describe('Notifications (HTTP + PostgreSQL)', () => {
       ).toEqual(['EDITOR', null].sort());
       expect(items[0]?.actor?.id).toBe(owner.id);
       expect(await listOf(owner, 'BOARD_PERMISSION_CHANGED')).toHaveLength(0);
+    });
+  });
+
+  describe('Notifications namespace (Socket.IO)', () => {
+    let url: string;
+    const sockets: Socket[] = [];
+
+    beforeAll(async () => {
+      await t.app.listen(0, '127.0.0.1');
+      const { port } = (t.app.getHttpServer() as unknown as { address(): AddressInfo }).address();
+      url = `http://127.0.0.1:${port}`;
+    });
+
+    afterEach(() => {
+      for (const socket of sockets.splice(0)) socket.disconnect();
+    });
+
+    async function connect(namespace: string, user: TestUser | null): Promise<Socket> {
+      const socket = io(url + namespace, {
+        path: REALTIME_PATH,
+        transports: ['websocket'],
+        reconnection: false,
+        // Managers are cached per URL; each test connects as a different user.
+        forceNew: true,
+        extraHeaders: user ? { cookie: `board_at=${user.accessToken}` } : {},
+      });
+      sockets.push(socket);
+      await new Promise<void>((resolve, reject) => {
+        socket.once('connect', resolve);
+        socket.once('connect_error', reject);
+      });
+      return socket;
+    }
+
+    const nextEvent = <T>(socket: Socket, event: string): Promise<T> =>
+      new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(`No ${event} within 5s`)), 5_000);
+        socket.once(event, (payload: T) => {
+          clearTimeout(timer);
+          resolve(payload);
+        });
+      });
+
+    async function ownerWithBoard() {
+      const owner = await signUp(t.app, 'owner');
+      const workspace = bodyOf<Workspace>(
+        await owner.post('/workspaces', { name: 'Team' }).expect(201),
+      );
+      const board = bodyOf<Board>(
+        await owner
+          .post(`/workspaces/${workspace.id}/boards`, { name: 'Plan', visibility: 'WORKSPACE' })
+          .expect(201),
+      );
+      await t.drainOutbox();
+      return { owner, board };
+    }
+
+    it('pushes notification:created to the recipient namespace', async () => {
+      const { owner, board } = await ownerWithBoard();
+      const guest = await signUp(t.app, 'guest');
+      const socket = await connect(NOTIFICATIONS_NAMESPACE, guest);
+      const received = nextEvent<unknown>(socket, ServerEvent.notificationCreated);
+
+      await owner
+        .post(`/boards/${board.id}/invitations`, { email: guest.email, role: 'EDITOR' })
+        .expect(201);
+      await t.drainOutbox();
+
+      const payload: NotificationCreated = NotificationCreatedSchema.parse(await received);
+      expect(payload.unreadCount).toBe(1);
+      expect(payload.notification).toMatchObject({ type: 'BOARD_INVITATION', read: false });
+    });
+
+    it('a board connection receives no notification events', async () => {
+      const { owner, board } = await ownerWithBoard();
+      const guest = await signUp(t.app, 'guest');
+      const notifications = await connect(NOTIFICATIONS_NAMESPACE, guest);
+      const boardSocket = await connect('/', guest);
+      const onBoardNamespace = jest.fn();
+      boardSocket.on(ServerEvent.notificationCreated, onBoardNamespace);
+      boardSocket.on(ServerEvent.notificationsChanged, onBoardNamespace);
+
+      const received = nextEvent<unknown>(notifications, ServerEvent.notificationCreated);
+      const invitation = bodyOf<CreatedWorkspaceInvitation>(
+        await owner
+          .post(`/workspaces/${board.workspaceId}/invitations`, {
+            email: guest.email,
+            role: 'MEMBER',
+          })
+          .expect(201),
+      );
+      await guest.post(`/invitations/${invitation.token}/accept`).expect(200);
+      await t.drainOutbox();
+      const ack = (await boardSocket
+        .timeout(5_000)
+        .emitWithAck(ClientEvent.join, { boardId: board.id })) as RealtimeAck<unknown>;
+      expect(ack).toMatchObject({ ok: true });
+      await received;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      expect(onBoardNamespace).not.toHaveBeenCalled();
+    });
+
+    it('rejects an unauthenticated connection with UNAUTHENTICATED', async () => {
+      const error = await connect(NOTIFICATIONS_NAMESPACE, null).then(
+        () => null,
+        (e: Error & { data?: { code?: string } }) => e,
+      );
+      expect(error?.data?.code).toBe('UNAUTHENTICATED');
     });
   });
 });

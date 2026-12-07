@@ -16,6 +16,8 @@ import { IdSchema, RevisionSchema } from '../common/ids.js';
  */
 
 export const REALTIME_PATH = '/socket.io';
+/** Namespace delivering notifications (spec 17); the default namespace carries board collaboration. */
+export const NOTIFICATIONS_NAMESPACE = '/notifications';
 
 /** Client → server events. */
 export const ClientEvent = {

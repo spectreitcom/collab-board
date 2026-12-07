@@ -35,6 +35,7 @@ import {
 } from '../../../shared/application';
 import { toErrorResponse } from '../../../shared/presentation/http/global-exception.filter';
 import { ZodValidationPipe } from '../../../shared/presentation/http/zod-validation.pipe';
+import { createSocketAuthMiddleware } from '../../../shared/presentation/realtime/socket-auth';
 import {
   ApplyBoardOperationsCommand,
   GetCanvasChangesQuery,
@@ -47,13 +48,7 @@ import {
   type PresenceStore,
 } from '../application';
 import { NotInBoardRoomException, TokenBucket } from '../domain';
-import {
-  type BoardSocket,
-  boardRoom,
-  SocketIoRooms,
-  userRoom,
-} from '../infrastructure/socket-io.rooms';
-import { handshakeToken } from './handshake';
+import { type BoardSocket, boardRoom, SocketIoRooms } from '../infrastructure/socket-io.rooms';
 
 /** Per-connection limits (spec 11 "Rate-limit WebSocket messages"): burst capacity, refill per second. */
 const LIMITS = {
@@ -98,30 +93,11 @@ export class BoardGateway implements OnGatewayInit, OnGatewayDisconnect, OnAppli
 
   afterInit(server: Server): void {
     this.rooms.attach(server);
-    // Handshake authentication: the session cookie (same token and checks as REST).
+    // Handshake authentication (shared with other namespaces), then the per-connection board map.
+    server.use(createSocketAuthMiddleware(this.sessions, this.users, this.logger));
     server.use((socket, next) => {
-      void (async () => {
-        const token = handshakeToken(socket.handshake);
-        const session = token ? await this.sessions.authenticate(token) : null;
-        if (!session) {
-          const error = new Error('Authentication required') as Error & { data: unknown };
-          error.data = { code: 'UNAUTHENTICATED' };
-          next(error);
-          return;
-        }
-        const [user] = await this.users.findByIds([session.userId]);
-        (socket as BoardSocket).data = {
-          userId: session.userId,
-          sessionId: session.sessionId,
-          displayName: user?.displayName ?? 'Someone',
-          boards: new Map(),
-        };
-        await socket.join(userRoom(session.userId));
-        next();
-      })().catch((error: unknown) => {
-        this.logger.error({ err: error }, 'WebSocket handshake failed');
-        next(new Error('Internal server error'));
-      });
+      (socket as BoardSocket).data.boards = new Map();
+      next();
     });
   }
 
