@@ -77,6 +77,29 @@ export class GetCommentThreadHandler implements IQueryHandler<
   }
 }
 
+/**
+ * System read for realtime broadcasts (no user access check: the board room is already authorized). Returns the full
+ * thread, or null when it no longer exists.
+ */
+export class GetCommentThreadForBroadcastQuery {
+  constructor(readonly threadId: string) {}
+}
+
+@QueryHandler(GetCommentThreadForBroadcastQuery)
+export class GetCommentThreadForBroadcastHandler implements IQueryHandler<
+  GetCommentThreadForBroadcastQuery,
+  CommentThread | null
+> {
+  constructor(
+    @Inject(COMMENT_THREAD_READ_MODEL) private readonly readModel: CommentThreadReadModel,
+  ) {}
+
+  async execute({ threadId }: GetCommentThreadForBroadcastQuery): Promise<CommentThread | null> {
+    const id = CommentThreadId.parse(threadId);
+    return id ? await this.readModel.get(id) : null;
+  }
+}
+
 export class GetMentionableUsersQuery {
   constructor(
     readonly userId: string,

@@ -11,6 +11,9 @@ import {
   type CanvasChangesResponse,
   type CanvasElementDraft,
   ClientEvent,
+  type CommentThread,
+  type CommentThreadDeleted,
+  type CommentThreadUpserted,
   type CreatedWorkspaceInvitation,
   type CursorUpdated,
   type ElementOperation,
@@ -379,5 +382,36 @@ describe('Real-time collaboration (Socket.IO + PostgreSQL + Redis)', () => {
     const ack = await request(a, ClientEvent.submit, batch(board.id, [create(note())]));
     expect(ack).toMatchObject({ ok: false, error: { code: 'UNAUTHENTICATED' } });
     expect(await disconnected).toBe('io server disconnect');
+  });
+
+  it('broadcasts comment thread changes to the board room', async () => {
+    const { owner, member, board } = await setup();
+    const b = await connected(member);
+    await request(b, ClientEvent.join, { boardId: board.id });
+
+    const created = next<CommentThreadUpserted>(b, ServerEvent.commentThreadUpserted);
+    const thread = bodyOf<CommentThread>(
+      await owner
+        .post(`/boards/${board.id}/comment-threads`, { x: 1, y: 2, body: 'First' })
+        .expect(201),
+    );
+    expect((await created).thread).toMatchObject({ id: thread.id, boardId: board.id });
+
+    const replied = next<CommentThreadUpserted>(b, ServerEvent.commentThreadUpserted);
+    const reply = bodyOf<CommentThread>(
+      await owner.post(`/comment-threads/${thread.id}/comments`, { body: 'Reply' }).expect(201),
+    );
+    expect((await replied).thread.comments.map((c) => c.body)).toEqual(['First', 'Reply']);
+
+    // The reply is removed first (placeholder, upsert); deleting the first comment then deletes the thread.
+    const placeholder = next<CommentThreadUpserted>(b, ServerEvent.commentThreadUpserted);
+    await owner.delete(`/comments/${reply.comments[1]?.id}`).expect(200);
+    expect((await placeholder).thread.comments[1]).toMatchObject({ deleted: true });
+    const deleted = next<CommentThreadDeleted>(b, ServerEvent.commentThreadDeleted);
+    const commits = collect<OperationCommitted>(b, ServerEvent.committed);
+    await owner.delete(`/comments/${reply.comments[0]?.id}`).expect(204);
+    expect(await deleted).toEqual({ boardId: board.id, threadId: thread.id });
+    // Comments never enter the canvas operation stream.
+    expect(await commits).toHaveLength(0);
   });
 });

@@ -2,9 +2,11 @@ import { randomUUID } from 'node:crypto';
 
 import type {
   Board,
+  BoardOperationRequest,
   CommentThread,
   CommentThreadList,
   CreatedWorkspaceInvitation,
+  ElementOperation,
   MentionableUserList,
   Workspace,
 } from '@board/contracts';
@@ -329,5 +331,77 @@ describe('Comments (HTTP + PostgreSQL)', () => {
     expect(
       await t.sql(`SELECT count(*) FROM notifications WHERE subject_id = '${thread.id}'`),
     ).toEqual(['0']);
+  });
+
+  it('deleting an attached element detaches the thread; restoring re-attaches it', async () => {
+    const { owner, board } = await setup();
+    const elementId = randomUUID();
+    const submit = (operations: ElementOperation[]) =>
+      owner
+        .post(`/boards/${board.id}/operations`, {
+          operationId: randomUUID(),
+          boardId: board.id,
+          clientId: 'tab-1',
+          baseRevision: '0',
+          operations,
+        } satisfies BoardOperationRequest)
+        .expect(200);
+    await submit([
+      {
+        type: 'CREATE_ELEMENT',
+        elementId,
+        payload: {
+          element: {
+            id: elementId,
+            type: 'STICKY_NOTE',
+            x: 100,
+            y: 50,
+            width: 200,
+            height: 200,
+            rotation: 0,
+            orderKey: 'a0',
+            opacity: 1,
+            locked: false,
+            visible: true,
+            parentId: null,
+            properties: {
+              text: '',
+              backgroundColor: '#fde68a',
+              textColor: '#1f2937',
+              fontFamily: 'SANS',
+              fontSize: 20,
+              textAlign: 'center',
+              verticalAlign: 'middle',
+            },
+          },
+        },
+      },
+    ]);
+    const thread = bodyOf<CommentThread>(
+      await start(owner, board.id, 'Pinned', { elementId }).expect(201),
+    );
+    expect(thread).toMatchObject({ x: 10, y: 20, detachedX: null, detachedY: null });
+    /** The comments module reacts to the in-process canvas event after the commit, so poll briefly. */
+    const settled = async (done: (t: CommentThread) => boolean): Promise<CommentThread> => {
+      for (let attempt = 0; ; attempt++) {
+        const current = bodyOf<CommentThread>(
+          await owner.get(`/comment-threads/${thread.id}`).expect(200),
+        );
+        if (done(current) || attempt >= 50) return current;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+
+    await submit([{ type: 'DELETE_ELEMENT', elementId, expectedVersion: 1, payload: {} }]);
+    const detached = await settled((t) => t.detachedX !== null);
+    expect(detached).toMatchObject({ elementId, x: 10, y: 20, detachedX: 110, detachedY: 70 });
+
+    await submit([{ type: 'RESTORE_ELEMENT', elementId, expectedVersion: 2, payload: {} }]);
+    const reattached = await settled((t) => t.detachedX === null);
+    expect(reattached).toMatchObject({ elementId, detachedX: null, detachedY: null });
+    // Comment traffic never enters the canvas operation log.
+    expect(
+      await t.sql(`SELECT count(*) FROM board_operations WHERE board_id = '${board.id}'`),
+    ).toEqual(['3']);
   });
 });

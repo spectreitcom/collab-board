@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { BoardsModule } from '../boards/boards.module';
 import { IdentityModule } from '../identity/identity.module';
 import {
+  BroadcastCommentThreadChanges,
   BroadcastCommittedOperations,
   CollaborationService,
   PRESENCE_STORE,
@@ -26,6 +27,7 @@ import { BoardGateway } from './presentation/board.gateway';
     { provide: PRESENCE_STORE, useClass: RedisPresenceStore },
     CollaborationService,
     BroadcastCommittedOperations,
+    BroadcastCommentThreadChanges,
     RevalidateAccessOnPermissionChanges,
     BoardGateway,
   ],

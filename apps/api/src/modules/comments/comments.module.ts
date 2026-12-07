@@ -9,7 +9,9 @@ import {
   CommentWriter,
   CreateCommentThreadHandler,
   DeleteCommentHandler,
+  DetachThreadsOfDeletedElements,
   GetBoardCommentThreadsHandler,
+  GetCommentThreadForBroadcastHandler,
   GetCommentThreadHandler,
   GetMentionableUsersHandler,
   MarkThreadSeenHandler,
@@ -40,7 +42,9 @@ import { CommentsController } from './presentation/comments.controller';
     MarkThreadSeenHandler,
     GetBoardCommentThreadsHandler,
     GetCommentThreadHandler,
+    GetCommentThreadForBroadcastHandler,
     GetMentionableUsersHandler,
+    DetachThreadsOfDeletedElements,
   ],
 })
 export class CommentsModule {}
