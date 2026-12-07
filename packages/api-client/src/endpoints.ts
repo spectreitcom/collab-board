@@ -1,4 +1,8 @@
 import {
+  type NotificationList,
+  NotificationListSchema,
+  type UnreadNotificationsCount,
+  UnreadNotificationsCountSchema,
   type BoardAccessList,
   BoardAccessListSchema,
   type BoardInvitationList,
@@ -349,3 +353,31 @@ export function createMindMapsApi(http: HttpClient) {
 }
 
 export type MindMapsApi = ReturnType<typeof createMindMapsApi>;
+
+/** Query as the web sends it (the contract's input type models the raw query string). */
+export interface NotificationListOptions {
+  cursor?: string;
+  limit?: number;
+  unreadOnly?: boolean;
+}
+
+/** In-app notifications (spec 17). */
+export function createNotificationsApi(http: HttpClient) {
+  return {
+    list: (query: NotificationListOptions = {}): Promise<NotificationList> =>
+      http.request('GET', 'v1/notifications', {
+        query: { ...query },
+        schema: NotificationListSchema,
+      }),
+    unreadCount: (): Promise<UnreadNotificationsCount> =>
+      http.request('GET', 'v1/notifications/unread-count', {
+        schema: UnreadNotificationsCountSchema,
+      }),
+    markRead: (id: string): Promise<void> =>
+      http.request('PATCH', `v1/notifications/${enc(id)}/read`),
+    markAllRead: (): Promise<void> => http.request('POST', 'v1/notifications/read-all'),
+    remove: (id: string): Promise<void> => http.request('DELETE', `v1/notifications/${enc(id)}`),
+  };
+}
+
+export type NotificationsApi = ReturnType<typeof createNotificationsApi>;

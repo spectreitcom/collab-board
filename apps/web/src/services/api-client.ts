@@ -7,6 +7,7 @@ import {
   createCanvasApi,
   createHttpClient,
   createMindMapsApi,
+  createNotificationsApi,
   createUsersApi,
   createWorkspacesApi,
 } from '@board/api-client';
@@ -67,3 +68,4 @@ export const boardsApi = createBoardsApi(apiClient);
 export const assetsApi = createAssetsApi(apiClient);
 export const canvasApi = createCanvasApi(apiClient);
 export const mindMapsApi = createMindMapsApi(apiClient);
+export const notificationsApi = createNotificationsApi(apiClient);
