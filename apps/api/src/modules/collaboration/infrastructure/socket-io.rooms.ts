@@ -1,13 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { Server, Socket } from 'socket.io';
 
+import type { SocketIdentity } from '../../../shared/presentation/realtime/socket-auth';
 import type { BoardConnection, ConnectionFilter, RealtimeRooms } from '../application';
 
 /** Data kept on each socket (set by the handshake and `board:join`). */
-export interface SocketData {
-  userId: string;
-  sessionId: string;
-  displayName: string;
+export interface SocketData extends SocketIdentity {
   /** Joined boards → their workspace. */
   boards: Map<string, string>;
 }

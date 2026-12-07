@@ -9,7 +9,10 @@ import {
   USER_DIRECTORY,
   type UserDirectory,
 } from '../../../shared/application';
-import { createSocketAuthMiddleware } from '../../../shared/presentation/realtime/socket-auth';
+import {
+  createSocketAuthMiddleware,
+  type SocketIdentity,
+} from '../../../shared/presentation/realtime/socket-auth';
 import { SocketIoUserChannel, userRoom } from '../infrastructure/socket-io.user-channel';
 
 /**
@@ -31,7 +34,7 @@ export class NotificationsGateway implements OnGatewayInit, OnGatewayConnection 
     namespace.use(createSocketAuthMiddleware(this.sessions, this.users, this.logger));
   }
 
-  async handleConnection(socket: Socket): Promise<void> {
-    await socket.join(userRoom((socket.data as { userId: string }).userId));
+  async handleConnection(socket: Socket<never, never, never, SocketIdentity>): Promise<void> {
+    await socket.join(userRoom(socket.data.userId));
   }
 }

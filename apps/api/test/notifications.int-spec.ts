@@ -390,6 +390,25 @@ describe('Notifications (HTTP + PostgreSQL)', () => {
       expect(onBoardNamespace).not.toHaveBeenCalled();
     });
 
+    it('disconnects the notifications socket when its session is logged out', async () => {
+      const { owner, board } = await ownerWithBoard();
+      const guest = await signUp(t.app, 'guest');
+      const socket = await connect(NOTIFICATIONS_NAMESPACE, guest);
+      const disconnected = new Promise<string>((resolve) => socket.once('disconnect', resolve));
+      const onCreated = jest.fn();
+      socket.on(ServerEvent.notificationCreated, onCreated);
+
+      await guest.post('/auth/logout').expect(204);
+      expect(await disconnected).toBe('io server disconnect');
+
+      await owner
+        .post(`/boards/${board.id}/invitations`, { email: guest.email, role: 'EDITOR' })
+        .expect(201);
+      await t.drainOutbox();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      expect(onCreated).not.toHaveBeenCalled();
+    });
+
     it('rejects an unauthenticated connection with UNAUTHENTICATED', async () => {
       const error = await connect(NOTIFICATIONS_NAMESPACE, null).then(
         () => null,

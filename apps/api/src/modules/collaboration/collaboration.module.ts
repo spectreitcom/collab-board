@@ -15,9 +15,8 @@ import { BoardGateway } from './presentation/board.gateway';
 
 /**
  * Collaboration bounded context (spec section 11): Socket.IO board rooms, broadcasting committed canvas operations,
- * presence, cursors and selections. Canvas changes go through
- * the Canvas module's commands (CQRS buses); board access through BoardDirectory; authentication through
- * SessionAuthenticator.
+ * presence, cursors and selections. Canvas changes go through the Canvas module's commands (CQRS buses); board
+ * access through BoardDirectory; authentication through SessionAuthenticator.
  */
 @Module({
   imports: [BoardsModule, IdentityModule],

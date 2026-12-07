@@ -24,6 +24,7 @@ import { NOTIFICATION_READ_MODEL, NOTIFICATION_REPOSITORY } from './domain';
 import { SocketIoUserChannel } from './infrastructure/socket-io.user-channel';
 import { PrismaNotificationReadModel } from './infrastructure/prisma-notification.read-model';
 import { PrismaNotificationRepository } from './infrastructure/prisma-notification.repository';
+import { DisconnectRevokedSessions } from './presentation/disconnect-revoked-sessions.handler';
 import { NotificationsGateway } from './presentation/notifications.gateway';
 import { NotificationsController } from './presentation/notifications.controller';
 
@@ -37,6 +38,7 @@ import { NotificationsController } from './presentation/notifications.controller
     SocketIoUserChannel,
     { provide: USER_CHANNEL, useExisting: SocketIoUserChannel },
     NotificationsGateway,
+    DisconnectRevokedSessions,
     NotificationPusher,
     CreateNotificationHandler,
     MarkNotificationAsReadHandler,
