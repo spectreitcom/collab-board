@@ -1,6 +1,14 @@
 import { randomUUID } from 'node:crypto';
 
-import type { NotificationList, UnreadNotificationsCount } from '@board/contracts';
+import type {
+  Board,
+  CreatedBoardInvitation,
+  CreatedWorkspaceInvitation,
+  Notification,
+  NotificationList,
+  UnreadNotificationsCount,
+  Workspace,
+} from '@board/contracts';
 
 import { bodyOf, errorOf, signUp, type TestUser } from './support/http';
 import { startTestApp, type TestApp } from './support/test-app';
@@ -134,5 +142,141 @@ describe('Notifications (HTTP + PostgreSQL)', () => {
     );
     const list = bodyOf<NotificationList>(await user.get('/notifications').expect(200));
     expect(list.items.map((n) => n.id)).toEqual([good]);
+  });
+
+  describe('created from outbox events', () => {
+    async function setup() {
+      const [owner, guest, third] = await Promise.all([
+        signUp(t.app, 'owner'),
+        signUp(t.app, 'guest'),
+        signUp(t.app, 'third'),
+      ]);
+      const workspace = bodyOf<Workspace>(
+        await owner.post('/workspaces', { name: 'Team' }).expect(201),
+      );
+      const board = bodyOf<Board>(
+        await owner.post(`/workspaces/${workspace.id}/boards`, { name: 'Plan' }).expect(201),
+      );
+      await t.drainOutbox();
+      return { owner, guest, third, workspace, board };
+    }
+
+    const listOf = async (user: TestUser, type?: Notification['type']): Promise<Notification[]> =>
+      bodyOf<NotificationList>(await user.get('/notifications').expect(200)).items.filter(
+        (n) => !type || n.type === type,
+      );
+    const unread = async (user: TestUser): Promise<number> =>
+      bodyOf<UnreadNotificationsCount>(await user.get('/notifications/unread-count').expect(200))
+        .count;
+    const inviteToBoard = async (owner: TestUser, boardId: string, to: TestUser, role = 'EDITOR') =>
+      bodyOf<CreatedBoardInvitation>(
+        await owner.post(`/boards/${boardId}/invitations`, { email: to.email, role }).expect(201),
+      );
+
+    it('board invitation → notification → accept by id marks it read', async () => {
+      const { owner, guest, board } = await setup();
+      const created = await inviteToBoard(owner, board.id, guest);
+      await t.drainOutbox();
+
+      const [item] = await listOf(guest, 'BOARD_INVITATION');
+      expect(item).toMatchObject({
+        read: false,
+        actor: { id: owner.id, displayName: 'owner' },
+        data: {
+          boardId: board.id,
+          boardName: 'Plan',
+          invitationId: created.invitation.id,
+          role: 'EDITOR',
+        },
+      });
+
+      await guest.post(`/board-invitations/by-id/${created.invitation.id}/accept`).expect(200);
+      await t.drainOutbox();
+      expect((await listOf(guest, 'BOARD_INVITATION'))[0]?.read).toBe(true);
+      expect(await unread(guest)).toBe(0);
+    });
+
+    it('workspace invitation accepted by id marks the notification read', async () => {
+      const { owner, guest, workspace } = await setup();
+      const created = bodyOf<CreatedWorkspaceInvitation>(
+        await owner
+          .post(`/workspaces/${workspace.id}/invitations`, { email: guest.email, role: 'MEMBER' })
+          .expect(201),
+      );
+      await t.drainOutbox();
+      const [item] = await listOf(guest, 'WORKSPACE_INVITATION');
+      expect(item).toMatchObject({
+        read: false,
+        data: { workspaceName: 'Team', invitationId: created.invitation.id, role: 'MEMBER' },
+      });
+
+      await guest.post(`/invitations/by-id/${created.invitation.id}/accept`).expect(200);
+      await t.drainOutbox();
+      expect((await listOf(guest, 'WORKSPACE_INVITATION'))[0]?.read).toBe(true);
+    });
+
+    it('re-invite leaves one unread invitation', async () => {
+      const { owner, guest, board } = await setup();
+      await inviteToBoard(owner, board.id, guest, 'VIEWER');
+      await t.drainOutbox();
+      const second = await inviteToBoard(owner, board.id, guest, 'COMMENTER');
+      await t.drainOutbox();
+
+      const items = await listOf(guest, 'BOARD_INVITATION');
+      expect(items).toHaveLength(2);
+      expect(await unread(guest)).toBe(1);
+      expect(items.filter((n) => !n.read).map((n) => n.data)).toEqual([
+        expect.objectContaining({ invitationId: second.invitation.id, role: 'COMMENTER' }),
+      ]);
+    });
+
+    it('redelivery does not duplicate', async () => {
+      const { owner, guest, board } = await setup();
+      await inviteToBoard(owner, board.id, guest);
+      await t.drainOutbox();
+      await t.sql(
+        `UPDATE outbox_events SET status = 'PENDING', next_retry_at = now() WHERE event_type = 'boards.board-invitation-created' AND payload->>'boardId' = '${board.id}'`,
+      );
+      await t.drainOutbox();
+      expect(await listOf(guest, 'BOARD_INVITATION')).toHaveLength(1);
+      expect(await unread(guest)).toBe(1);
+    });
+
+    it('guest join via board invitation keeps workspace invitation unread', async () => {
+      const { owner, guest, workspace, board } = await setup();
+      bodyOf<CreatedWorkspaceInvitation>(
+        await owner
+          .post(`/workspaces/${workspace.id}/invitations`, { email: guest.email, role: 'MEMBER' })
+          .expect(201),
+      );
+      const created = await inviteToBoard(owner, board.id, guest);
+      await t.drainOutbox();
+      await guest.post(`/board-invitations/by-id/${created.invitation.id}/accept`).expect(200);
+      await t.drainOutbox();
+
+      expect((await listOf(guest, 'BOARD_INVITATION'))[0]?.read).toBe(true);
+      expect((await listOf(guest, 'WORKSPACE_INVITATION'))[0]?.read).toBe(false);
+    });
+
+    it('permission change notifies the target, not the actor', async () => {
+      const { owner, guest, board } = await setup();
+      const created = await inviteToBoard(owner, board.id, guest, 'VIEWER');
+      await guest.post(`/board-invitations/by-id/${created.invitation.id}/accept`).expect(200);
+      await t.drainOutbox();
+      expect(await listOf(guest, 'BOARD_PERMISSION_CHANGED')).toHaveLength(0);
+
+      await owner
+        .patch(`/boards/${board.id}/permissions/${guest.id}`, { role: 'EDITOR' })
+        .expect(200);
+      await owner.delete(`/boards/${board.id}/permissions/${guest.id}`).expect(204);
+      await t.drainOutbox();
+
+      const items = await listOf(guest, 'BOARD_PERMISSION_CHANGED');
+      expect(
+        items.map((n) => (n.type === 'BOARD_PERMISSION_CHANGED' ? n.data.role : 'x')).sort(),
+      ).toEqual(['EDITOR', null].sort());
+      expect(items[0]?.actor?.id).toBe(owner.id);
+      expect(await listOf(owner, 'BOARD_PERMISSION_CHANGED')).toHaveLength(0);
+    });
   });
 });
