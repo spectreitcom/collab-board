@@ -42,7 +42,7 @@ docker compose exec api pnpm db:seed         # seed
 | MindMap, MindMapTopic, MindMapRelationship, MindMapRange, MindMapOperation, MindMapViewState | Mindmaps      | 8c (MM1–MM3) | Done    |
 | BoardInvitation, ShareLink                                                                   | Sharing       | 8            | Planned |
 | CommentThread, Comment                                                                       | Comments      | 8            | Planned |
-| Notification                                                                                 | Notifications | 8            | Planned |
+| Notification                                                                                 | Notifications | 8            | Done    |
 | Asset                                                                                        | Assets        | 4b           | Done    |
 | Template, TemplateCategory                                                                   | Templates     | 9            | Planned |
 | BoardSnapshot                                                                                | History       | 10           | Planned |

@@ -55,7 +55,8 @@ src/
     ├── workspaces/, boards/    workspaces, members, invitations; boards, favorites, BoardAccessPolicy
     ├── assets/                 uploads to S3-compatible storage, link previews (ADR-013)
     ├── canvas/                 canvas elements, board revisions, operation journal (ADR-009, ADR-010)
-    └── collaboration/          Socket.IO gateway, board rooms, presence (ADR-007, ADR-008, ADR-012)
+    ├── collaboration/          Socket.IO gateway, board rooms, presence (ADR-007, ADR-008, ADR-012)
+    └── notifications/          in-app notifications from outbox events, `/notifications` Socket.IO namespace (spec 17)
 ```
 
 Each business module follows the layering from spec section 5.2:

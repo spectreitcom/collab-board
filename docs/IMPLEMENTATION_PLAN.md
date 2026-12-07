@@ -227,7 +227,7 @@ Spec umieszcza undo/redo i eksport PNG w fazach 7 i 10, ale wymaga ich w MVP. Wy
 - [x] Role tablicowe (`BoardPermission`: EDITOR / COMMENTER / VIEWER dla członków i gości workspace'u), endpointy `/boards/:id/permissions`, sekcja „Sharing” w ustawieniach tablicy — **wyciągnięte przed Fazę 7 (2026-12-02) na prośbę użytkownika**.
 - [x] `board:access:revoked` / `board:access:changed` w trakcie sesji WS (Faza 6, rozszerzone o zmiany uprawnień).
 - [x] **8.1** Zaproszenia do tablic (e-mail; link pokazywany raz, akceptacja tylko przez adresata, goście workspace'u), share linki (tokeny jako hashe, wygasanie, bez własności, widoczność `SHARED_LINK`) — ADR-018.
-- [ ] **8.2** Powiadomienia (sekcja 17): moduł Notifications, zdarzenia z outboxa → PostgreSQL, dostarczanie przez WebSocket, zaproszenia (workspace, tablica), zmiany uprawnień.
+- [x] **8.2** Powiadomienia (sekcja 17): moduł Notifications, zdarzenia z outboxa → PostgreSQL, dostarczanie przez WebSocket, zaproszenia (workspace, tablica), zmiany uprawnień.
 - [ ] **8.3** Wątki komentarzy (element / współrzędne), odpowiedzi, edycja/usuwanie, rozwiązywanie, wzmianki z powiadomieniami, narzędzie **C**.
 
 ### Faza 8b – Narzędzia diagramowe — dodana 2026-12-02 na prośbę użytkownika
@@ -323,5 +323,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), Faza 8b.1
 (etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku), Faza 8b.3 (encje ER) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Fazy 8b.2 i 8b.3 są scalone do lokalnego `main`. Fazy 8b.4 i 8b.5 ukończone:
-klasa UML, diagram stanów, diagram sekwencji i procesy biznesowe (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, `feat/bpmn`, nie scalone do `main`). Dalej:
-8.2 (powiadomienia) i 8.3 (komentarze i wzmianki).
+klasa UML, diagram stanów, diagram sekwencji i procesy biznesowe (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, `feat/bpmn`, nie scalone do `main`). Faza 8.2 (powiadomienia) ukończona na gałęzi `feat/notifications` (nie scalona do `main`). Dalej:
+8.3 (komentarze i wzmianki; obsłuży też linki `?thread=` z powiadomień).

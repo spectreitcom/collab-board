@@ -2015,3 +2015,73 @@ Do zrobienia później (follow-upy):
   indziej).
 - Menu `⋯` na Radix Dropdown Menu (ADR), jeśli przybędzie pozycji (dziś ręczne: bez zamykania przy utracie fokusu).
 - Kopiowanie assetów przy duplikacie i wklejaniu między tablicami (Faza 9, razem z kopiowaniem treści tablic).
+
+## Faza 8.2 – Powiadomienia w aplikacji — ukończone (2026-12-07)
+
+Gałąź `feat/notifications` (worktree `.claude/worktrees/notifications`, baza `083145e`), nie scalona do `main`.
+Spec: `docs/superpowers/specs/2026-12-07-notifications-design.md`, plan: `docs/superpowers/plans/2026-12-07-notifications.md`.
+
+**Zmiany:**
+
+- **Zaproszenia do workspace po id** (`67f681a`): `POST /invitations/by-id/:invitationId/accept` (200, te same błędy co
+  trasa z tokenem); `workspaces.member-joined` niesie opcjonalne `invitationId` (tylko takie zdarzenia oznaczają
+  powiadomienia jako przeczytane).
+- **Moduł `notifications`** (`89e95f7`, `a86304f`, `7aae1b6`): warstwy domain/application/infrastructure/presentation,
+  komendy `CreateNotification`, `MarkNotificationAsRead`, `MarkAllNotificationsAsRead`, `DeleteNotification`,
+  zapytania `GetUserNotifications` (kursor, od najnowszych) i `GetUnreadNotificationsCount`. REST: `GET /notifications`,
+  `GET /notifications/unread-count`, `PATCH /notifications/:id/read`, `POST /notifications/read-all`.
+- **Konsumenci outboxa** (idempotentni przez unikalny `(sourceEventId, userId)`): `member-invited` →
+  `WORKSPACE_INVITATION`, `board-invitation-created` → `BOARD_INVITATION`, `board-permission-granted/-changed/-revoked`
+  → `BOARD_PERMISSION_CHANGED`; przyjęcie zaproszenia (`board-invitation-accepted`, `member-joined` z `invitationId`)
+  oznacza powiadomienia jako przeczytane.
+- **Dostarczanie na żywo** (`e299e56`, `cd62f88`): osobna przestrzeń nazw Socket.IO `/notifications` z tym samym
+  uwierzytelnianiem handshake'u co przestrzeń tablic (wspólny `createSocketAuthMiddleware`); zdarzenia
+  `notification:created { notification, unreadCount }` i `notifications:changed { unreadCount }`; push dopiero po commicie
+  transakcji; po odwołaniu sesji (wylogowanie, unieważnienie, zmiana hasła) gniazda tej sesji są rozłączane.
+- **Web** (`1f5fede`, `cdf6e80`, `1a14de5`, `9737c38`): `features/notifications` (zapytania, cache, gniazdo otwierane raz w
+  układzie `_authenticated`), dzwonek z licznikiem (`99+`), popover z listą i „Load more”, akcje: przeczytaj,
+  przeczytaj wszystkie, usuń, Accept (zaproszenia), toasty na żywo. Po Accept odświeżane są tablice i workspace'y.
+- Dokumentacja: `API.md`, `WEBSOCKET_PROTOCOL.md`, `DATABASE.md` (Notification → Done), `ARCHITECTURE.md`.
+
+**Odstępstwa i decyzje:**
+
+- Dodatkowe `DELETE /notifications/:id` (nie ma go w sekcji 20 specyfikacji; potrzebne dla `DeleteNotificationCommand`).
+- Przyjęcie zaproszenia do workspace po id zwraca 200 (jak trasa z tokenem), nie 201; błędy takie same jak przy tokenie.
+- Przestrzeń nazw `/notifications`; przestrzeń tablic nie dołącza już do pokoi `user:{id}` (tab nie dostaje zdarzenia
+  dwa razy). Port `USER_CHANNEL` wskazuje na nową przestrzeń nazw.
+- Zamiast `notification:read` / `notification:deleted` ze specyfikacji używane jest istniejące w kontraktach
+  `notifications:changed { unreadCount }` (odczyt, odczyt wszystkich, usunięcie); inne karty odświeżają listę zamiast ją łatać.
+- Ponowne zaproszenie tego samego adresu oznacza wcześniejsze nieprzeczytane powiadomienia o zaproszeniu (ten sam
+  workspace/tablica) jako przeczytane („supersede”); wykonywane po utworzeniu nowego, z wyłączeniem jego id, żeby
+  ponownie dostarczone stare zdarzenie nie zastąpiło nowszego.
+- Powiadamiają tylko zmiany uprawnień `DIRECT` wykonane przez kogoś innego (nie przyjęcie zaproszenia ani share link, nie
+  zmiana własna).
+- Nowa zależność `@radix-ui/react-popover` 1.3.3 w `packages/ui` (peery: React ^16.8–^19, zgodne z React 19).
+- Dzwonek jest też w nagłówkach edytora tablicy i mapy myśli (trasa tablicy ma `fullscreen`, więc nagłówek powłoki jest
+  ukryty). W czterech testach mapy myśli dzwonek jest zamockowany (brak `QueryClient`).
+- Linki `?thread=` (wzmianki i odpowiedzi) są generowane, ale obsłuży je dopiero Faza 8.3 (trasa nie ma
+  `validateSearch`, edytor parametr ignoruje).
+
+**Znane braki i odroczone uwagi (z ledgera review):**
+
+- Id niebędące UUID może dać 500 (tak samo jak w innych kontrolerach).
+- Brak adaptera Socket.IO dla wielu instancji (jedna instancja, ADR-012).
+- Przycisk × na elemencie listy jest widoczny dopiero po najechaniu, więc na urządzeniach dotykowych go nie widać.
+- Dzwonek w nagłówku mapy myśli jest pokryty tylko mockami (bez testu z prawdziwym komponentem).
+- Starsze zdarzenie zaproszenia przetworzone po nowszym mogłoby je zastąpić (rzadkie; łagodzone kolejnością supersede).
+- Drobne: duplikat inwalidacji przy pierwszym połączeniu, test ponownego połączenia gniazda tylko jednostkowy,
+  brak testu jednostkowego middleware'u uwierzytelniania gniazd, brak ogłaszania zmiany licznika czytnikom ekranu,
+  handler rozłączania w `presentation/` zamiast `application/`.
+
+**Weryfikacja (worktree `feat/notifications`):**
+
+| Sprawdzenie                                                                   | Wynik                                                                                                                                                 |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build` | OK (kod 0): lint 14/14 (web: 0 błędów, 7 ostrzeżeń), typecheck 13/13, build 7/7                                                                       |
+| `pnpm test --force` (bez cache)                                               | OK — web 905 (84 pliki), mindmap-engine 442, api 325, canvas-engine 129, contracts 110, api-client 21, ui 7, utils 6                                  |
+| `pnpm test:integration` (Docker, Testcontainers)                              | OK — 13 zestawów / 134 testy (65 s), w tym `notifications.int-spec.ts`; bez timeoutów                                                                 |
+| Playwright full-stack `e2e/stack/notifications.spec.ts`                       | Nie uruchomiono ponownie w tym kroku; przeszedł 1/1 w Task 7 na osobnym stosie (projekt Compose `board-notif`, port 8088), potem `down -v` tylko jego |
+| Ręczne sprawdzenie w przeglądarce (dotyk, nagłówek mapy myśli)                | Nie wykonano                                                                                                                                          |
+
+**Następny krok:** końcowe review gałęzi `feat/notifications` i scalenie do `main` (po zgodzie użytkownika); potem 8.3
+(komentarze i wzmianki — obsługa linków `?thread=`), 8b.2+ wg planu.

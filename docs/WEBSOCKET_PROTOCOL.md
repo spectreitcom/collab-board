@@ -12,7 +12,7 @@
   `connect_error` and `error.data = { code: 'UNAUTHENTICATED' }`.
 - **Origin:** a present `Origin` header must equal `WEB_URL`'s origin; otherwise the handshake is refused.
 - **Message size:** at most 2 MB.
-- Every connection joins `user:{userId}`. Board rooms `board:{boardId}` are joined with `board:join`.
+- Connections to the default namespace join board rooms `board:{boardId}` with `board:join`; they no longer join a `user:{userId}` room (user-targeted events go to the `/notifications` namespace, below).
 - Requests with a response use Socket.IO acknowledgements: `RealtimeAck<T>`
 
 ```ts
@@ -82,3 +82,27 @@ archiving). Every submitted operation is authorized again by the command handler
 
 Per connection (token buckets): operations 10/s (burst 20), sync and join/leave 2/s (burst 10), cursors 30/s (excess
 dropped), selections 10/s, heartbeats 1/s. Exceeding a limit returns `RATE_LIMITED`.
+
+## `/notifications` namespace (Phase 8.2, spec 17)
+
+Same Socket.IO server and path (`/socket.io`), namespace **`/notifications`** (`NOTIFICATIONS_NAMESPACE`). The handshake is
+authenticated exactly like the default namespace (session cookie `board_at` or `auth: { token }`, `Origin` check, same
+`UNAUTHENTICATED` rejection). Each connection joins `user:{userId}` of this namespace. The namespace is server → client
+only: it handles no client messages.
+
+| Event                   | Payload                         | Sent to                                                                                                                                         |
+| ----------------------- | ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `notification:created`  | `{ notification, unreadCount }` | All sockets of the recipient                                                                                                                    |
+| `notifications:changed` | `{ unreadCount }`               | All sockets of the user, after a notification was marked read (one, all, or by accepting its invitation), superseded by a re-invite, or deleted |
+
+- Events are pushed only after the creating transaction commits (outbox consumers; the user-targeted channel is the
+  `USER_CHANNEL` port, implemented over this namespace).
+- `notifications:changed` carries only the new unread count; other tabs refetch the list (there are no
+  `notification:read` / `notification:deleted` events).
+- There is no replay protocol. On every (re)connect the client refetches the unread count and the first page
+  (`GET /notifications`, `GET /notifications/unread-count`).
+- When a session ends (logout, session revoke, password change, refresh-token reuse — `UserSessionRevoked`), the sockets
+  authenticated by that session are disconnected, because this namespace never receives client messages that would
+  re-check the session.
+- Single instance only (no Socket.IO adapter, ADR-012): a notification is delivered to the sockets connected to the
+  instance that processed the event.
