@@ -264,7 +264,7 @@ export class RevokeWorkspaceInvitationHandler implements ICommandHandler<
 export class AcceptWorkspaceInvitationCommand {
   constructor(
     readonly actorId: string,
-    readonly token: string,
+    readonly ref: { token: string } | { invitationId: string },
   ) {}
 }
 
@@ -284,7 +284,7 @@ export class AcceptWorkspaceInvitationHandler implements ICommandHandler<
 
   async execute(command: AcceptWorkspaceInvitationCommand): Promise<{ workspaceId: string }> {
     const actorId = asUserId(command.actorId);
-    const invitation = await this.invitations.findByTokenHash(this.tokens.hash(command.token));
+    const invitation = await this.find(command.ref);
     if (!invitation) throw new InvitationNotFoundException();
     const [user] = await this.users.findByIds([actorId]);
     if (!user) throw new InvitationNotFoundException();
@@ -292,9 +292,15 @@ export class AcceptWorkspaceInvitationHandler implements ICommandHandler<
     const now = this.clock.now();
     const workspace = await this.loader.load(invitation.workspaceId);
     invitation.accept(actorId, Email.create(user.email), now);
-    workspace.join(actorId, invitation.role, invitation.invitedBy, now);
+    workspace.join(actorId, invitation.role, invitation.invitedBy, now, invitation.id);
     await this.uow.commit({ workspace, invitations: [invitation] });
     return { workspaceId: workspace.id };
+  }
+
+  private find(ref: AcceptWorkspaceInvitationCommand['ref']): Promise<WorkspaceInvitation | null> {
+    if ('token' in ref) return this.invitations.findByTokenHash(this.tokens.hash(ref.token));
+    const id = InvitationId.parse(ref.invitationId);
+    return id ? this.invitations.findById(id) : Promise.resolve(null);
   }
 }
 

@@ -35,6 +35,8 @@ export class WorkspaceMemberJoined extends WorkspaceEvent {
     occurredAt: Date,
     readonly userId: UserId,
     readonly role: WorkspaceRole,
+    /** Set only when the member joined by accepting an invitation. */
+    readonly invitationId: string | null,
   ) {
     super(workspaceId, actorId, occurredAt);
   }

@@ -134,12 +134,18 @@ export class Workspace extends AggregateRoot<WorkspaceId> {
   }
 
   /** Adds an accepted invitee. */
-  join(userId: UserId, role: AssignableWorkspaceRole, invitedBy: UserId, now: Date): void {
+  join(
+    userId: UserId,
+    role: AssignableWorkspaceRole,
+    invitedBy: UserId,
+    now: Date,
+    invitationId: string | null = null,
+  ): void {
     if (this.isDeleted) throw new WorkspaceNotFoundException();
     if (this.members.has(userId)) throw new AlreadyWorkspaceMemberException();
     this.members.set(userId, { userId, role, joinedAt: now });
     this.touch(now);
-    this.raise(new WorkspaceMemberJoined(this.id, invitedBy, now, userId, role));
+    this.raise(new WorkspaceMemberJoined(this.id, invitedBy, now, userId, role, invitationId));
   }
 
   changeMemberRole(

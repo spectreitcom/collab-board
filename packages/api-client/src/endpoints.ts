@@ -158,6 +158,10 @@ export function createWorkspacesApi(http: HttpClient) {
       http.request('POST', `v1/invitations/${enc(token)}/accept`, {
         schema: AcceptedWorkspaceInvitationSchema,
       }),
+    acceptInvitationById: (invitationId: string): Promise<AcceptedWorkspaceInvitation> =>
+      http.request('POST', `v1/invitations/by-id/${enc(invitationId)}/accept`, {
+        schema: AcceptedWorkspaceInvitationSchema,
+      }),
   };
 }
 

@@ -12,6 +12,7 @@ import {
   WorkspaceDeleted,
   WorkspaceId,
   WorkspaceInvitation,
+  WorkspaceMemberJoined,
   WorkspaceMemberNotFoundException,
   WorkspaceName,
   WorkspaceNotFoundException,
@@ -39,6 +40,23 @@ function workspace() {
   ws.pullDomainEvents();
   return ws;
 }
+
+describe('Workspace.join', () => {
+  it('raises member-joined carrying the invitation id', () => {
+    const ws = workspace();
+    const invitationId = InvitationId.generate();
+    ws.join(stranger, 'MEMBER', owner, now, invitationId);
+    const joined = ws.pullDomainEvents().find((e) => e instanceof WorkspaceMemberJoined);
+    expect(joined).toMatchObject({ userId: stranger, invitationId });
+  });
+
+  it('carries a null invitation id when not joined through an invitation', () => {
+    const ws = workspace();
+    ws.join(stranger, 'GUEST', owner, now);
+    const joined = ws.pullDomainEvents().find((e) => e instanceof WorkspaceMemberJoined);
+    expect(joined).toMatchObject({ invitationId: null });
+  });
+});
 
 describe('WorkspaceName', () => {
   it('trims and validates', () => {

@@ -28,7 +28,7 @@ export class WorkspaceGuestEnrollment implements WorkspaceEnrollment {
     if (!userId || !invitedBy) throw new WorkspaceMemberNotFoundException();
     const workspace = await this.loader.load(workspaceId);
     if (workspace.roleOf(userId)) return { joined: false };
-    workspace.join(userId, 'GUEST', invitedBy, this.clock.now());
+    workspace.join(userId, 'GUEST', invitedBy, this.clock.now(), null);
     await this.uow.commit({ workspace });
     return { joined: true };
   }

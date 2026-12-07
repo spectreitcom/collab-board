@@ -105,6 +105,32 @@ describe('Workspaces and boards (HTTP + PostgreSQL + Redis + outbox)', () => {
       await guest.get(`/workspaces/${workspace.id}/members`).expect(403);
     });
 
+    it('accepts a workspace invitation by id (addressee only)', async () => {
+      const { owner, member, workspace } = await team();
+      const newcomer = await signUp(t.app, 'newcomer');
+      const created = await invite(owner, workspace.id, newcomer);
+
+      const mismatch = await member
+        .post(`/invitations/by-id/${created.invitation.id}/accept`)
+        .expect(403);
+      expect(errorOf(mismatch).reason).toBe('INVITATION_EMAIL_MISMATCH');
+
+      const accepted = await newcomer
+        .post(`/invitations/by-id/${created.invitation.id}/accept`)
+        .expect(200);
+      expect(bodyOf<{ workspaceId: string }>(accepted)).toEqual({ workspaceId: workspace.id });
+
+      const again = await newcomer
+        .post(`/invitations/by-id/${created.invitation.id}/accept`)
+        .expect(404);
+      expect(errorOf(again).reason).toBe('INVITATION_NOT_FOUND');
+      const unknown = await newcomer
+        .post('/invitations/by-id/00000000-0000-4000-8000-000000000000/accept')
+        .expect(404);
+      expect(errorOf(unknown).reason).toBe('INVITATION_NOT_FOUND');
+      await newcomer.post('/invitations/by-id/not-a-uuid/accept').expect(404);
+    });
+
     it('rejects inviting an existing member and lets only managers invite', async () => {
       const { owner, member, workspace } = await team();
       const dup = await owner

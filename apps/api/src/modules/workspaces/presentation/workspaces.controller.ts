@@ -228,6 +228,19 @@ export class InvitationsController {
     @CurrentAuth() auth: RequestAuth,
     @Param('token') token: string,
   ): Promise<AcceptedWorkspaceInvitation> {
-    return this.commands.execute(new AcceptWorkspaceInvitationCommand(auth.userId, token));
+    return this.commands.execute(new AcceptWorkspaceInvitationCommand(auth.userId, { token }));
+  }
+
+  /** Accept from an in-app notification; the e-mail address must still match. */
+  @Post('by-id/:invitationId/accept')
+  @HttpCode(HttpStatus.OK)
+  @ApiOkResponse({ type: AcceptedInvitationResponseDto })
+  acceptById(
+    @CurrentAuth() auth: RequestAuth,
+    @Param('invitationId') invitationId: string,
+  ): Promise<AcceptedWorkspaceInvitation> {
+    return this.commands.execute(
+      new AcceptWorkspaceInvitationCommand(auth.userId, { invitationId }),
+    );
   }
 }
