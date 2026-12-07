@@ -113,7 +113,6 @@ function ThreadRow({
     <button
       type="button"
       data-thread-id={thread.id}
-      aria-label={`Thread by ${author}`}
       aria-current={active || undefined}
       onClick={() => focusThread(thread)}
       className={cn(

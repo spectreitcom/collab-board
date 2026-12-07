@@ -2,6 +2,7 @@ import type { Board, UserProfile } from '@board/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { ClientOnly, createFileRoute } from '@tanstack/react-router';
 import { lazy, Suspense } from 'react';
+import { z } from 'zod';
 
 import { boardQuery } from '~/features/boards/queries';
 import { canvasSnapshotQuery } from '~/features/canvas/queries';
@@ -11,8 +12,12 @@ import { mindMapSnapshotQuery, mindMapViewStateQuery } from '~/features/mindmaps
 const BoardEditor = lazy(() => import('~/features/canvas/components/editor/board-editor'));
 const MindMapEditor = lazy(() => import('~/features/mindmaps/components/mindmap-editor'));
 
+/** `thread`: a comment thread to open (notification links); a malformed value is ignored. */
+const searchSchema = z.object({ thread: z.uuid().optional().catch(undefined) });
+
 export const Route = createFileRoute('/_authenticated/boards/$boardId/')({
   staticData: { fullscreen: true },
+  validateSearch: searchSchema,
   component: BoardEditorPage,
 });
 
@@ -58,6 +63,8 @@ interface EditorPageProps {
 }
 
 function WhiteboardPage({ board, user }: EditorPageProps) {
+  const { thread } = Route.useSearch();
+  const navigate = Route.useNavigate();
   // The snapshot is loaded in the browser only, right before the editor starts (never cached across visits).
   const snapshot = useQuery(canvasSnapshotQuery(board.id));
   if (snapshot.isError) return <CanvasLoadError onRetry={() => void snapshot.refetch()} />;
@@ -65,7 +72,16 @@ function WhiteboardPage({ board, user }: EditorPageProps) {
   return (
     <ClientOnly fallback={<EditorSkeleton />}>
       <Suspense fallback={<EditorSkeleton />}>
-        <BoardEditor board={board} user={user} snapshot={snapshot.data} />
+        <BoardEditor
+          board={board}
+          user={user}
+          snapshot={snapshot.data}
+          threadId={thread}
+          // Handled once: the parameter goes away without a new history entry.
+          onThreadHandled={() =>
+            void navigate({ search: (prev) => ({ ...prev, thread: undefined }), replace: true })
+          }
+        />
       </Suspense>
     </ClientOnly>
   );

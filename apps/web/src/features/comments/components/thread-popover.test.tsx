@@ -222,6 +222,22 @@ describe('ThreadPopover', () => {
     await waitFor(() => expect(input.value).toBe(''));
   });
 
+  it('keeps an unsent reply per thread when the popover closes', () => {
+    const dialog = renderPopover();
+    const input = screen.getByRole<HTMLTextAreaElement>('combobox', { name: 'Reply' });
+    fireEvent.change(input, { target: { value: 'Half a thought' } });
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+    renderPopover();
+    expect(screen.getByRole<HTMLTextAreaElement>('combobox', { name: 'Reply' }).value).toBe(
+      'Half a thought',
+    );
+    cleanup();
+    renderPopover({ thread: { ...base, id: '22222222-2222-4222-8222-222222222222' } });
+    expect(screen.getByRole<HTMLTextAreaElement>('combobox', { name: 'Reply' }).value).toBe('');
+  });
+
   it('without comment rights shows no reply box, Resolve or actions', () => {
     renderPopover({ canComment: false, canManage: true });
     expect(screen.queryByRole('combobox', { name: 'Reply' })).toBeNull();

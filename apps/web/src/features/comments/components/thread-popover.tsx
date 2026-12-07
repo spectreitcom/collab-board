@@ -2,7 +2,7 @@ import type { CommentThread } from '@board/contracts';
 import { Button } from '@board/ui/components/button';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, RotateCcw, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { notificationKeys } from '~/features/notifications/queries';
 import { commentsApi } from '~/services/api-client';
@@ -27,8 +27,8 @@ export interface ThreadPopoverProps {
 
 /**
  * A thread's comments with Resolve/Reopen and a reply box (spec 8.3). Opening it marks the thread as seen (the
- * user's notifications about it become read). Escape or a press outside closes it. Keys pressed inside never reach
- * the canvas shortcuts.
+ * user's notifications about it become read). Escape or a press outside closes it; an unsent reply stays as the
+ * thread's draft. Keys pressed inside never reach the canvas shortcuts.
  */
 export function ThreadPopover({
   thread,
@@ -40,7 +40,10 @@ export function ThreadPopover({
 }: ThreadPopoverProps) {
   const qc = useQueryClient();
   const root = useRef<HTMLDivElement>(null);
-  const [reply, setReply] = useState('');
+  // Kept in the store: Escape or a press outside closes the popover without losing an unsent reply.
+  const reply = useCommentComposerStore((s) => s.replyDrafts[thread.id] ?? '');
+  const setReply = (body: string) =>
+    useCommentComposerStore.getState().setReplyDraft(thread.id, body);
   const trimmed = reply.trim();
   const resolved = thread.status === 'RESOLVED';
   const notice = (text: string) => useCommentComposerStore.getState().showNotice(text);

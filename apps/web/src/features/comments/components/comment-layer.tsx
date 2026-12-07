@@ -8,6 +8,7 @@ import { type CommentAnchor, useCommentComposerStore } from '../composer-store';
 import { pinPosition } from '../pin-position';
 import { commentThreadsQuery } from '../queries';
 import { useCommentEvents } from '../use-comment-events';
+import { THREAD_GONE } from '../use-thread-deep-link';
 import { CommentComposer } from './comment-composer';
 import { CommentPin } from './comment-pin';
 import { ThreadPopover } from './thread-popover';
@@ -62,6 +63,14 @@ export function CommentLayer({
 
   const openThread = openThreadId ? threads?.find((t) => t.id === openThreadId) : undefined;
   const openPin = openThread ? pinPosition(openThread, elementsById) : null;
+
+  const gone = Boolean(openThreadId && threads && !openThread);
+  useEffect(() => {
+    // Deleted elsewhere (or never existed): a stale id would keep swallowing Escape.
+    if (!gone) return;
+    closeThread();
+    useCommentComposerStore.getState().showNotice(THREAD_GONE);
+  }, [gone, closeThread]);
 
   useDetachOnDelete();
   useCloseComposerWithTool();

@@ -16,6 +16,7 @@ import { CommentsPanelButton } from '~/features/comments/components/comments-pan
 import { ShowCommentsToggle } from '~/features/comments/components/show-comments-toggle';
 import { useCommentComposerStore } from '~/features/comments/composer-store';
 import { useShowComments } from '~/features/comments/show-comments';
+import { useThreadDeepLink } from '~/features/comments/use-thread-deep-link';
 import { NotificationBell } from '~/features/notifications/components/notification-bell';
 
 import { useKeyboardShortcuts } from '../../hooks/use-keyboard-shortcuts';
@@ -58,10 +59,16 @@ export function BoardEditor({
   board,
   user,
   snapshot,
+  threadId,
+  onThreadHandled,
 }: {
   board: Board;
   user: UserProfile;
   snapshot: CanvasSnapshot;
+  /** A comment thread to open once the threads load (notification link). */
+  threadId?: string;
+  /** The thread link was handled (opened or reported missing); the caller drops it from the URL. */
+  onThreadHandled: () => void;
 }) {
   const canEdit = board.permissions.canEdit;
   // The API already denies comments on archived boards; the status check keeps the UI right before a refetch.
@@ -116,6 +123,8 @@ export function BoardEditor({
     if (useToolStore.getState().activeTool === 'comment') useToolStore.getState().setTool('select');
   }, [canComment]);
 
+  // After the store reset above: effects of one component run in order.
+  useThreadDeepLink(board.id, threadId, onThreadHandled);
   useKeyboardShortcuts();
   useClipboard();
 

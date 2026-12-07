@@ -21,7 +21,9 @@ import {
   useViewportStore,
 } from '~/features/canvas/stores';
 
+import { removeThread } from '../cache';
 import { useCommentComposerStore } from '../composer-store';
+import { THREAD_GONE } from '../use-thread-deep-link';
 import { CommentLayer } from './comment-layer';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';
@@ -109,6 +111,7 @@ function renderLayer(props: { showPins?: boolean } = {}) {
       />
     </QueryClientProvider>,
   );
+  return qc;
 }
 
 beforeEach(() => {
@@ -191,6 +194,17 @@ describe('CommentLayer', () => {
     expect(screen.getByRole('dialog', { name: 'New comment' })).toBeTruthy();
     act(() => useCommentComposerStore.getState().openThread(attached.id));
     expect(screen.queryByRole('dialog', { name: 'New comment' })).toBeNull();
+  });
+
+  it('closes the popover with a notice when the open thread is deleted elsewhere', async () => {
+    const qc = renderLayer();
+    await screen.findAllByTestId(/^comment-pin-/);
+    act(() => useCommentComposerStore.getState().openThread(attached.id));
+    expect(screen.getByRole('dialog', { name: 'Comment thread' })).toBeTruthy();
+    act(() => removeThread(qc, BOARD, attached.id));
+    await waitFor(() => expect(useCommentComposerStore.getState().openThreadId).toBeNull());
+    expect(useCommentComposerStore.getState().notice).toBe(THREAD_GONE);
+    expect(screen.queryByRole('dialog', { name: 'Comment thread' })).toBeNull();
   });
 
   it('opens a resolved thread from the panel even without its pin', async () => {

@@ -112,7 +112,9 @@ function renderPanel() {
   );
 }
 
-const rows = () => screen.getAllByRole('button', { name: /^Thread by/ });
+const rows = () =>
+  screen.getAllByRole('button').filter((button) => button.dataset.threadId !== undefined);
+const loaded = () => screen.findByText('Ask @Bob about this');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -132,14 +134,14 @@ afterEach(cleanup);
 describe('CommentsPanel', () => {
   it('lists open threads by default, the most recently active first', async () => {
     renderPanel();
-    await screen.findAllByRole('button', { name: /^Thread by/ });
+    await loaded();
     expect(rows().map((row) => row.dataset.threadId)).toEqual([newer.id, detached.id, older.id]);
     expect(screen.getByRole('radio', { name: 'Open' }).getAttribute('aria-checked')).toBe('true');
   });
 
   it('shows only resolved threads under Resolved, and every thread under All', async () => {
     renderPanel();
-    await screen.findAllByRole('button', { name: /^Thread by/ });
+    await loaded();
     fireEvent.click(screen.getByRole('radio', { name: 'Resolved' }));
     expect(rows().map((row) => row.dataset.threadId)).toEqual([resolved.id]);
     expect(useCommentComposerStore.getState().filter).toBe('RESOLVED');
@@ -149,7 +151,7 @@ describe('CommentsPanel', () => {
 
   it('shows the excerpt with mentions, the author and the reply count', async () => {
     renderPanel();
-    await screen.findAllByRole('button', { name: /^Thread by/ });
+    await loaded();
     const first = rows().find((row) => row.dataset.threadId === older.id)!;
     expect(first.textContent).toContain('Ask @Bob about this');
     expect(first.textContent).toContain('Ada Lovelace');
@@ -157,9 +159,17 @@ describe('CommentsPanel', () => {
     expect(within(busy).getByText('2 replies')).toBeTruthy();
   });
 
+  it('names a row by its content for screen readers', async () => {
+    renderPanel();
+    await loaded();
+    expect(
+      screen.getByRole('button', { name: /Ada Lovelace.*Ask @Bob about this/ }).dataset.threadId,
+    ).toBe(older.id);
+  });
+
   it('marks a thread whose element was deleted as Detached', async () => {
     renderPanel();
-    await screen.findAllByRole('button', { name: /^Thread by/ });
+    await loaded();
     const orphan = rows().find((row) => row.dataset.threadId === detached.id)!;
     expect(within(orphan).getByText('Detached')).toBeTruthy();
     const attached = rows().find((row) => row.dataset.threadId === older.id)!;
@@ -168,7 +178,7 @@ describe('CommentsPanel', () => {
 
   it('clicking a row centers the pin and opens its popover', async () => {
     renderPanel();
-    await screen.findAllByRole('button', { name: /^Thread by/ });
+    await loaded();
     fireEvent.click(rows().find((row) => row.dataset.threadId === older.id)!);
     // Pin at (110, 70) * zoom 2 lands in the middle of the 800 x 600 canvas.
     expect(useViewportStore.getState().viewport).toEqual({ x: 400 - 220, y: 300 - 140, zoom: 2 });
@@ -178,7 +188,7 @@ describe('CommentsPanel', () => {
   it('says so when the filter has no threads', async () => {
     api.list.mockResolvedValue({ items: [older] });
     renderPanel();
-    await screen.findAllByRole('button', { name: /^Thread by/ });
+    await loaded();
     fireEvent.click(screen.getByRole('radio', { name: 'Resolved' }));
     expect(screen.getByText('No resolved comments.')).toBeTruthy();
   });

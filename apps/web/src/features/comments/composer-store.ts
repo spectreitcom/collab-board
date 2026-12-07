@@ -26,6 +26,8 @@ interface CommentComposerState {
   panelOpen: boolean;
   filter: ThreadFilter;
   notice: string | null;
+  /** Unsent replies by thread id: closing a popover (Escape, a press outside) keeps the draft for the next open. */
+  replyDrafts: Readonly<Record<string, string>>;
   open: (anchor: CommentAnchor) => void;
   /** Re-anchors the open composer (its element was deleted) without discarding the draft. */
   moveTo: (anchor: CommentAnchor) => void;
@@ -34,6 +36,8 @@ interface CommentComposerState {
   closeThread: () => void;
   setPanelOpen: (open: boolean) => void;
   setFilter: (filter: ThreadFilter) => void;
+  /** Stores a thread's reply draft; an empty one is dropped. */
+  setReplyDraft: (threadId: string, body: string) => void;
   /** Shows a notice for a few seconds. */
   showNotice: (notice: string) => void;
   /** Back to the initial state (the editor unmounts). */
@@ -49,6 +53,7 @@ export const useCommentComposerStore = create<CommentComposerState>()((set) => (
   panelOpen: false,
   filter: 'OPEN',
   notice: null,
+  replyDrafts: {},
   open: (anchor) => set((state) => ({ anchor, draftId: state.draftId + 1, openThreadId: null })),
   moveTo: (anchor) => set((state) => (state.anchor ? { anchor } : state)),
   close: () => set({ anchor: null }),
@@ -56,6 +61,11 @@ export const useCommentComposerStore = create<CommentComposerState>()((set) => (
   closeThread: () => set({ openThreadId: null }),
   setPanelOpen: (panelOpen) => set({ panelOpen }),
   setFilter: (filter) => set({ filter }),
+  setReplyDraft: (threadId, body) =>
+    set((state) => {
+      const { [threadId]: _previous, ...rest } = state.replyDrafts;
+      return { replyDrafts: body ? { ...rest, [threadId]: body } : rest };
+    }),
   showNotice: (notice) => {
     if (noticeTimer) clearTimeout(noticeTimer);
     set({ notice });
@@ -67,6 +77,13 @@ export const useCommentComposerStore = create<CommentComposerState>()((set) => (
   reset: () => {
     if (noticeTimer) clearTimeout(noticeTimer);
     noticeTimer = null;
-    set({ anchor: null, openThreadId: null, panelOpen: false, filter: 'OPEN', notice: null });
+    set({
+      anchor: null,
+      openThreadId: null,
+      panelOpen: false,
+      filter: 'OPEN',
+      notice: null,
+      replyDrafts: {},
+    });
   },
 }));
