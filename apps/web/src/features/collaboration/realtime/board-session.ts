@@ -5,6 +5,8 @@ import {
   type BoardOperationResult,
   type CanvasChangesResponse,
   type CanvasSnapshot,
+  type CommentThreadDeleted,
+  type CommentThreadUpserted,
   ClientEvent,
   CURSOR_THROTTLE_MS,
   type CursorUpdated,
@@ -64,6 +66,22 @@ export interface BoardSessionCallbacks {
   onAccessChanged: (change: AccessChanged) => void;
   /** Access to the board was revoked during the session. */
   onAccessRevoked: () => void;
+}
+
+/** Live events the board session forwards to feature code (e.g. comments) without owning their handling. */
+export interface BoardSessionListener {
+  onThreadUpserted?: (event: CommentThreadUpserted) => void;
+  onThreadDeleted?: (event: CommentThreadDeleted) => void;
+  /** The socket connected again after having been connected before (events may have been missed). */
+  onReconnected?: () => void;
+}
+
+const listeners = new Set<BoardSessionListener>();
+
+/** Subscribes to the forwarded board events; returns the unsubscribe function. */
+export function subscribeBoardSession(listener: BoardSessionListener): () => void {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
 }
 
 let reportCursor: ((screenPoint: { x: number; y: number } | null) => void) | null = null;
@@ -162,8 +180,11 @@ export function connectBoardSession(
   }
 
   // Joining (and re-joining after reconnecting).
+  let connectedBefore = false;
   socket.on('connect', () => {
     reauthAttempt = 0;
+    if (connectedBefore) for (const listener of listeners) listener.onReconnected?.();
+    connectedBefore = true;
     void (async () => {
       try {
         const joined = await request<BoardJoined>(ClientEvent.join, { boardId });
@@ -222,6 +243,12 @@ export function connectBoardSession(
   });
   socket.on(ServerEvent.selection, (event: SelectionUpdated) => {
     if (event.boardId === boardId) presence().select(event.connectionId, event.elementIds);
+  });
+  socket.on(ServerEvent.commentThreadUpserted, (event: CommentThreadUpserted) => {
+    for (const listener of listeners) listener.onThreadUpserted?.(event);
+  });
+  socket.on(ServerEvent.commentThreadDeleted, (event: CommentThreadDeleted) => {
+    for (const listener of listeners) listener.onThreadDeleted?.(event);
   });
   socket.on(ServerEvent.accessChanged, (event: AccessChanged) => {
     if (event.boardId === boardId) callbacks.onAccessChanged(event);

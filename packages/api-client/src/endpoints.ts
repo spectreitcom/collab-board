@@ -1,4 +1,13 @@
 import {
+  type AddCommentRequest,
+  type CommentThread,
+  type CommentThreadList,
+  CommentThreadListSchema,
+  CommentThreadSchema,
+  type CreateCommentThreadRequest,
+  type MentionableUserList,
+  MentionableUserListSchema,
+  type UpdateCommentRequest,
   type NotificationList,
   NotificationListSchema,
   type UnreadNotificationsCount,
@@ -381,3 +390,53 @@ export function createNotificationsApi(http: HttpClient) {
 }
 
 export type NotificationsApi = ReturnType<typeof createNotificationsApi>;
+
+/** Comment threads on whiteboards (spec 13). */
+export function createCommentsApi(http: HttpClient) {
+  return {
+    list: (boardId: string): Promise<CommentThreadList> =>
+      http.request('GET', `v1/boards/${enc(boardId)}/comment-threads`, {
+        schema: CommentThreadListSchema,
+      }),
+    get: (threadId: string): Promise<CommentThread> =>
+      http.request('GET', `v1/comment-threads/${enc(threadId)}`, { schema: CommentThreadSchema }),
+    create: (boardId: string, body: CreateCommentThreadRequest): Promise<CommentThread> =>
+      http.request('POST', `v1/boards/${enc(boardId)}/comment-threads`, {
+        body,
+        schema: CommentThreadSchema,
+      }),
+    reply: (threadId: string, body: AddCommentRequest): Promise<CommentThread> =>
+      http.request('POST', `v1/comment-threads/${enc(threadId)}/comments`, {
+        body,
+        schema: CommentThreadSchema,
+      }),
+    update: (commentId: string, body: UpdateCommentRequest): Promise<CommentThread> =>
+      http.request('PATCH', `v1/comments/${enc(commentId)}`, { body, schema: CommentThreadSchema }),
+    /** Resolves to the updated thread, or null when the whole thread was deleted (204). */
+    remove: async (commentId: string): Promise<CommentThread | null> => {
+      const thread = await http.request<CommentThread | undefined>(
+        'DELETE',
+        `v1/comments/${enc(commentId)}`,
+        { schema: CommentThreadSchema },
+      );
+      return thread ?? null;
+    },
+    resolve: (threadId: string): Promise<CommentThread> =>
+      http.request('POST', `v1/comment-threads/${enc(threadId)}/resolve`, {
+        schema: CommentThreadSchema,
+      }),
+    reopen: (threadId: string): Promise<CommentThread> =>
+      http.request('POST', `v1/comment-threads/${enc(threadId)}/reopen`, {
+        schema: CommentThreadSchema,
+      }),
+    seen: (threadId: string): Promise<void> =>
+      http.request('POST', `v1/comment-threads/${enc(threadId)}/seen`),
+    mentionable: (boardId: string, q: string): Promise<MentionableUserList> =>
+      http.request('GET', `v1/boards/${enc(boardId)}/mentionable-users`, {
+        query: { q },
+        schema: MentionableUserListSchema,
+      }),
+  };
+}
+
+export type CommentsApi = ReturnType<typeof createCommentsApi>;
