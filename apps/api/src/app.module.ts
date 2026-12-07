@@ -12,6 +12,7 @@ import { MindMapsModule } from './modules/mindmaps/mindmaps.module';
 import { CollaborationModule } from './modules/collaboration/collaboration.module';
 import { HealthModule } from './modules/health/health.module';
 import { IdentityModule } from './modules/identity/identity.module';
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { WorkspacesModule } from './modules/workspaces/workspaces.module';
 import { AccessTokenGuard } from './modules/identity/presentation/access-token.guard';
 import { LoggerModule } from './shared/infrastructure/logging/logger.module';
@@ -63,6 +64,7 @@ import { SharedModule } from './shared/shared.module';
     CanvasModule,
     MindMapsModule,
     CollaborationModule,
+    NotificationsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

@@ -25,6 +25,7 @@ export class NotificationPusher {
         this.readModel.get(notificationId),
         this.readModel.unreadCount(userId),
       ]);
+      if (!notification) return;
       this.channel.emitToUser(userId, ServerEvent.notificationCreated, {
         notification,
         unreadCount,

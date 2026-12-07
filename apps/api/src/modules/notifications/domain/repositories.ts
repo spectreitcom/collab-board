@@ -33,7 +33,8 @@ export interface NotificationReadModel {
   /** Newest first; the cursor is the id of the last item of the previous page. */
   list(userId: string, query: NotificationListParams): Promise<NotificationList>;
   unreadCount(userId: string): Promise<number>;
-  get(id: string): Promise<NotificationContract>;
+  /** Null when the notification no longer exists (e.g. deleted between commit and push). */
+  get(id: string): Promise<NotificationContract | null>;
 }
 
 export type NotificationListParams = Pick<NotificationListQuery, 'cursor'> & {
