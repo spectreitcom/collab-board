@@ -6,6 +6,8 @@ import { useNavigate } from '@tanstack/react-router';
 import { X } from 'lucide-react';
 import { useState } from 'react';
 
+import { boardKeys } from '~/features/boards/queries';
+import { workspaceKeys } from '~/features/workspaces/queries';
 import { apiErrorMessage } from '~/lib/api-errors';
 import { boardsApi, notificationsApi, workspacesApi } from '~/services/api-client';
 
@@ -54,10 +56,16 @@ export function NotificationItem({
     mutationFn: async (): Promise<() => Promise<void>> => {
       if (n.type === 'BOARD_INVITATION') {
         const { boardId } = await boardsApi.acceptInvitationById(n.data.invitationId);
+        // Joining may add a workspace (guest) as well as the board: refresh the cached lists first.
+        await Promise.all([
+          qc.invalidateQueries({ queryKey: boardKeys.all }),
+          qc.invalidateQueries({ queryKey: workspaceKeys.all }),
+        ]);
         return () => navigate({ to: '/boards/$boardId', params: { boardId } });
       }
       if (n.type === 'WORKSPACE_INVITATION') {
         const { workspaceId } = await workspacesApi.acceptInvitationById(n.data.invitationId);
+        await qc.invalidateQueries({ queryKey: workspaceKeys.all });
         return () => navigate({ to: '/workspaces/$workspaceId', params: { workspaceId } });
       }
       throw new Error('Not an invitation');

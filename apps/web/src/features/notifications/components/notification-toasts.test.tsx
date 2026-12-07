@@ -41,4 +41,14 @@ describe('notification toasts', () => {
     });
     expect(onDismiss).toHaveBeenCalledWith('1');
   });
+
+  it('does not dismiss after unmount', () => {
+    const onDismiss = vi.fn();
+    const { unmount } = render(<NotificationToasts toasts={[make('1')]} onDismiss={onDismiss} />);
+    unmount();
+    act(() => {
+      vi.advanceTimersByTime(TOAST_DURATION_MS * 2);
+    });
+    expect(onDismiss).not.toHaveBeenCalled();
+  });
 });
