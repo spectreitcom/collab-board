@@ -26,12 +26,12 @@ mentions and replies, so the module must make new notification types cheap to ad
     Permissions given by accepting an invitation or opening a share link do not notify: the user did that themselves.
   - Accepting an invitation marks its notifications as read: `boards.board-invitation-accepted` by `subjectId`.
     `workspaces.member-joined` carries no invitation id today, and it is also raised when someone joins as a guest
-    through a board invitation or share link. *(Agent's call:)* `AcceptWorkspaceInvitation` adds an optional
+    through a board invitation or share link. _(Agent's call:)_ `AcceptWorkspaceInvitation` adds an optional
     `invitationId` to the event, and only events with it mark notifications read.
-  - *(Agent's call:)* re-inviting the same address revokes the earlier invitation without an event. When the consumer
+  - _(Agent's call:)_ re-inviting the same address revokes the earlier invitation without an event. When the consumer
     creates an invitation notification, it marks the recipient's earlier unread invitation notifications for the same
     workspace or board as read (and pushes `notification:read`), so the badge does not count dead invitations.
-  - *(Agent's call:)* `BOARD_PERMISSION_CHANGED` is sent for every explicit DIRECT grant, change or removal, without
+  - _(Agent's call:)_ `BOARD_PERMISSION_CHANGED` is sent for every explicit DIRECT grant, change or removal, without
     checking effective access. The text names the explicit role ("You are now a Commenter on …", "Your role on … was
     removed").
 - Commands / queries (spec 17): `CreateNotification` (internal, used by consumers), `MarkNotificationAsRead`,
@@ -50,16 +50,16 @@ mentions and replies, so the module must make new notification types cheap to ad
   - `notification:created` `{ notification }`: also used by other tabs.
   - `notification:read` `{ ids } | { all: true }` and `notification:deleted` `{ id }`: keep the badge consistent
     across tabs and devices.
-  The push happens only after the creating transaction commits. There is no replay protocol: on (re)connect the
-  client refetches the count and the first page.
-  The existing `USER_CHANNEL` port (unused today) is re-pointed at this namespace. The board namespace stops joining
-  user rooms, so a tab never receives the same event twice.
+    The push happens only after the creating transaction commits. There is no replay protocol: on (re)connect the
+    client refetches the count and the first page.
+    The existing `USER_CHANNEL` port (unused today) is re-pointed at this namespace. The board namespace stops joining
+    user rooms, so a tab never receives the same event twice.
 - **Web (`apps/web/src/features/notifications`):**
   - The connection opens once in the `_authenticated` layout (client only, never during SSR).
   - A bell with an unread badge (`99+` cap) in the app-shell header (and in the board editor's top bar if the editor hides that header).
   - A popover lists notifications newest first, with "Load more". Each item shows the actor, a one-line text, the
     relative time and an unread dot.
-  - Clicking an item marks it read and navigates: permission change → the board. *(Agent's call:)* invitation
+  - Clicking an item marks it read and navigates: permission change → the board. _(Agent's call:)_ invitation
     items act only through their **Accept** button (a body click only marks them read); after accepting, the app
     navigates to the board or workspace. If the invitation was revoked, expired or already used, the API error
     message is shown inline and the item is marked read.
@@ -95,6 +95,7 @@ mentions and replies, so the module must make new notification types cheap to ad
 ## Approaches
 
 Delivery:
+
 - **A. Separate `/notifications` Socket.IO namespace, opened app-wide (picked).** The editor connection is
   untouched. A tab on a board holds two connections, which is fine at this scale.
 - B. One app-wide connection shared with the editor: cleaner, but rewrites `board-session.ts` and its reconnect

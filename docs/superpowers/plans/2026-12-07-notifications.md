@@ -6,6 +6,7 @@
 pushed live to a user's tabs over a dedicated Socket.IO namespace, with a bell in the web app.
 
 **Architecture:**
+
 - A new NestJS module `notifications` follows the usual layout (domain / application / infrastructure /
   presentation).
 - Outbox consumers write rows idempotently, using the `(source_event_id, user_id)` unique index, and push after
@@ -43,7 +44,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 1. **Re-inviting an address.** The recipient must end up with one unread invitation notification, not two. Test in
    Task 4.
 2. **Board invitation accepted by a guest.** Accepting a board invitation raises `workspaces.member-joined` without
-   `invitationId`, and that must not mark a pending *workspace* invitation notification as read. Test in Task 4.
+   `invitationId`, and that must not mark a pending _workspace_ invitation notification as read. Test in Task 4.
 3. **Outbox redelivery.** The same event handled twice creates one row and pushes at most what one creation pushes.
    Test in Task 4.
 4. **Another user's notification id.** `PATCH /notifications/:id/read` and `DELETE /notifications/:id` return 404,
@@ -56,6 +57,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 ### Task 1: Accept a workspace invitation by id; `invitationId` on `member-joined`
 
 **Files:**
+
 - Modify: `apps/api/src/modules/workspaces/domain/workspace.events.ts` (`WorkspaceMemberJoined`)
 - Modify: `apps/api/src/modules/workspaces/domain/workspace.ts` (`join(...)`)
 - Modify: `apps/api/src/modules/workspaces/application/commands.ts` (`AcceptWorkspaceInvitation*`)
@@ -64,6 +66,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 - Test: `apps/api/test/workspaces-boards.int-spec.ts`, `apps/api/src/modules/workspaces/domain/*.spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - The payload of `workspaces.member-joined` gains `invitationId: string | null`. It is set only by accepting a
     workspace invitation. `WorkspaceEnrollment` passes `null`.
@@ -79,7 +82,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
     - Another user gets 403/422 with `INVITATION_EMAIL_MISMATCH`.
     - A second accept is rejected, with the same code as the token route.
 - [ ] **Step 2: Run `pnpm --filter @board/api test -- workspace` and `pnpm --filter @board/api test:integration -- workspaces-boards`.**
-  Expected: the new tests fail.
+      Expected: the new tests fail.
 - [ ] **Step 3: Implement.**
   - Add a `findById` lookup path to the handler. The repository already has `findById`.
   - Thread `invitationId` through `Workspace.join(userId, role, invitedBy, now, invitationId: string | null = null)`.
@@ -90,12 +93,14 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 ### Task 2: Notifications domain and application layer
 
 **Files:**
+
 - Create: `apps/api/src/modules/notifications/domain/notification.ts`, `notification.exceptions.ts`,
   `repositories.ts`, `index.ts`, `notification.spec.ts`
 - Create: `apps/api/src/modules/notifications/application/commands.ts`, `queries.ts`, `notification-pusher.ts`,
   `index.ts`, `commands.spec.ts`
 
 **Interfaces:**
+
 - Produces (domain):
   - `type NotificationKind = 'WORKSPACE_INVITATION' | 'BOARD_INVITATION' | 'USER_MENTION' | 'COMMENT_REPLY' | 'BOARD_PERMISSION_CHANGED'`.
   - `class Notification`:
@@ -141,6 +146,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 ### Task 3: Persistence, REST and module wiring
 
 **Files:**
+
 - Create: `apps/api/src/modules/notifications/infrastructure/prisma-notification.repository.ts`,
   `prisma-notification.read-model.ts`
 - Create: `apps/api/src/modules/notifications/presentation/notifications.controller.ts`
@@ -149,6 +155,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 - Test: `apps/api/test/notifications.int-spec.ts`
 
 **Interfaces:**
+
 - Consumes: Task 2 ports and commands.
 - Produces REST:
   - `GET /notifications?cursor&limit&unreadOnly` → `NotificationList`.
@@ -161,26 +168,28 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
   transaction.
 
 - [ ] **Step 1: Write failing int tests** in `notifications.int-spec.ts`. Seed rows with `t.sql(...)` inserts for two
-  users.
+      users.
   - List: newest first, `nextCursor` pages correctly with `limit=1`, and `unreadOnly=true` filters.
   - The count matches the number of unread rows.
   - Read, read-all and delete change only the caller's rows.
   - Another user's id → 404 `NOTIFICATION_NOT_FOUND` on PATCH and DELETE (Review Focus 4).
 - [ ] **Step 2: Run `pnpm --filter @board/api test:integration -- notifications`.** Expected: FAIL.
 - [ ] **Step 3: Implement the repository, read model, controller (Swagger tags as in other controllers) and module.**
-  Register the module in `AppModule`.
+      Register the module in `AppModule`.
 - [ ] **Step 4: Re-run.** Expected: PASS.
 - [ ] **Step 5: Commit.** Message: `feat(api): notifications REST endpoints`.
 
 ### Task 4: Outbox consumers
 
 **Files:**
+
 - Create: `apps/api/src/modules/notifications/application/consumers/invitation-notifications.ts`,
   `permission-notifications.ts`, `consumers.spec.ts`
 - Modify: `apps/api/src/modules/notifications/notifications.module.ts`
 - Test: `apps/api/test/notifications.int-spec.ts`
 
 **Interfaces:**
+
 - Consumes:
   - `DeliveredEvent` payloads.
   - `workspaces.member-invited`: `{ invitationId, workspaceId, email, role, actorId }`.
@@ -229,6 +238,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 ### Task 5: `/notifications` Socket.IO namespace
 
 **Files:**
+
 - Create: `apps/api/src/shared/presentation/realtime/socket-auth.ts` (shared handshake middleware, moved out of
   `BoardGateway.afterInit`)
 - Create: `apps/api/src/modules/notifications/presentation/notifications.gateway.ts`
@@ -241,6 +251,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 - Test: `apps/api/test/notifications.int-spec.ts`, `apps/api/test/collaboration.int-spec.ts`
 
 **Interfaces:**
+
 - Produces:
   - `createSocketAuthMiddleware(sessions: SessionAuthenticator, users: UserDirectory, logger: Logger): (socket, next) => void`.
     It sets `socket.data.userId`, `sessionId` and `displayName`. Unauthenticated connections get
@@ -261,15 +272,16 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
   - An unauthenticated connection to the namespace fails with `UNAUTHENTICATED`.
   - In `collaboration.int-spec.ts`, keep all existing tests green.
 - [ ] **Step 2: Run `pnpm --filter @board/api test:integration -- notifications collaboration`.** Expected: the new
-  tests fail.
+      tests fail.
 - [ ] **Step 3: Implement.** Extract the middleware, add the gateway, move `USER_CHANNEL`, and remove the user room
-  from the board gateway.
+      from the board gateway.
 - [ ] **Step 4: Re-run, then run `pnpm --filter @board/api test`.** Expected: PASS.
 - [ ] **Step 5: Commit.** Message: `feat(api): /notifications namespace delivers notifications live`.
 
 ### Task 6: Web data layer (API client, socket, query cache)
 
 **Files:**
+
 - Modify: `packages/api-client/src/endpoints.ts`, `index.ts`
 - Create: `packages/api-client/src/notifications.test.ts`
 - Modify: `apps/web/src/services/api-client.ts` (export `notificationsApi`)
@@ -279,6 +291,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
   Mount the socket hook client-only.
 
 **Interfaces:**
+
 - Produces:
   - `createNotificationsApi(http)` with:
     - `list(query?: NotificationListQuery): Promise<NotificationList>`.
@@ -303,7 +316,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
     - `applyChanged({ unreadCount: 3 })` sets the count to 3.
     - `applyLocalRead` flips `read`.
 - [ ] **Step 2: Run `pnpm --filter @board/api-client test` and `pnpm --filter @board/web test -- notifications`.**
-  Expected: FAIL.
+      Expected: FAIL.
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Re-run.** Expected: PASS.
 - [ ] **Step 5: Commit.** Message: `feat(web): notifications data layer and live socket`.
@@ -311,6 +324,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 ### Task 7: Bell, list, accept and toast UI
 
 **Files:**
+
 - Modify: `packages/ui/package.json`: add `@radix-ui/react-popover`, pinned to the exact latest version whose peers
   accept React 19 (check with `pnpm view`).
 - Create: `packages/ui/src/components/popover.tsx`, exported from the package index
@@ -321,12 +335,13 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 - Test: `apps/web/e2e/stack/notifications.spec.ts`
 
 **Interfaces:**
+
 - Consumes: Task 6.
 - Produces: `notificationText(n: Notification): string`. Exact copy:
   - `WORKSPACE_INVITATION`: `${actor} invited you to the workspace "${workspaceName}" as ${Role}`.
   - `BOARD_INVITATION`: `${actor} invited you to the board "${boardName}" as ${Role}`.
   - `BOARD_PERMISSION_CHANGED`: `You are now ${a/an Role} on "${boardName}"`, or `Your role on "${boardName}" was
-    removed` when the role is null.
+removed` when the role is null.
   - `USER_MENTION`: `${actor} mentioned you on "${boardName}": ${excerpt}`.
   - `COMMENT_REPLY`: `${actor} replied on "${boardName}": ${excerpt}`.
   - `actor` falls back to `Someone`.
@@ -352,7 +367,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
     - **Accept** navigates to `/boards/…` and the badge disappears.
     - Wait for `html[data-hydrated="true"]` after each `goto`.
 - [ ] **Step 2: Run `pnpm --filter @board/web test -- notification` and `pnpm --filter @board/web test:e2e:stack -- notifications`**
-  (the Compose stack must be running). Expected: FAIL.
+      (the Compose stack must be running). Expected: FAIL.
 - [ ] **Step 3: Implement the components.**
 - [ ] **Step 4: Re-run both.** Expected: PASS.
 - [ ] **Step 5: Commit.** Message: `feat(web): notification bell, list, accept and toasts`.
@@ -360,6 +375,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 ### Task 8: Documentation and full verification
 
 **Files:**
+
 - Modify:
   - `docs/API.md` (notification routes and workspace accept-by-id)
   - `docs/WEBSOCKET_PROTOCOL.md` (the `/notifications` namespace and its events; the board namespace no longer
@@ -371,7 +387,7 @@ Radix UI, Jest (API), Vitest (web/packages), Playwright.
 
 - [ ] **Step 1: Update the docs.**
 - [ ] **Step 2: Run `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build`.** Expected: all
-  green.
+      green.
 - [ ] **Step 3: Run `pnpm test:integration`.** Expected: all green. On a slow host, record any timeouts honestly in
-  PROGRESS.
+      PROGRESS.
 - [ ] **Step 4: Commit.** Message: `docs: 8.2 notifications progress`.

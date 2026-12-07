@@ -15,7 +15,7 @@ are for **whiteboards only**. On mind maps COMMENTER keeps behaving like VIEWER.
   `onDelete: Cascade`, like canvas tables. Boards are only soft-deleted today, so the cascade is for a future hard
   delete; threads of a deleted board are unreachable because board access fails.
   - Thread: `id, boardId, elementId?, x, y, detachedX?, detachedY?, status (OPEN | RESOLVED), createdBy, createdAt,
-    resolvedAt, resolvedBy, version`.
+resolvedAt, resolvedBy, version`.
     - With an element: `x, y` are the offset from the element's `x, y` (board units, rotation ignored), so the pin
       moves with the element.
     - Without one: `x, y` are board coordinates.
@@ -33,9 +33,9 @@ are for **whiteboards only**. On mind maps COMMENTER keeps behaving like VIEWER.
   - Anyone who can view the board sees threads (VIEWER read-only).
   - COMMENTER, EDITOR and owner create threads, reply, resolve and reopen.
   - Only the author edits a comment.
-  - The author or a board manager (owner, workspace owner/admin) deletes a comment. *(Agent's call:)* the
+  - The author or a board manager (owner, workspace owner/admin) deletes a comment. _(Agent's call:)_ the
     `BoardDirectory` port's `BoardAccessSummary` gets `canManage`.
-  - Archived boards are read-only for everyone, managers included. *(Agent's call.)*
+  - Archived boards are read-only for everyone, managers included. _(Agent's call.)_
 - **Deleting:**
   - Deleting the first comment of a thread with no replies deletes the thread.
   - Any other deleted comment stays as a "Comment deleted" placeholder (soft delete) so the conversation stays
@@ -45,7 +45,7 @@ are for **whiteboards only**. On mind maps COMMENTER keeps behaving like VIEWER.
   - The thread keeps its `elementId` and its offset `x, y`. The comments module listens to the in-process
     `CanvasOperationsAppliedEvent` (its `operation.elements` include deleted elements with their final position) and,
     for deleted elements that have threads, stores element position + offset in `detachedX, detachedY`. A restore of
-    the element clears them. *(Agent's call.)*
+    the element clears them. _(Agent's call.)_
   - The event is in-process, so a crash right after the commit can miss the update. This is accepted: the pin then
     falls back to the last `detachedX/Y`, or to the board origin + offset if none was ever stored, and is still
     listed in the panel.
@@ -57,7 +57,7 @@ are for **whiteboards only**. On mind maps COMMENTER keeps behaving like VIEWER.
   - The UI renders tokens as highlighted `@Display Name`. Typing `@` opens an autocomplete from
     `mentionable-users`: everyone who can view the board (owner, explicit permissions including VIEWER, and
     workspace members when the board's visibility lets them see it). Only users who can comment may call it.
-    *(Agent's call:)* the Boards module gets a new port method listing a board's viewers.
+    _(Agent's call:)_ the Boards module gets a new port method listing a board's viewers.
   - Editing a comment notifies only users newly mentioned in the edit.
 - **Notifications** (through the outbox, consumed by the 8.2 module; the consumer re-checks board access at delivery):
   - `USER_MENTION` to each mentioned user.
@@ -66,7 +66,7 @@ are for **whiteboards only**. On mind maps COMMENTER keeps behaving like VIEWER.
   - `subjectId` = thread id. `data`: board id and name, thread id, comment id, an excerpt (first 140 chars, mention
     tokens resolved to names).
   - Opening a thread marks the opener's notifications for it as read.
-  - *(Agent's call:)* when a thread is deleted, an outbox event removes notifications with that `subjectId`. Deleted
+  - _(Agent's call:)_ when a thread is deleted, an outbox event removes notifications with that `subjectId`. Deleted
     or edited comments leave their earlier notifications as they are. Opening `?thread=` for a missing thread shows a
     toast "This comment thread no longer exists".
   - Clicking a comment notification opens `/boards/:id?thread=<threadId>`. The editor pans to the pin and opens the
