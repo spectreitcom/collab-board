@@ -198,8 +198,10 @@ relationship whose endpoint is deleted is skipped (`RELATIONSHIP_DROPPED`) while
 `GET /boards/:id/elements[/:elementId]` from spec 20 is not implemented yet (the snapshot covers the editor's needs).
 
 Notifications (spec 17, Phase 8.2): types `WORKSPACE_INVITATION`, `BOARD_INVITATION` and `BOARD_PERMISSION_CHANGED` are created
-from outbox events (idempotent per source event and recipient); `USER_MENTION` and `COMMENT_REPLY` are in the contract and
-are created by Phase 8.3. A notification carries `id`, `type`, `read`, `createdAt`, `actor { id, displayName } | null` and a
+from outbox events (idempotent per source event and recipient); `USER_MENTION` and `COMMENT_REPLY` are created by
+Phase 8.3 from comment outbox events (data: `boardId`, `boardName`, `threadId`, `commentId`, `excerpt`; the link opens
+`/boards/:boardId?thread=:threadId`). The actor is never notified; deleting a thread deletes its notifications and
+`POST /comment-threads/:threadId/seen` marks them read. A notification carries `id`, `type`, `read`, `createdAt`, `actor { id, displayName } | null` and a
 type-specific `data` (workspace/board id and name, `invitationId`, role; for permission changes the new explicit role,
 `null` = removed). Only direct permission changes made by someone else notify; invitation notifications are marked read
 when the invitation is accepted (token or by-id route), and a re-invite marks the earlier unread invitation notifications
@@ -208,5 +210,13 @@ for the same workspace or board as read. Live delivery: [`WEBSOCKET_PROTOCOL.md`
 Real-time editing uses Socket.IO on `/socket.io` with the same commands and error contract — see
 [`WEBSOCKET_PROTOCOL.md`](WEBSOCKET_PROTOCOL.md).
 
-Remaining endpoints from spec section 20 (comments, history, templates, password reset) are
+Comments (spec 13, Phase 8.3): whiteboards only (mind maps: `422 COMMENTS_NOT_SUPPORTED`). Bodies are plain text, 1–5000
+characters after trimming (`INVALID_COMMENT_BODY`); mentions are written as `<@userId>` tokens and the server strips tokens
+of users who cannot view the board. Roles: VIEWER reads; COMMENTER, EDITOR and the owner write. An outsider gets
+`404 COMMENT_THREAD_NOT_FOUND` / `COMMENT_NOT_FOUND` identically for unknown and inaccessible ids. Live updates:
+[`WEBSOCKET_PROTOCOL.md`](WEBSOCKET_PROTOCOL.md) (`comment:thread-upserted`, `comment:thread-deleted`). Extra endpoints not in
+spec section 20: `POST /comment-threads/:threadId/seen`, `GET /boards/:boardId/mentionable-users`; `DELETE /comments/:id`
+returns `204` when the thread disappeared together with its last live comment.
+
+Remaining endpoints from spec section 20 (history, templates, password reset) are
 added as their phases are implemented.

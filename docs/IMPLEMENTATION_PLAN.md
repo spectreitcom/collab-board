@@ -228,7 +228,7 @@ Spec umieszcza undo/redo i eksport PNG w fazach 7 i 10, ale wymaga ich w MVP. Wy
 - [x] `board:access:revoked` / `board:access:changed` w trakcie sesji WS (Faza 6, rozszerzone o zmiany uprawnień).
 - [x] **8.1** Zaproszenia do tablic (e-mail; link pokazywany raz, akceptacja tylko przez adresata, goście workspace'u), share linki (tokeny jako hashe, wygasanie, bez własności, widoczność `SHARED_LINK`) — ADR-018.
 - [x] **8.2** Powiadomienia (sekcja 17): moduł Notifications, zdarzenia z outboxa → PostgreSQL, dostarczanie przez WebSocket, zaproszenia (workspace, tablica), zmiany uprawnień.
-- [ ] **8.3** Wątki komentarzy (element / współrzędne), odpowiedzi, edycja/usuwanie, rozwiązywanie, wzmianki z powiadomieniami, narzędzie **C**.
+- [x] **8.3** Wątki komentarzy (element / współrzędne), odpowiedzi, edycja/usuwanie, rozwiązywanie, wzmianki z powiadomieniami, narzędzie **C**. Tylko tablice (whiteboard): na mapach myśli COMMENTER nadal działa jak VIEWER (brak komentarzy do map).
 
 ### Faza 8b – Narzędzia diagramowe — dodana 2026-12-02 na prośbę użytkownika
 
@@ -263,7 +263,7 @@ diagramy są wyłącznie rysunkiem (bez generowania SQL/Prisma ani importu). Ka�
 
 Osobny dokument w workspace (rodzaj tablicy `MIND_MAP`), wzorowany na XMind, z naciskiem na szybkie pisanie z
 klawiatury. Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, decyzje: ADR-020 (rozszerzenie spec
-10.1 / 36, ograniczone odstępstwo od ADR-016). COMMENTER działa jak VIEWER, dopóki nie ma komentarzy.
+10.1 / 36, ograniczone odstępstwo od ADR-016). COMMENTER działa jak VIEWER, dopóki nie ma komentarzy (od 8.3 komentuje na tablicach; na mapach myśli nadal jak VIEWER).
 
 - [x] **MM1** Fundament i pisanie z klawiatury: `Board.kind`, moduł `mindmaps` (tematy, ustawienia mapy, operacje,
       dziennik, współbieżność, zwijanie per użytkownik), `@board/mindmap-engine` (układy `MAP`, `LOGIC_RIGHT`,
@@ -323,5 +323,5 @@ Security review, optymalizacja wydajności i bazy, testy obciążeniowe współp
 
 MVP ukończone (Fazy 1–6b), Faza 7, z Fazy 8: role tablicowe oraz 8.1 (zaproszenia do tablic, share linki), Faza 8b.1
 (etykiety i groty konektorów), Faza 8b.2 (symbole schematu blokowego i „+” następnego kroku), Faza 8b.3 (encje ER) oraz Faza 8c (mapy myśli: MM1, MM2, MM2b, MM3, MM4). Fazy 8b.2 i 8b.3 są scalone do lokalnego `main`. Fazy 8b.4 i 8b.5 ukończone:
-klasa UML, diagram stanów, diagram sekwencji i procesy biznesowe (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, `feat/bpmn`, nie scalone do `main`). Faza 8.2 (powiadomienia) ukończona na gałęzi `feat/notifications` (nie scalona do `main`). Dalej:
-8.3 (komentarze i wzmianki; obsłuży też linki `?thread=` z powiadomień).
+klasa UML, diagram stanów, diagram sekwencji i procesy biznesowe (gałęzie `feat/uml-class`, `feat/uml-state`, `feat/uml-sequence`, `feat/bpmn`, nie scalone do `main`). Faza 8.2 (powiadomienia) ukończona na gałęzi `feat/notifications` (nie scalona do `main`). Faza 8.3 (komentarze i wzmianki, linki `?thread=` z powiadomień) ukończona na gałęzi `feat/comments` (nie scalona do `main`; bazuje na lokalnym `main` z 8.2, `fa3cfa3`). Dalej:
+przegląd i scalenie 8.2 + 8.3, potem pozostałe punkty Fazy 8 i Faza 9 wg planu.

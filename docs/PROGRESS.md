@@ -2089,3 +2089,86 @@ Spec: `docs/superpowers/specs/2026-12-07-notifications-design.md`, plan: `docs/s
 
 **Następny krok:** końcowe review gałęzi `feat/notifications` i scalenie do `main` (po zgodzie użytkownika); potem 8.3
 (komentarze i wzmianki — obsługa linków `?thread=`), 8b.2+ wg planu.
+
+## Faza 8.3 – Komentarze i wzmianki — ukończone (2026-12-07)
+
+Gałąź `feat/comments` (worktree `.claude/worktrees/comments`, baza `fa3cfa3` = lokalny `main` z fazą 8.2), nie scalona do
+`main`. Spec: `docs/superpowers/specs/2026-12-07-comments-design.md`, plan: `docs/superpowers/plans/2026-12-07-comments.md`.
+
+**Zmiany:**
+
+- **Kontrakty, schemat, port widzów** (`953a3cc`): `@board/contracts` (`CommentThread`, żądania, `MentionableUser`,
+  zdarzenia `comment:*`), migracja `20261207112713_comments` (`comment_threads`, `comments`, `comment_mentions`),
+  `BoardAccessSummary.canManage`/`archived` i port wyliczający widzów tablicy (`WorkspaceDirectory.listMembers`).
+- **Domena** (`913399d`): agregat `CommentThread` z komentarzami, status OPEN/RESOLVED, miękkie usuwanie komentarza
+  (zostaje placeholder), wzmianki jako tokeny `<@userId>` filtrowane do widzów, zdarzenia
+  `comment-thread-created`, `comment-added`, `comment-edited`, `comment-thread-deleted`.
+- **REST** (`8774694`, poprawka `b790d2f`): 11 tras (lista, utworzenie, odczyt, odpowiedź, `resolve`, `reopen`, `seen`,
+  edycja, usuwanie, `mentionable-users`), ponawianie zapisów przy konflikcie wersji (4 próby), identyczne 404 dla
+  nieistniejących i niedostępnych id.
+- **Powiadomienia** (`eae80cb`): konsumenci outboxa tworzą `USER_MENTION` i `COMMENT_REPLY` (link
+  `?thread=`), pomijają autora, sprawdzają dostęp odbiorcy; usunięcie wątku usuwa jego powiadomienia
+  (`deleteBySubject`), `seen` oznacza je jako przeczytane.
+- **Realtime i odpięcie pinów** (`df6ea7b`): `comment:thread-upserted` / `comment:thread-deleted` do pokoju tablicy po
+  commicie (poza strumieniem operacji kanwy); usunięcie elementu zapisuje pozycję pinu w `detachedX/Y`, przywrócenie ją
+  czyści.
+- **Web – dane** (`f8eef9d`, poprawka `34ac392`): `commentsApi` (api-client), zapytania i cache (`upsertThread` odrzuca
+  starsze wersje), `useCommentEvents`, odświeżenie listy po ponownym dołączeniu do pokoju (po zakończeniu `join`).
+- **Web – UI** (`2d2554e`, `3f6c9ae`): narzędzie `comment` (klawisz **C**), piny, kompozytor z wzmiankami, popover wątku
+  (odpowiedzi, edycja, usuwanie, resolve/reopen), panel komentarzy z filtrem, przełącznik widoczności pinów.
+- **Linki z powiadomień** (`e699ab3`, poprawka `448f2cc`): `validateSearch` (`thread`), `useThreadDeepLink` (otwarcie
+  wątku z listy lub po `GET`, jednokrotnie na montowanie, odporne na StrictMode), komunikat dla usuniętego wątku; test
+  e2e na stosie (`e2e/stack/comments.spec.ts`).
+- Dokumentacja: `API.md`, `WEBSOCKET_PROTOCOL.md`, `DATABASE.md`, `DOMAIN_MODEL.md`, `ARCHITECTURE.md`,
+  `IMPLEMENTATION_PLAN.md`.
+
+**Odstępstwa i decyzje:**
+
+- Dodatkowe endpointy poza sekcją 20 specyfikacji: `POST /comment-threads/:id/seen` (oznacza powiadomienia wątku jako
+  przeczytane) i `GET /boards/:id/mentionable-users?q=` (max 20 widzów tablicy; 403 dla VIEWER).
+- `DELETE /comments/:id` zwraca 200 z wątkiem (komentarz staje się placeholderem) albo 204, gdy wątek zniknął. Wątek jest
+  usuwany, gdy nie zostaje żaden żywy komentarz (także gdy usunięto ostatnią odpowiedź po usuniętym pierwszym komentarzu).
+- `canManage` używa `BoardAccessPolicy.canManage`: na tablicach PRIVATE właściciel/admin workspace'u, który nie zarządza
+  tablicą, nie usunie cudzych komentarzy.
+- Użytkownik tylko wspomniany nie jest uczestnikiem wątku (nie dostaje `COMMENT_REPLY`); uczestnicy to twórca wątku
+  (nawet po usunięciu jego komentarza) i autorzy żywych komentarzy. Scenariusz testu integracyjnego z planu poprawiono.
+- Odpowiedź w wątku RESOLVED jest dozwolona i nie otwiera go ponownie (spec milczy).
+- Zamiast toasta komunikaty błędów to lokalna notka edytora (`CommentsNotice`, jak `HistoryNotice`): w aplikacji nie ma
+  ogólnego mechanizmu toastów (toasty powiadomień przyjmują tylko `Notification`).
+- `BoardReadOnlyException` ma kategorię FORBIDDEN (403), a nie RULE_VIOLATION (422).
+- Dodany `WorkspaceDirectory.listMembers` oraz port `NOTIFICATION_INBOX` z `deleteBySubject` (poza briefem).
+- COMMENTER na mapach myśli nadal działa jak VIEWER (komentarze tylko na tablicach; mapy: `COMMENTS_NOT_SUPPORTED`).
+- Test e2e: B oznacza powiadomienie o zmianie roli jako przeczytane, żeby dzwonek pokazywał dokładnie `1`.
+- Brak nowych zależności i brak ADR (bez zmian technologii).
+
+**Znane braki i odroczone uwagi (z ledgera review):**
+
+- Edycja bez zmian treści nadal zwiększa `editedAt` i wysyła `CommentEdited`; `Comment.props` jest publiczne.
+- Usunięcie pojedynczego komentarza nie usuwa powiadomień o nim (tylko usunięcie wątku).
+- `mentionable-users` ładuje wszystkich widzów i filtruje w pamięci (bez paginacji); na zarchiwizowanej tablicy 403
+  bez dokumentacji; `MarkThreadSeen` ładuje cały wątek; idempotentne resolve/reopen nadal zapisuje i rozgłasza.
+- Brak testu idempotencji przy ponownym dostarczeniu zdarzenia outboxa (jeden nieudany konsument powtarza wszystkie
+  handlery zdarzenia); fragment edycji bez testu; pętla `access()` po odbiorcach.
+- Rozgłoszenia mogą dotrzeć poza kolejnością (DTO ma `version`, web odrzuca starsze); późny upsert po usunięciu może
+  przywrócić wątek do następnego odświeżenia; brak testu ponowienia w handlerze odpinania pinów.
+- Pierwsze nieudane `join`, potem udane, nie odświeża listy; kolejność join → notify nietestowana jednostkowo.
+- UI: kompozytor nie jest przycinany do widoku; kółko myszy nad pinem nie powiększa kanwy; `CommentLayer` buduje mapę
+  elementów co klatkę; popover przy pinie poza ekranem przykleja się do krawędzi.
+- Wątek z linku, który jest RESOLVED, otwiera popover, ale bez pinu, dopóki filtr panelu nie obejmuje rozwiązanych; mapy
+  myśli zostawiają `?thread` w URL; w dev pod StrictMode `done()`/`get` mogą wykonać się dwa razy.
+- Nazwa `useCommentComposerStore` obejmuje cały stan UI komentarzy; edytor kanwy importuje store komentarzy (sprzężenie).
+
+**Weryfikacja (worktree `feat/comments`, HEAD `448f2cc` + zmiany dokumentacji):**
+
+| Sprawdzenie                                                                   | Wynik                                                                                                                                                                                              |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build` | OK (kod 0): lint 14/14 (web: 0 błędów, 7 ostrzeżeń), typecheck 13/13, build 7/7; web 1002 (97 plików), api 364, mindmap-engine 442, canvas-engine 129, contracts 114, api-client 28, ui 7, utils 6 |
+| `pnpm test:integration` (Docker, Testcontainers)                              | OK — 14 zestawów / 155 testów (79 s); bez timeoutów i ponownych uruchomień                                                                                                                         |
+| Playwright full-stack `comments.spec.ts` (2) + `notifications.spec.ts` (1)    | OK — 3/3 (14 s) na osobnym stosie (projekt Compose `cmt-e2e`, `127.0.0.1:8089`), potem `down -v` tylko jego i usunięcie obrazów `cmt-e2e/*`                                                        |
+| Ręczne sprawdzenie w przeglądarce (kompozytor, pozycja pinów, klawiatura)     | Nie wykonano                                                                                                                                                                                       |
+
+Uwaga: pierwsze uruchomienie łańcucha sprawdzeń zatrzymało się na `format:check` (niesformatowany `docs/DATABASE.md`);
+po `prettier --write` cały łańcuch przeszedł.
+
+**Następny krok:** przegląd końcowy gałęzi `feat/comments` i scalenie do `main` (po zgodzie użytkownika), ręczne sprawdzenie
+komentarzy w przeglądarce; potem pozostałe punkty Fazy 8, 8b+ i Faza 9 wg planu.

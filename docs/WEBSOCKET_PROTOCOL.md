@@ -47,9 +47,20 @@ REST and reconnect.
 | `selection:updated`         | `{ boardId, connectionId, userId, elementIds }`   | Board room except the sender                                     |
 | `board:access:changed`      | `{ boardId, canEdit }`                            | Connections whose permissions were re-checked                    |
 | `board:access:revoked`      | `{ boardId }`                                     | Connections that lost access (removed from the room)             |
+| `comment:thread-upserted`   | `{ thread: CommentThread }`                       | Board room, after a comment write committed (Phase 8.3)          |
+| `comment:thread-deleted`    | `{ boardId, threadId }`                           | Board room, after a thread was deleted (Phase 8.3)               |
 
 `presence:updated` is reserved in the contracts and not sent yet. `element:preview` (live drag previews) is not
 implemented: drags are committed when they end.
+
+### Comment events (Phase 8.3)
+
+Comment threads are written over REST only (`docs/API.md`); the socket just announces the result to the board room.
+Comments stay out of the canvas operation stream: no revision and no journal entry. After a write commits, the server
+reads the thread again and sends the full `CommentThread` (it carries `version`, so clients drop an older copy that
+arrives late); a thread that is gone (or vanished before it could be read) is announced with `comment:thread-deleted`.
+Broadcasts are best effort: a failure is logged, and clients refetch the thread list after `board:join` on reconnect.
+Threads of a board are only sent to members of its room, which already require view access. Mind maps have no comments.
 
 ## Client algorithm
 

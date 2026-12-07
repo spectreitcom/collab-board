@@ -56,6 +56,7 @@ src/
     ├── assets/                 uploads to S3-compatible storage, link previews (ADR-013)
     ├── canvas/                 canvas elements, board revisions, operation journal (ADR-009, ADR-010)
     ├── collaboration/          Socket.IO gateway, board rooms, presence (ADR-007, ADR-008, ADR-012)
+    ├── comments/               comment threads on whiteboards, mentions; realtime via `comment:*` events (spec 13)
     └── notifications/          in-app notifications from outbox events, `/notifications` Socket.IO namespace (spec 17)
 ```
 

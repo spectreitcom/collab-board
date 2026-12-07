@@ -13,7 +13,7 @@
 | Canvas              | Core           | Elements, geometry, board content           | `modules/canvas`        | 5     | Contracts only (Phase 4) |
 | Collaboration       | Core           | Real-time synchronization, presence         | `modules/collaboration` | 6     | Planned                  |
 | Sharing             | Supporting     | Board permissions, invitations, share links | `modules/sharing`       | 8     | Planned                  |
-| Comments            | Supporting     | Threads, replies, mentions                  | `modules/comments`      | 8     | Planned                  |
+| Comments            | Supporting     | Threads, replies, mentions                  | `modules/comments`      | 8.3   | Done (whiteboards only)  |
 | Notifications       | Supporting     | User notifications                          | `modules/notifications` | 8     | Planned                  |
 | Assets              | Supporting     | Uploaded files (S3), link previews          | `modules/assets`        | 4b/9  | Partial (images)         |
 | Mindmaps            | Core           | Mind map topics, operations, view state     | `modules/mindmaps`      | 8c    | MM1–MM2 done (ADR-020)   |
@@ -245,7 +245,8 @@ Transient collaboration state only (spec 11); canvas changes always go through t
 
 Content of `MIND_MAP` boards. Access follows the board through `BoardDirectory` (`MindMapAccess`, like `CanvasAccess`):
 view for snapshots, changes and the own view state, edit for operations; whiteboards are rejected
-(`WRONG_BOARD_KIND`). COMMENTER acts as VIEWER until comments exist.
+(`WRONG_BOARD_KIND`). COMMENTER acts as VIEWER: comments exist only on whiteboards (Phase 8.3), so the role has no effect on
+mind maps.
 
 **Aggregates:**
 
@@ -325,6 +326,35 @@ the board copy; new ids, the copy starts at revision 1 with one `COPY` journal e
 references). Branch copy / paste and Markdown import / export are pure functions of `@board/mindmap-engine`
 (`serializeBranches`, `instantiateBranches`, `importOutline`, `exportMarkdown`); the web client turns them into one
 undoable edit. Focus and zen are local UI state, never saved or undone (ADR-020, MM4 addendum).
+
+### Comments (`apps/api/src/modules/comments`) — Phase 8.3
+
+Discussion threads pinned to a whiteboard element or point. Mind maps are rejected (`COMMENTS_NOT_SUPPORTED`).
+
+**Aggregate `CommentThread`** (root; owns `Comment` entities): `boardId`, optional `elementId` with an offset `x/y` (board
+coordinates without an element), `status` OPEN/RESOLVED, `detachedX/Y`, `version`. Comment bodies are plain text of 1–5000
+characters (trimmed); mentions are `<@userId>` tokens kept in the body and a `CommentMention` row per mentioned user.
+Rules:
+
+- Creating a thread and replying need comment access (EDITOR, COMMENTER, or the owner); resolving, reopening and reading need
+  the same (reading: view). Only the author edits a comment. The author or a board manager deletes it
+  (`canManage` reuses `BoardAccessPolicy.canManage`, so on PRIVATE boards workspace owners/admins who do not manage the board
+  cannot delete other people's comments). Archived boards are read-only (`BOARD_READ_ONLY`).
+- Mentions of users who cannot view the board are dropped when the comment is written or edited.
+- Deleting a comment keeps it as a placeholder; when no live comment remains the whole thread is deleted.
+- Replying to a RESOLVED thread is allowed and does not reopen it.
+- Reply participants are the thread creator and authors of live comments. A user who was only mentioned is not a participant.
+- Deleting a canvas element stores the pin position in `detachedX/Y` (handler on `CanvasOperationsAppliedEvent`); restoring
+  the element clears it.
+- Every change increments `version`; concurrent writes to one thread are retried (4 attempts), then `VERSION_CONFLICT`.
+
+**Events** (outbox): `comments.comment-thread-created`, `comment-added` (carries mentioned users and reply participants,
+filtered to viewers), `comment-edited` (newly mentioned users), `comment-thread-deleted`. After every committed write an
+in-process `CommentThreadChangedEvent` makes the Collaboration module broadcast the thread. The Notifications module
+consumes the outbox events: `USER_MENTION` for newly mentioned users and `COMMENT_REPLY` for reply participants (the actor
+is never notified, recipients must still be able to view the board); notifications about a thread are deleted with it.
+`BoardAccessSummary` gained `canManage`/`archived` and the shared port lists board viewers (used for mention filtering and
+`mentionable-users`).
 
 ### Assets (`apps/api/src/modules/assets`) — images and link previews (ADR-013)
 
