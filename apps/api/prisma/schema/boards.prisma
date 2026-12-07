@@ -65,6 +65,8 @@ model Board {
   mindMapRanges        MindMapRange[]
   mindMapOperations    MindMapOperation[]
   mindMapViewStates    MindMapViewState[]
+  /// Comments context (comments.prisma); removed with the board.
+  commentThreads       CommentThread[]
 
   /// Workspace board lists filtered by status, newest first.
   @@index([workspaceId, status, updatedAt])

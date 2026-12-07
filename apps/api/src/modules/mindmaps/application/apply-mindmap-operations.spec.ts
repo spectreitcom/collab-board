@@ -294,8 +294,11 @@ function setup(canEdit = true) {
         canView: true,
         canEdit,
         canComment: canEdit,
+        canManage: false,
+        archived: false,
       });
     },
+    viewers: () => Promise.resolve([]),
     describe: () => Promise.resolve(null),
   };
   const tx: TransactionManager = {
@@ -1508,7 +1511,10 @@ describe('GetMindMapChangesHandler', () => {
           canView: true,
           canEdit: false,
           canComment: false,
+          canManage: false,
+          archived: false,
         }),
+      viewers: () => Promise.resolve([]),
       describe: () => Promise.resolve(null),
     };
     const handler = new GetMindMapChangesHandler(new MindMapAccess(directory), readModel);

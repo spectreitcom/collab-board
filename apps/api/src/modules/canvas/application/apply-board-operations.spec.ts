@@ -112,9 +112,12 @@ function setup(canEdit = true) {
               canView: true,
               canEdit,
               canComment: canEdit,
+              canManage: false,
+              archived: false,
             }
           : null,
       ),
+    viewers: () => Promise.resolve([]),
     describe: () => Promise.resolve(null),
   };
   const tx: TransactionManager = {

@@ -8,6 +8,7 @@ import type {
   Workspace,
 } from '@board/contracts';
 
+import { BOARD_DIRECTORY, type BoardDirectory } from '../src/shared/application';
 import { bodyOf, errorOf, signUp, type TestUser } from './support/http';
 import { startTestApp, type TestApp } from './support/test-app';
 
@@ -183,5 +184,57 @@ describe('Board permissions (spec 12)', () => {
         `select count(*) from outbox_events where event_type like 'boards.board-permission-%' and aggregate_id = '${board.id}'`,
       ),
     ).toEqual(['3']);
+  });
+  it('viewers lists owner, explicit roles and workspace members by visibility', async () => {
+    const { owner, member, guest, outsider, board, privateBoard } = await setup();
+    const directory = t.app.get<BoardDirectory>(BOARD_DIRECTORY, { strict: false });
+    const sorted = (ids: string[]) => [...ids].sort();
+
+    // WORKSPACE visibility: owner and plain members; guests and non-members are excluded.
+    expect(sorted(await directory.viewers(board.id))).toEqual(sorted([owner.id, member.id]));
+    // PRIVATE: only the owner.
+    expect(await directory.viewers(privateBoard.id)).toEqual([owner.id]);
+
+    // An explicit role adds a guest, also on a private board; never a non-member.
+    await owner
+      .post(`/boards/${board.id}/permissions`, { userId: guest.id, role: 'VIEWER' })
+      .expect(201);
+    await owner
+      .post(`/boards/${privateBoard.id}/permissions`, { userId: member.id, role: 'COMMENTER' })
+      .expect(201);
+    expect(sorted(await directory.viewers(board.id))).toEqual(
+      sorted([owner.id, member.id, guest.id]),
+    );
+    expect(sorted(await directory.viewers(privateBoard.id))).toEqual(sorted([owner.id, member.id]));
+    expect(await directory.viewers(randomUUID())).toEqual([]);
+    expect(await directory.viewers('not-an-id')).toEqual([]);
+    void outsider;
+  });
+
+  it('access reports canManage and archived', async () => {
+    const { owner, member, board } = await setup();
+    const directory = t.app.get<BoardDirectory>(BOARD_DIRECTORY, { strict: false });
+
+    expect(await directory.access(board.id, owner.id)).toMatchObject({
+      canManage: true,
+      archived: false,
+      canComment: true,
+    });
+    expect(await directory.access(board.id, member.id)).toMatchObject({
+      canManage: false,
+      archived: false,
+    });
+    await owner.post(`/boards/${board.id}/archive`).expect(201);
+    expect(await directory.access(board.id, owner.id)).toMatchObject({
+      canView: true,
+      canComment: false,
+      canManage: true,
+      archived: true,
+    });
+    expect(await directory.access(board.id, member.id)).toMatchObject({
+      canView: true,
+      canEdit: false,
+      archived: true,
+    });
   });
 });

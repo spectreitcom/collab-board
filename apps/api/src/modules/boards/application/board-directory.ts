@@ -1,7 +1,18 @@
 import { Inject, Injectable } from '@nestjs/common';
 
-import type { BoardAccessSummary, BoardDirectory } from '../../../shared/application';
-import { BoardId, BoardNotFoundException, BOARD_REPOSITORY, type BoardRepository } from '../domain';
+import {
+  WORKSPACE_DIRECTORY,
+  type BoardAccessSummary,
+  type BoardDirectory,
+  type WorkspaceDirectory,
+} from '../../../shared/application';
+import {
+  BoardAccessPolicy,
+  BoardId,
+  BoardNotFoundException,
+  BOARD_REPOSITORY,
+  type BoardRepository,
+} from '../domain';
 import { BoardAccess } from './board-access';
 
 /** Publishes the effective board permissions (BoardAccessPolicy) to other modules. */
@@ -10,6 +21,7 @@ export class BoardAccessDirectory implements BoardDirectory {
   constructor(
     private readonly boards: BoardAccess,
     @Inject(BOARD_REPOSITORY) private readonly repository: BoardRepository,
+    @Inject(WORKSPACE_DIRECTORY) private readonly workspaces: WorkspaceDirectory,
   ) {}
 
   async describe(
@@ -31,10 +43,33 @@ export class BoardAccessDirectory implements BoardDirectory {
         canView: permissions.canView,
         canEdit: permissions.canEdit,
         canComment: permissions.canComment,
+        canManage: permissions.canManage,
+        archived: board.status === 'ARCHIVED',
       };
     } catch (error) {
       if (error instanceof BoardNotFoundException) return null;
       throw error;
     }
+  }
+
+  /**
+   * Same rules as `access` (BoardAccessPolicy + workspace membership), evaluated for every workspace member.
+   * Owner and explicit-permission holders are included only while they are workspace members, as in `access`.
+   */
+  async viewers(rawBoardId: string): Promise<string[]> {
+    const id = BoardId.parse(rawBoardId);
+    const board = id ? await this.repository.findById(id) : null;
+    if (!board || board.status === 'DELETED') return [];
+    const members = await this.workspaces.listMembers(board.workspaceId);
+    return members
+      .filter(
+        (member) =>
+          BoardAccessPolicy.evaluate(board, {
+            userId: member.userId,
+            workspaceRole: member.role,
+            explicitRole: board.explicitRole(member.userId),
+          }).canView,
+      )
+      .map((member) => member.userId);
   }
 }

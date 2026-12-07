@@ -1,0 +1,67 @@
+// Comments bounded context (spec section 13). Owned by apps/api/src/modules/comments.
+// Rows belong to a board (foreign keys with cascade): threads have no meaning without their board.
+// User ids reference users.id (Identity context) without a foreign key.
+
+enum CommentThreadStatus {
+  OPEN
+  RESOLVED
+
+  @@map("comment_thread_status")
+}
+
+/// A discussion pinned to a whiteboard element or point. With an element, x/y are the offset from the element's
+/// x/y (board units); without one they are board coordinates.
+model CommentThread {
+  id         String              @id @db.Uuid
+  boardId    String              @map("board_id") @db.Uuid
+  /// Not a foreign key: the element may be soft-deleted (and later restored) while the thread stays.
+  elementId  String?             @map("element_id") @db.Uuid
+  x          Float
+  y          Float
+  /// Element position stored when the element was deleted (the pin is "detached"); cleared on restore.
+  detachedX  Float?              @map("detached_x")
+  detachedY  Float?              @map("detached_y")
+  status     CommentThreadStatus @default(OPEN)
+  createdBy  String              @map("created_by") @db.Uuid
+  createdAt  DateTime            @map("created_at") @db.Timestamptz(3)
+  resolvedAt DateTime?           @map("resolved_at") @db.Timestamptz(3)
+  resolvedBy String?             @map("resolved_by") @db.Uuid
+  /// Optimistic concurrency; incremented by every change of the thread or its comments.
+  version    Int                 @default(1)
+
+  board    Board     @relation(fields: [boardId], references: [id], onDelete: Cascade)
+  comments Comment[]
+
+  @@index([boardId, status])
+  @@index([boardId, elementId])
+  @@map("comment_threads")
+}
+
+/// A plain-text comment (1-5000 chars); mentions are stored in the body as `<@userId>` tokens.
+model Comment {
+  id        String    @id @db.Uuid
+  threadId  String    @map("thread_id") @db.Uuid
+  authorId  String    @map("author_id") @db.Uuid
+  body      String
+  createdAt DateTime  @map("created_at") @db.Timestamptz(3)
+  editedAt  DateTime? @map("edited_at") @db.Timestamptz(3)
+  /// Soft deletion: the comment stays in the thread as a placeholder.
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+
+  thread   CommentThread    @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  mentions CommentMention[]
+
+  @@index([threadId, createdAt])
+  @@map("comments")
+}
+
+/// A user mentioned in a comment (only users who could view the board at that moment).
+model CommentMention {
+  commentId String @map("comment_id") @db.Uuid
+  userId    String @map("user_id") @db.Uuid
+
+  comment Comment @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@id([commentId, userId])
+  @@map("comment_mentions")
+}

@@ -29,6 +29,10 @@ export const WORKSPACE_DIRECTORY = Symbol('WorkspaceDirectory');
 export interface WorkspaceDirectory {
   membership(workspaceId: string, userId: string): Promise<WorkspaceMembershipSummary | null>;
   memberships(userId: string): Promise<WorkspaceMembershipSummary[]>;
+  /** Members of a workspace without access checks (internal use, e.g. board viewers); empty when deleted. */
+  listMembers(
+    workspaceId: string,
+  ): Promise<Array<{ userId: string; role: WorkspaceMembershipSummary['role'] }>>;
   /** Name of a workspace, without access checks (internal use, e.g. notifications); null when deleted. */
   describe(workspaceId: string): Promise<{ id: string; name: string } | null>;
 }
@@ -47,12 +51,21 @@ export interface BoardAccessSummary {
   canView: boolean;
   canEdit: boolean;
   canComment: boolean;
+  /** Owner, or workspace owner/admin (the boards module's manage right, e.g. permissions and invitations). */
+  canManage: boolean;
+  /** The board is archived (read-only for everyone). */
+  archived: boolean;
 }
 
 /** Implemented by the Boards module (BoardAccessPolicy). Returns null when the caller cannot see the board. */
 export const BOARD_DIRECTORY = Symbol('BoardDirectory');
 export interface BoardDirectory {
   access(boardId: string, userId: string): Promise<BoardAccessSummary | null>;
+  /**
+   * Ids of the users who can view the board now (same rules as `access`, without the caller): the owner, users with
+   * explicit permissions and workspace members when the visibility lets them see it. Empty for missing/deleted boards.
+   */
+  viewers(boardId: string): Promise<string[]>;
   /** Name of a board, without access checks (internal use, e.g. notifications); null when deleted. */
   describe(boardId: string): Promise<{ id: string; name: string; workspaceId: string } | null>;
 }

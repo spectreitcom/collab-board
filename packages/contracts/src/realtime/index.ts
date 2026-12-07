@@ -43,6 +43,9 @@ export const ServerEvent = {
   /** Sent to the user's own room (`user:{id}`), spec 17. */
   notificationCreated: 'notification:created',
   notificationsChanged: 'notifications:changed',
+  /** Comment threads of a board (to the board room). */
+  commentThreadUpserted: 'comment:thread-upserted',
+  commentThreadDeleted: 'comment:thread-deleted',
 } as const;
 
 /** Largest accepted Socket.IO message (operation batches with freehand strokes). */

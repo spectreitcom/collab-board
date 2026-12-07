@@ -47,11 +47,13 @@ function setup() {
     describe: (id: string) =>
       Promise.resolve(id === 'gone' ? null : { id, name: 'Plan', workspaceId: 'w1' }),
     access: () => Promise.resolve(null),
+    viewers: () => Promise.resolve([]),
   };
   const workspaces = {
     describe: (id: string) => Promise.resolve({ id, name: 'Team' }),
     membership: () => Promise.resolve(null),
     memberships: () => Promise.resolve([]),
+    listMembers: () => Promise.resolve([]),
   };
   const notifier = new InvitationNotifier(users, notifications, clock, bus as never, pusher);
   new NotifyWorkspaceInvited(registry, workspaces, notifier).onModuleInit();
