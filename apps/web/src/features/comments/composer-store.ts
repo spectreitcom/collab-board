@@ -12,6 +12,10 @@ export type ThreadFilter = 'OPEN' | 'RESOLVED' | 'ALL';
 
 export const NOTICE_DURATION_MS = 5_000;
 
+/** Notices about a thread that cannot be shown (notification links, threads deleted elsewhere). */
+export const THREAD_GONE = 'This comment thread no longer exists';
+export const THREAD_OPEN_FAILED = 'The comment thread could not be opened.';
+
 /**
  * The editor's comments UI state: the composer of a new thread, the open thread popover (only one of the two at a
  * time), the comments panel and a short notice about a failed action.

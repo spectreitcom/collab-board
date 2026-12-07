@@ -22,8 +22,7 @@ import {
 } from '~/features/canvas/stores';
 
 import { removeThread } from '../cache';
-import { useCommentComposerStore } from '../composer-store';
-import { THREAD_GONE } from '../use-thread-deep-link';
+import { THREAD_GONE, useCommentComposerStore } from '../composer-store';
 import { CommentLayer } from './comment-layer';
 
 const BOARD = '0b7d4c1e-8a9f-4b2c-a1d3-5e6f7a8b9c0d';

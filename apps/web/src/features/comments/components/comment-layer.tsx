@@ -4,11 +4,10 @@ import { useEffect, useMemo } from 'react';
 
 import { useCanvasStore, useToolStore, useViewportStore } from '~/features/canvas/stores';
 
-import { type CommentAnchor, useCommentComposerStore } from '../composer-store';
+import { type CommentAnchor, THREAD_GONE, useCommentComposerStore } from '../composer-store';
 import { pinPosition } from '../pin-position';
 import { commentThreadsQuery } from '../queries';
 import { useCommentEvents } from '../use-comment-events';
-import { THREAD_GONE } from '../use-thread-deep-link';
 import { CommentComposer } from './comment-composer';
 import { CommentPin } from './comment-pin';
 import { ThreadPopover } from './thread-popover';
