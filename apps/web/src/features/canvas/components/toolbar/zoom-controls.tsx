@@ -1,6 +1,7 @@
 import { cn } from '@board/ui/lib/utils';
 import { Grid3x3, Map as MapIcon, Maximize, Minus, Plus } from 'lucide-react';
 import type * as React from 'react';
+import type { ReactNode } from 'react';
 
 import { zoomToContent } from '../../model/editor-commands';
 import { useSnapStore, useViewportStore } from '../../stores';
@@ -12,8 +13,8 @@ const keepFocus = (event: React.PointerEvent) => event.preventDefault();
 const buttonClass =
   'grid size-8 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50';
 
-/** Bottom-right view controls (spec 26): minimap, snap to grid and zoom. */
-export function ViewControls() {
+/** Bottom-right view controls (spec 26): minimap, snap to grid and zoom; `extra` adds buttons to the view options. */
+export function ViewControls({ extra }: { extra?: ReactNode } = {}) {
   const minimap = useSnapStore((s) => s.minimap);
   const setMinimap = useSnapStore((s) => s.setMinimap);
   const snapToGrid = useSnapStore((s) => s.snapToGrid);
@@ -56,6 +57,7 @@ export function ViewControls() {
           >
             <Grid3x3 className="size-4" aria-hidden />
           </button>
+          {extra}
         </div>
         <ZoomControls />
       </div>

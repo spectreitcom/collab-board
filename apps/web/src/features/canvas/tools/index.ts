@@ -1,4 +1,5 @@
 import type { ToolId } from '../stores';
+import { commentTool } from './comment-tool';
 import { connectorTool } from './connector-tool';
 import { createTool } from './create-tool';
 import { eraserTool } from './eraser-tool';
@@ -48,4 +49,5 @@ export const TOOLS: Record<ToolId, CanvasTool> = {
   'uml-class': createTool('uml-class', 'UML_CLASS'),
   ...presetTools(),
   'bpmn-pool': poolTool,
+  comment: commentTool,
 };

@@ -32,6 +32,7 @@ export type ToolId =
   | 'uml-fork'
   | 'uml-lifeline'
   | 'uml-actor'
+  | 'comment'
   | BpmnToolId
   | FlowchartToolId;
 

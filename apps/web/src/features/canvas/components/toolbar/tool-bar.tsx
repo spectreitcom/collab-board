@@ -10,6 +10,7 @@ import {
   ImagePlus,
   Link2,
   type LucideIcon,
+  MessageCircle,
   MousePointer2,
   PenLine,
   Redo2,
@@ -40,7 +41,7 @@ interface ToolButton {
   icon: LucideIcon;
 }
 
-/** Groups separated by dividers; everything after the first group needs edit permission. */
+/** Groups separated by dividers; everything after the first group needs edit permission (Comment: comment permission). */
 const GROUPS: ToolButton[][] = [
   [
     { id: 'select', label: 'Select', shortcut: 'V', icon: MousePointer2 },
@@ -74,6 +75,7 @@ const buttonClass =
 export function ToolBar() {
   const activeTool = useToolStore((s) => s.activeTool);
   const canEdit = useCanvasStore((s) => s.session?.canEdit ?? false);
+  const canComment = useCanvasStore((s) => s.session?.canComment ?? false);
   const fileInput = useRef<HTMLInputElement>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const groups = canEdit ? GROUPS : GROUPS.slice(0, 1);
@@ -107,6 +109,27 @@ export function ToolBar() {
               <Icon className="size-4" aria-hidden />
             </button>
           ))}
+          {index === 0 && canComment ? (
+            <>
+              <hr className="mx-1 border-border" />
+              <button
+                type="button"
+                aria-label="Comment"
+                aria-pressed={activeTool === 'comment'}
+                aria-keyshortcuts="C"
+                title="Comment (C)"
+                onPointerDown={keepFocus}
+                onClick={() => setTool('comment')}
+                className={cn(
+                  buttonClass,
+                  activeTool === 'comment' &&
+                    'bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary',
+                )}
+              >
+                <MessageCircle className="size-4" aria-hidden />
+              </button>
+            </>
+          ) : null}
           {index === 1 ? (
             <>
               <FlowchartMenu />

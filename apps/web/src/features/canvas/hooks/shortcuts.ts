@@ -31,7 +31,7 @@ export interface KeyInput {
 
 /**
  * Single-key tool shortcuts (spec section 25). L opens the connector tool (lines and arrows are connectors), M the
- * highlighter and E the eraser (not in the spec table); C belongs to the comment tool (Phase 8). Copy, cut and paste
+ * highlighter and E the eraser (not in the spec table); C opens the comment tool (Phase 8.3). Copy, cut and paste
  * are handled through the clipboard events, not here.
  */
 const TOOL_KEYS: Record<string, ToolId> = {
@@ -46,6 +46,7 @@ const TOOL_KEYS: Record<string, ToolId> = {
   e: 'eraser',
   l: 'connector',
   f: 'frame',
+  c: 'comment',
 };
 
 const ARROWS: Record<string, [number, number]> = {

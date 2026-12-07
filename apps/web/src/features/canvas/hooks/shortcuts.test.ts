@@ -31,6 +31,11 @@ describe('resolveShortcut', () => {
     expect(resolveShortcut(key('x'))).toBeNull();
   });
 
+  it('maps c to the comment tool', () => {
+    expect(resolveShortcut(key('c'))).toEqual({ type: 'tool', tool: 'comment' });
+    expect(resolveShortcut(key('C'))).toEqual({ type: 'tool', tool: 'comment' });
+  });
+
   it('treats Ctrl and Cmd alike', () => {
     expect(resolveShortcut(key('a', { ctrlKey: true }))).toEqual({ type: 'selectAll' });
     expect(resolveShortcut(key('d', { metaKey: true }))).toEqual({ type: 'duplicate' });

@@ -100,3 +100,28 @@ describe('toolbar UML menu', () => {
     expect(useToolStore.getState().activeTool).toBe('bpmn-pool');
   });
 });
+
+describe('toolbar comment button', () => {
+  beforeEach(() => resetEditorStores());
+  afterEach(cleanup);
+
+  it('is hidden when the user cannot comment', () => {
+    useCanvasStore
+      .getState()
+      .start({ boardId: BOARD, userId: USER, canEdit: true, canComment: false });
+    render(<ToolBar />);
+    expect(screen.queryByRole('button', { name: 'Comment' })).toBeNull();
+  });
+
+  it('is shown to commenters without edit permission and picks the comment tool', () => {
+    useCanvasStore
+      .getState()
+      .start({ boardId: BOARD, userId: USER, canEdit: false, canComment: true });
+    render(<ToolBar />);
+    const button = screen.getByRole('button', { name: 'Comment' });
+    expect(button.getAttribute('title')).toBe('Comment (C)');
+    fireEvent.click(button);
+    expect(useToolStore.getState().activeTool).toBe('comment');
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+  });
+});

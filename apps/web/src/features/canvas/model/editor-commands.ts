@@ -105,6 +105,10 @@ export function canEdit(): boolean {
   return canvas().session?.canEdit ?? false;
 }
 
+export function canComment(): boolean {
+  return canvas().session?.canComment ?? false;
+}
+
 /** Elements in render order (bottom to top). */
 export function orderedElements(): CanvasElement[] {
   const { elements, order } = canvas();
@@ -726,8 +730,11 @@ export function selectForContextMenu(targetId: string | null): void {
   }
 }
 
+/** Commenting needs its own permission (commenters cannot edit); every other tool besides select and hand needs edit. */
 export function setTool(tool: ToolId): void {
-  if (!canEdit() && tool !== 'select' && tool !== 'hand') return;
+  if (tool === 'comment') {
+    if (!canComment()) return;
+  } else if (!canEdit() && tool !== 'select' && tool !== 'hand') return;
   useToolStore.getState().setTool(tool);
 }
 

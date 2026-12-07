@@ -25,6 +25,7 @@ const SECTIONS: { title: string; items: [keys: string, action: string][] }[] = [
       ['M', 'Highlighter'],
       ['E', 'Eraser'],
       ['F', 'Frame'],
+      ['C', 'Comment'],
     ],
   },
   {

@@ -23,6 +23,8 @@ export interface EditorSession {
   userId: string;
   /** From the board's effective permissions (the API stays the authority). */
   canEdit: boolean;
+  /** May add comment threads (spec 8.3); false when the board is archived. Defaults to false. */
+  canComment?: boolean;
 }
 
 export interface ElementPatch {
@@ -48,6 +50,7 @@ interface CanvasState {
   order: string[];
   start: (session: EditorSession, elements?: readonly CanvasElement[]) => void;
   setCanEdit: (canEdit: boolean) => void;
+  setCanComment: (canComment: boolean) => void;
   add: (elements: readonly CanvasElement[]) => void;
   update: (patches: Readonly<Record<string, ElementPatch>>) => void;
   remove: (ids: readonly string[]) => void;
@@ -196,6 +199,11 @@ export const useCanvasStore = create<CanvasState>()(
     setCanEdit: (canEdit) =>
       set((state) => {
         if (state.session) state.session.canEdit = canEdit;
+      }),
+
+    setCanComment: (canComment) =>
+      set((state) => {
+        if (state.session) state.session.canComment = canComment;
       }),
 
     add: (elements) => {
