@@ -12,7 +12,8 @@ export function upsertThread(qc: QueryClient, thread: CommentThread): void {
     if (!data) return data;
     const index = data.items.findIndex((item) => item.id === thread.id);
     if (index === -1) return { ...data, items: [...data.items, thread] };
-    if (data.items[index]!.version > thread.version) return data;
+    const cached = data.items[index];
+    if (cached && cached.version > thread.version) return data;
     return { ...data, items: data.items.map((item, i) => (i === index ? thread : item)) };
   });
 }

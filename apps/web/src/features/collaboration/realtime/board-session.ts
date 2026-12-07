@@ -72,7 +72,7 @@ export interface BoardSessionCallbacks {
 export interface BoardSessionListener {
   onThreadUpserted?: (event: CommentThreadUpserted) => void;
   onThreadDeleted?: (event: CommentThreadDeleted) => void;
-  /** The socket connected again after having been connected before (events may have been missed). */
+  /** The socket rejoined the board room after a reconnect (events may have been missed). */
   onReconnected?: () => void;
 }
 
@@ -180,16 +180,17 @@ export function connectBoardSession(
   }
 
   // Joining (and re-joining after reconnecting).
-  let connectedBefore = false;
+  let joinedBefore = false;
   socket.on('connect', () => {
     reauthAttempt = 0;
-    if (connectedBefore) for (const listener of listeners) listener.onReconnected?.();
-    connectedBefore = true;
     void (async () => {
       try {
         const joined = await request<BoardJoined>(ClientEvent.join, { boardId });
         presence().setConnection('live');
         presence().joined(joined.connectionId, joined.presence);
+        // Back in the room: only now are live events guaranteed, so listeners may refetch what they missed.
+        if (joinedBefore) for (const listener of listeners) listener.onReconnected?.();
+        joinedBefore = true;
         if (BigInt(joined.revision) > BigInt(stream.revision)) await catchUp(stream.revision);
         sendSelection();
         void sync.flush();
