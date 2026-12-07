@@ -1,6 +1,6 @@
 # Comments and mentions (Phase 8.3) — design
 
-Status: draft · Date: 2026-12-07 · Size: project (Phase 8.3; needs Phase 8.2 notifications)
+Status: approved (2026-12-07) · Date: 2026-12-07 · Size: project (Phase 8.3; needs Phase 8.2 notifications)
 
 ## Intent
 
