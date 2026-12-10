@@ -76,7 +76,8 @@ export function MindMapExportScene({
                 dimmed={false}
                 hiddenCount={map.hidden.get(id) ?? 0}
                 canEdit={false}
-                onExpand={noop}
+                foldable={false}
+                onToggleFold={noop}
                 onAddChild={noop}
                 onOpenNote={noop}
                 onOpenLink={noop}

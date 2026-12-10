@@ -5,7 +5,7 @@ import {
   visibleWorldRect,
   worldToScreen,
 } from '@board/canvas-engine';
-import type { BranchConnector } from '@board/mindmap-engine';
+import { type BranchConnector, childrenOf } from '@board/mindmap-engine';
 import type Konva from 'konva';
 import type { KonvaEventObject } from 'konva/lib/Node';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -270,8 +270,9 @@ function MapLayers({
               selected={selected.has(id)}
               dimmed={drag?.id === id}
               hiddenCount={map.hidden.get(id) ?? 0}
+              foldable={id !== map.visible.rootId && childrenOf(map.visible, id).length > 0}
               canEdit={canEdit}
-              onExpand={toggleTopicCollapsed}
+              onToggleFold={toggleTopicCollapsed}
               onAddChild={addChildTopic}
               onOpenNote={openTopicNote}
               onOpenLink={openTopicLink}

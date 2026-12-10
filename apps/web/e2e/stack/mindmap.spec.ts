@@ -74,11 +74,11 @@ async function serverTitles(page: Page, boardId: string): Promise<string[]> {
 const treeItem = (page: Page, title: string) =>
   page.getByRole('tree', { name: 'Outline' }).getByRole('treeitem', { name: title, exact: true });
 
-/** Page coordinates of the centre of a topic box (by title) or of its fold badge on the map. */
+/** Page coordinates of the centre of a topic box (by title) or of one of its fold controls on the map. */
 async function mapPoint(
   page: Page,
   title: string,
-  part: 'topic' | 'fold-badge' = 'topic',
+  part: 'topic' | 'fold-badge' | 'fold-control' = 'topic',
 ): Promise<{ x: number; y: number }> {
   const point = await page.evaluate(
     ({ title, part }) => {
@@ -103,7 +103,7 @@ async function mapPoint(
             .find('Text')
             .some((text) => text.getClassName() === 'Text' && text.text?.() === title),
         );
-      const node = part === 'topic' ? topic : topic?.findOne('.fold-badge');
+      const node = part === 'topic' ? topic : topic?.findOne(`.${part}`);
       if (!node) return null;
       const rect = node.getClientRect();
       const bounds = stage.container().getBoundingClientRect();
@@ -230,6 +230,51 @@ test('drag and drop reparents a topic and the fold badge unfolds it', async ({ p
   await showOutline(page);
   await expect(treeItem(page, 'Goal')).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Goal', '3 Budget', '2 Risks']);
+});
+
+test('the "−" control folds a topic on the map and the fold is kept after reload', async ({
+  page,
+}) => {
+  await openNewMindMap(page, 'Fold map');
+  await writePlan(page);
+
+  // Hovering Risks (it has a child) shows the "−" control; clicking it folds the branch and saves the view state.
+  const risks = await mapPoint(page, 'Risks');
+  await page.mouse.move(risks.x, risks.y);
+  // The control is drawn after the hover re-render.
+  await expect
+    .poll(() =>
+      mapPoint(page, 'Risks', 'fold-control').then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(true);
+  const control = await mapPoint(page, 'Risks', 'fold-control');
+  const viewSaved = page.waitForResponse(
+    (response) => response.url().endsWith('/mindmap/view') && response.request().method() === 'PUT',
+  );
+  await page.mouse.click(control.x, control.y);
+  expect((await viewSaved).status()).toBe(204);
+  await expect
+    .poll(() =>
+      mapPoint(page, 'Risks', 'fold-badge').then(
+        () => true,
+        () => false,
+      ),
+    )
+    .toBe(true);
+
+  await page.reload();
+  await page.locator('html[data-hydrated="true"]').waitFor();
+  await showOutline(page);
+  await expect(treeItem(page, 'Risks')).toHaveAttribute('aria-expanded', 'false');
+  await expect.poll(() => outline(page)).toEqual(['1 Plan', '2 Goal', '2 Risks']);
+
+  // Arrow keys skip the hidden Budget: down from Risks has nowhere to go, so Risks stays selected.
+  await treeItem(page, 'Risks').locator(':scope > [data-outline-row]').click();
+  await page.keyboard.press('ArrowDown');
+  await expect(treeItem(page, 'Risks')).toHaveAttribute('aria-selected', 'true');
 });
 
 test('edits made offline are saved after closing the tab and reopening the map', async ({
@@ -641,7 +686,11 @@ test('a labelled relationship between two topics is kept after reload', async ({
   );
   await expect.poll(async () => (await structureNodes(page, '.relationship-line')).length).toBe(1);
 
-  // A double click on the curve opens the label editor.
+  // A double click on the curve opens the label editor (waiting until the curve takes clicks: Konva redraws its hit
+  // canvas a frame after the line appears).
+  await expect
+    .poll(async () => (await structureNodes(page, '.relationship-line'))[0]?.middle ?? null)
+    .not.toBeNull();
   const [curve] = await structureNodes(page, '.relationship-line');
   await page.mouse.dblclick(curve!.middle!.x, curve!.middle!.y);
   const label = page.getByRole('textbox', { name: 'Relationship label' });

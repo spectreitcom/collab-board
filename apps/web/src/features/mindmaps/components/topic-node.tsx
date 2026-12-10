@@ -19,8 +19,11 @@ import { shapeOutline } from '../model/topic-shapes';
 import { cornerRadiusOf, MAP_COLORS } from '../model/topic-theme';
 import { MissingTopicImagesContext } from './missing-topic-images';
 
-/** Radius of the fold badge and the "+" handle (world units). */
+/** Radius of the fold badge, the fold control and the "+" handle (world units). */
 const CONTROL_RADIUS = 10;
+
+/** Distance between the fold control and the "+" handle next to it (world units). */
+const CONTROL_STEP = CONTROL_RADIUS * 2 + 4;
 
 /** Lucide icon paths (24 × 24, stroked) for the indicators and the missing image. */
 const ICON_PATHS = {
@@ -48,8 +51,11 @@ export interface TopicNodeProps {
   dimmed: boolean;
   /** Descendants hidden by folding (0 = not folded). */
   hiddenCount: number;
+  /** Has drawn children and may be folded (not the central or focus topic): hover or selection shows "−". */
+  foldable: boolean;
   canEdit: boolean;
-  onExpand: (id: string) => void;
+  /** Folds or unfolds the topic (the badge unfolds, the "−" control folds). */
+  onToggleFold: (id: string) => void;
   onAddChild: (id: string) => void;
   onOpenNote: (id: string) => void;
   onOpenLink: (url: string) => void;
@@ -72,6 +78,16 @@ function controlCentre(
       // Where the children's connectors leave the bottom edge: the middle of the indent.
       return { x: treeIndent / 2, y: box.height };
   }
+}
+
+/**
+ * Centre of the "+" handle of a topic whose fold control takes the control centre: beside it along the edge, so it
+ * stays off the children's branch lines.
+ */
+function besideControl(side: BoxDirection, control: { x: number; y: number }) {
+  return side === 'LEFT' || side === 'RIGHT'
+    ? { x: control.x, y: control.y + CONTROL_STEP }
+    : { x: control.x + CONTROL_STEP, y: control.y };
 }
 
 /** Keeps a click on a control from starting a stage gesture (select, drag, pan). */
@@ -256,8 +272,8 @@ function TopicImage({ assetId, box }: { assetId: string; box: Box }) {
 /**
  * One topic box on the map, drawn from its content layout: background in the style's shape, image, markers, title
  * (wrapped exactly as measured), note / link indicators (click: open the note, open the link in a new tab), label
- * chips, the selection outline, the badge with the number of folded descendants (click to unfold) and, on hover, a
- * "+" handle that adds a child.
+ * chips, the selection outline, the badge with the number of folded descendants (click to unfold), on a topic with
+ * children a "−" control that folds it (on hover or when selected) and, on hover, a "+" handle that adds a child.
  */
 export const TopicNode = memo(function TopicNode({
   id,
@@ -273,8 +289,9 @@ export const TopicNode = memo(function TopicNode({
   selected,
   dimmed,
   hiddenCount,
+  foldable,
   canEdit,
-  onExpand,
+  onToggleFold,
   onAddChild,
   onOpenNote,
   onOpenLink,
@@ -282,6 +299,8 @@ export const TopicNode = memo(function TopicNode({
   const [hovered, setHovered] = useState(false);
   const box = { width, height };
   const control = controlCentre(side, box, treeIndent);
+  const showFold = hiddenCount === 0 && foldable && (hovered || selected);
+  const addAt = showFold ? besideControl(side, control) : control;
   const font = content.font;
   const radius = cornerRadiusOf(style, height);
 
@@ -397,8 +416,8 @@ export const TopicNode = memo(function TopicNode({
           x={control.x}
           y={control.y}
           onPointerDown={stopGesture}
-          onClick={() => onExpand(id)}
-          onTap={() => onExpand(id)}
+          onClick={() => onToggleFold(id)}
+          onTap={() => onToggleFold(id)}
         >
           <Circle
             radius={CONTROL_RADIUS}
@@ -420,11 +439,36 @@ export const TopicNode = memo(function TopicNode({
             listening={false}
           />
         </Group>
-      ) : canEdit && hovered ? (
+      ) : null}
+      {showFold ? (
         <Group
-          name="add-handle"
+          name="fold-control"
           x={control.x}
           y={control.y}
+          onPointerDown={stopGesture}
+          onClick={() => onToggleFold(id)}
+          onTap={() => onToggleFold(id)}
+        >
+          <Circle
+            radius={CONTROL_RADIUS}
+            fill="#ffffff"
+            stroke={MAP_COLORS.badge}
+            strokeWidth={1.5}
+          />
+          <Line
+            points={[-CONTROL_RADIUS / 2, 0, CONTROL_RADIUS / 2, 0]}
+            stroke={MAP_COLORS.badge}
+            strokeWidth={1.5}
+            lineCap="round"
+            listening={false}
+          />
+        </Group>
+      ) : null}
+      {hiddenCount === 0 && canEdit && hovered ? (
+        <Group
+          name="add-handle"
+          x={addAt.x}
+          y={addAt.y}
           onPointerDown={stopGesture}
           onClick={() => onAddChild(id)}
           onTap={() => onAddChild(id)}

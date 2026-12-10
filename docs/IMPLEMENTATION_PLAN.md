@@ -288,6 +288,10 @@ klawiatury. Projekt: `docs/superpowers/specs/2026-12-02-mind-maps-design.md`, de
       Mod + D, menu kontekstowe) także między mapami, duplikowanie mapy z treścią (port kopiowania treści) — plan
       `docs/superpowers/plans/2026-12-02-mind-maps-mm4-views-exchange.md`, decyzje w addendum ADR-020.
 
+- [x] **MM-fold** (2026-12-10) Przełącznik zwijania na mapie: temat z dziećmi pokazuje po najechaniu (lub gdy jest
+      zaznaczony) kontrolkę „−”, która zwija gałąź; „+” przesuwa się obok niej. Zwijanie, plakietka z liczbą ukrytych
+      potomków, skróty Mod + / i Mod + Alt + /, układ i zapis `PUT /view` — już z MM1.
+
 **Faza 8c ukończona (2026-12-03).**
 
 ### Faza 9 – Assety i szablony (sekcje 14, 16)

@@ -5,7 +5,7 @@ import {
   THEMES,
   type TopicStyleOverride,
 } from '@board/mindmap-engine';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import Konva from 'konva';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { Layer, Stage } from 'react-konva';
@@ -41,6 +41,11 @@ function renderTopic(
     side?: 'RIGHT' | 'INDENT';
     hiddenCount?: number;
     treeIndent?: number;
+    foldable?: boolean;
+    selected?: boolean;
+    canEdit?: boolean;
+    onToggleFold?: (id: string) => void;
+    onAddChild?: (id: string) => void;
   } = {},
 ) {
   const style = styleOf(options.override);
@@ -64,12 +69,13 @@ function renderTopic(
           topic={withImage}
           style={style}
           content={content}
-          selected={false}
+          selected={options.selected ?? false}
           dimmed={false}
           hiddenCount={options.hiddenCount ?? 0}
-          canEdit
-          onExpand={() => undefined}
-          onAddChild={() => undefined}
+          foldable={options.foldable ?? false}
+          canEdit={options.canEdit ?? true}
+          onToggleFold={options.onToggleFold ?? (() => undefined)}
+          onAddChild={options.onAddChild ?? (() => undefined)}
           onOpenNote={() => undefined}
           onOpenLink={() => undefined}
         />
@@ -229,5 +235,76 @@ describe('TopicNode', () => {
     const badge = stage.findOne('.fold-badge')!;
     expect(badge.x()).toBe(14);
     expect(badge.y()).toBe(content.height);
+  });
+
+  describe('fold control', () => {
+    const hover = (stage: Konva.Stage) => {
+      stage.findOne('.topic')!.fire('mouseenter');
+    };
+
+    it('shows "−" on a hovered topic with children and folds it on click', () => {
+      const onToggleFold = vi.fn();
+      const { stage, content } = renderTopic({ image: false, foldable: true, onToggleFold });
+      expect(stage.findOne('.fold-control')).toBeUndefined();
+
+      act(() => hover(stage));
+      const control = stage.findOne('.fold-control')!;
+      expect(control.x()).toBe(content.width);
+      expect(control.y()).toBe(content.height / 2);
+      control.fire('click');
+      expect(onToggleFold).toHaveBeenCalledWith('a');
+    });
+
+    it('moves the "+" handle beside the fold control so both stay clickable', () => {
+      const onAddChild = vi.fn();
+      const { stage, content } = renderTopic({ image: false, foldable: true, onAddChild });
+      act(() => hover(stage));
+      const add = stage.findOne('.add-handle')!;
+      expect(add.x()).toBe(content.width);
+      expect(add.y()).toBeGreaterThan(content.height / 2 + 20);
+      add.fire('click');
+      expect(onAddChild).toHaveBeenCalledWith('a');
+    });
+
+    it('puts the "+" handle of a TREE topic beside the fold control on the bottom edge', () => {
+      const { stage, content } = renderTopic({
+        image: false,
+        side: 'INDENT',
+        treeIndent: 28,
+        foldable: true,
+      });
+      act(() => hover(stage));
+      expect(stage.findOne('.fold-control')!.x()).toBe(14);
+      expect(stage.findOne('.add-handle')!.x()).toBeGreaterThan(14 + 20);
+      expect(stage.findOne('.add-handle')!.y()).toBe(content.height);
+    });
+
+    it('shows "−" on a selected topic without hover (touch) and for viewers, without "+"', () => {
+      const { stage } = renderTopic({
+        image: false,
+        foldable: true,
+        selected: true,
+        canEdit: false,
+      });
+      expect(stage.findOne('.fold-control')).toBeDefined();
+      expect(stage.findOne('.add-handle')).toBeUndefined();
+    });
+
+    it('keeps the "+" handle in the control centre of a leaf and draws no "−"', () => {
+      const { stage, content } = renderTopic({ image: false });
+      act(() => hover(stage));
+      expect(stage.findOne('.fold-control')).toBeUndefined();
+      expect(stage.findOne('.add-handle')!.y()).toBe(content.height / 2);
+    });
+
+    it('shows only the badge on a folded topic', () => {
+      const onToggleFold = vi.fn();
+      const { stage } = renderTopic({ image: false, foldable: true, hiddenCount: 4, onToggleFold });
+      act(() => hover(stage));
+      expect(stage.findOne('.fold-control')).toBeUndefined();
+      expect(stage.findOne('.add-handle')).toBeUndefined();
+      stage.findOne('.fold-badge')!.fire('click');
+      expect(onToggleFold).toHaveBeenCalledWith('a');
+    });
   });
 });

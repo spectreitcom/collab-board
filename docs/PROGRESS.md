@@ -2257,3 +2257,53 @@ wymaga stacku — niezwiązany z tą zmianą). Full-stack `playwright.stack.conf
 potem `down -v` tylko tego projektu i usunięcie jego obrazów; stack użytkownika `board` nietknięty.
 
 **Nie wykonane:** profil w przeglądarce przed/po i ręczny test dużej tablicy.
+
+## Faza 8c – zwijanie tematów na mapie: kontrolka „−” — ukończone (2026-12-10)
+
+**Stan przed zmianą (sprawdzony w kodzie):** zwijanie istniało od MM1 — `collapsed` jako stan widoku per użytkownik
+(`GET/PUT /v1/boards/:boardId/mindmap/view`, tabela `mind_map_view_states`, zapis 1 s po ostatniej zmianie
+— `use-view-state.ts`), `visibleTree` w `@board/mindmap-engine` (zwinięte poddrzewa nie są rysowane ani układane),
+plakietka z liczbą ukrytych potomków (kliknięcie rozwija), skróty Mod + / (zwiń / rozwiń) i Mod + Alt + / (rozwiń
+wszystko), pozycja w menu kontekstowym, zaznaczenie przechodzi na zwijany temat, nawigacja strzałkami i konspekt
+omijają ukryte tematy, viewer też może zwijać. Brakowało tylko sposobu na **zwinięcie** gałęzi myszą / dotykiem na
+samej mapie.
+
+**Dodane:**
+
+- `topic-node.tsx`: temat z narysowanymi dziećmi (nie temat centralny ani temat fokusu) pokazuje po najechaniu lub
+  gdy jest zaznaczony (dotyk) kontrolkę „−” (`fold-control`) w miejscu plakietki; kliknięcie zwija gałąź, po czym
+  w tym samym miejscu pojawia się plakietka z liczbą ukrytych. Uchwyt „+” (dodaj dziecko) przesuwa się wtedy obok
+  „−” wzdłuż krawędzi (pod nią przy `LEFT`/`RIGHT`, w prawo przy `DOWN`/`INDENT`), żeby nie leżał na liniach dzieci;
+  przy liściach zostaje na miejscu. Props `onExpand` → `onToggleFold`, nowy `foldable` (liczony w `map-view.tsx`
+  z `map.visible`; w eksporcie PNG zawsze `false`).
+- Testy jednostkowe (`topic-node.test.tsx`, +6): „−” po najechaniu i kliknięcie, „+” obok „−” (także `INDENT`),
+  „−” dla zaznaczonego tematu u viewera bez „+”, liść bez „−”, zwinięty temat tylko z plakietką.
+- E2E (`mindmap.spec.ts`): „the "−" control folds a topic on the map and the fold is kept after reload” — najechanie,
+  kliknięcie „−”, `PUT /view` → 204, plakietka, po przeładowaniu gałąź nadal zwinięta, strzałka w dół omija ukryty
+  temat.
+- Poprawka niestabilnego E2E „a labelled relationship…”: test czeka, aż krzywa relacji przyjmuje kliknięcia (Konva
+  rysuje canvas trafień klatkę po pojawieniu się linii — w nieudanych przebiegach `getIntersection` nie zwracał
+  niczego w żadnym punkcie krzywej).
+
+**Weryfikacja (uruchomione):**
+
+| Sprawdzenie                                                                   | Wynik                                                                                                      |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build` | OK — web 1009, mindmap-engine 442, API 364, canvas-engine 134, contracts 114, api-client 28, ui 7, utils 6 |
+| `mindmap.spec.ts` na osobnym stosie (`-p fold-e2e`, `127.0.0.1:8092`)         | OK — 21/21; nowy test i test relacji `--repeat-each=8`: 16/16                                              |
+| Pełny full-stack E2E (`playwright.stack.config.ts`)                           | 70/72 + 71/72 w dwóch przebiegach; błędy tylko w testach tablic (patrz niżej)                              |
+
+Stos E2E: tylko `docker-compose.yml` + tymczasowy override z tagami obrazów `fold-e2e/*`, `WEB_URL` /
+`S3_PUBLIC_ENDPOINT` na `http://localhost:8092`, `AUTH_RATE_LIMIT_PER_MINUTE=1000` (przy domyślnych 10 rejestracja
+w 21 testach kończy się „Too many attempts”; liczniki w Redisie tego stosu czyszczone `FLUSHALL` przed przebiegiem).
+Po testach `down -v` tylko tego projektu i usunięcie jego obrazów; stos `board` nietknięty. Uruchomiony stos `board`
+to build produkcyjny, więc nie nadaje się do E2E nowego kodu bez przebudowy.
+
+**Nie wykonane / otwarte:**
+
+- Niestabilny E2E tablic `board-sharing.spec.ts` („a member given the Editor role…”, 1/3 przy `--repeat-each=3`)
+  i jednorazowo `undo-export.spec.ts` — kod niezmieniany w tym kroku, przyczyna nie badana.
+- Stan zwinięcia nie jest synchronizowany na żywo między kartami / urządzeniami tego samego użytkownika — inna karta
+  wczyta go przy następnym otwarciu mapy (zgodnie z ADR-020: stan widoku per użytkownik, poza dziennikiem). Brak
+  odstępstwa od specyfikacji, więc bez nowego ADR.
+- Ręczne sprawdzenie w przeglądarce (wygląd „−” / „+” w każdym układzie) — tylko testy automatyczne.
