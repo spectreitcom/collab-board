@@ -95,8 +95,9 @@ function StructureField({
   });
   const layout = layoutTitleText(field.value, font, STRUCTURE_TEXT_MAX_WIDTH);
   const padding = STRUCTURE_TEXT_PADDING;
-  const width = (Math.max(layout.width, MIN_TEXT_WIDTH) + padding.x * 2) * zoom;
-  const height = (layout.height + padding.y * 2) * zoom;
+  // World-size field scaled to the zoom (see `TopicEditorOverlay`): scaled font sizes do not wrap like the map.
+  const width = Math.max(layout.width, MIN_TEXT_WIDTH) + padding.x * 2;
+  const height = layout.height + padding.y * 2;
   return (
     <textarea
       {...field.props}
@@ -104,15 +105,18 @@ function StructureField({
       rows={1}
       className="absolute m-0 resize-none overflow-hidden border-0 outline-2 outline-blue-600"
       style={{
-        left: centre.x - width / 2,
-        top: centre.y - height / 2,
+        left: centre.x - (width * zoom) / 2,
+        top: centre.y - (height * zoom) / 2,
         width,
         height,
-        padding: `${padding.y * zoom}px ${padding.x * zoom}px`,
-        borderRadius: 4 * zoom,
+        padding: `${padding.y}px ${padding.x}px`,
+        borderRadius: 4,
+        outlineWidth: 2 / zoom,
+        transform: `scale(${zoom})`,
+        transformOrigin: '0 0',
         fontFamily: font.family,
-        fontSize: font.size * zoom,
-        lineHeight: `${font.lineHeight * zoom}px`,
+        fontSize: font.size,
+        lineHeight: `${font.lineHeight}px`,
         textAlign: 'center',
         color: colors.text,
         background: colors.background,

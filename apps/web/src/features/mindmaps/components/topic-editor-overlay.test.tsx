@@ -12,6 +12,7 @@ function renderOverlay(
     textAlign?: 'LEFT' | 'CENTER' | 'RIGHT';
     underline?: boolean;
     strikethrough?: boolean;
+    zoom?: number;
   } = {},
 ) {
   const onCommit = vi.fn();
@@ -29,7 +30,7 @@ function renderOverlay(
       padding={{ x: 12, y: 8 }}
       maxTextWidth={296}
       rect={RECT}
-      zoom={1}
+      zoom={props.zoom ?? 1}
       onCommit={onCommit}
       onCancel={onCancel}
     />,
@@ -66,6 +67,20 @@ describe('TopicEditorOverlay', () => {
     const plain = renderOverlay();
     expect(plain.textarea.style.textAlign).toBe('center');
     expect(plain.textarea.style.textDecoration).toBe('none');
+  });
+
+  it('lays the text out at the map font size and scales the field to the zoom', () => {
+    const { textarea } = renderOverlay({ zoom: 0.5 });
+    // Text set at a zoomed font size is not proportionally wide and would wrap differently from the map.
+    expect(textarea.style.fontSize).toBe('16px');
+    expect(textarea.style.lineHeight).toBe('21px');
+    expect(textarea.style.padding).toBe('8px 12px');
+    expect(textarea.style.transform).toBe('scale(0.5)');
+    expect(textarea.style.transformOrigin).toBe('0px 0px');
+    expect(textarea.style.left).toBe('100px');
+    // At least the topic's own box (screen 120 px at zoom 0.5 = 240 world px).
+    expect(textarea.style.width).toBe('240px');
+    expect(textarea.style.height).toBe('72px');
   });
 
   it('keeps the title when editing starts without text', () => {

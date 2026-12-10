@@ -49,6 +49,8 @@ export function TopicEditorOverlay({
   });
 
   const text = layoutTitleText(field.value, font, maxTextWidth);
+  // Laid out at the map's own font size and scaled to the zoom: text set at `font.size * zoom` is not exactly
+  // `zoom` times as wide (hinting), so a scaled field would wrap words the map fits on one line.
   return (
     <textarea
       {...field.props}
@@ -58,15 +60,18 @@ export function TopicEditorOverlay({
       style={{
         left: rect.x,
         top: rect.y,
-        width: Math.max(rect.width, (text.width + padding.x * 2) * zoom),
-        height: Math.max(rect.height, (text.height + padding.y * 2) * zoom),
-        padding: `${padding.y * zoom}px ${padding.x * zoom}px`,
-        borderRadius: 4 * zoom,
+        width: Math.max(rect.width / zoom, text.width + padding.x * 2),
+        height: Math.max(rect.height / zoom, text.height + padding.y * 2),
+        padding: `${padding.y}px ${padding.x}px`,
+        borderRadius: 4,
+        outlineWidth: 2 / zoom,
+        transform: `scale(${zoom})`,
+        transformOrigin: '0 0',
         fontFamily: font.family,
-        fontSize: font.size * zoom,
+        fontSize: font.size,
         fontWeight: font.bold ? 'bold' : 'normal',
         fontStyle: font.italic ? 'italic' : 'normal',
-        lineHeight: `${font.lineHeight * zoom}px`,
+        lineHeight: `${font.lineHeight}px`,
         textAlign: textAlign === 'LEFT' ? 'left' : textAlign === 'RIGHT' ? 'right' : 'center',
         textDecoration:
           [underline ? 'underline' : '', strikethrough ? 'line-through' : '']
